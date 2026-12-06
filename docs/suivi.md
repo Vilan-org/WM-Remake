@@ -197,6 +197,9 @@ Ajouts des maquettes r5 (V7) : une ligne par ajout, écrite par la tâche qui le
 | Écran | Ajout | Fichier | Tâche |
 |---|---|---|---|
 | paquets, boutique | recharge de paquets et avantage « De meilleures chances de rareté » montrés par les maquettes validées `paquets--boutique` et `paquets--vide` — **reporté** (réponse de l'utilisateur du 2026-12-06 : « pas maintenant ») — non construits, écart E18 | — | 9, 16d |
+| coquille, collection | compteur Collection (V3) : copies obtenues depuis la dernière visite de `/collection`, borné à 10 (`counts.collection` de `wm.nav_state`) ; visite posée par `POST /api/my-collection/seen` (`wm.collection_seen`, colonnes `profiles.collection_seen_at` et `collection_seen_prev_at`) ; effet sur les règles du jeu : aucun | `supabase/migrations/2410_wm_collection.sql`, `app/api/my-collection/seen/route.ts` | 5b (interface : 6, 10) |
+| collection | filtre « Nouvelles » du bandeau (V6) : copies obtenues depuis l'avant-dernière visite, même forme que `/api/my-collection` (`GET /api/my-collection/new`, `wm.my_collection_new`) ; effet sur les règles du jeu : aucun | `supabase/migrations/2410_wm_collection.sql`, `app/api/my-collection/new/route.ts` | 5b (interface : 10) |
+| collection | anneaux « Vers le prochain succès » du bandeau (V6) : copies et cartes différentes, six succès non débloqués les plus proches des catégories « Cartes et rareté » et « Collection » (`GET /api/my-collection/progress`, `wm.collection_progress`) ; lecture des seuils existants (`wm.achievement_rules`), effet sur les règles du jeu : aucun | `supabase/migrations/2410_wm_collection.sql`, `app/api/my-collection/progress/route.ts` | 5b (interface : 10) |
 
 ## M8 — Charge et démo
 

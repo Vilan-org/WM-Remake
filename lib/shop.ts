@@ -51,11 +51,11 @@ export type ShopState = {
   }
   purchase: { item: ShopItem; created_at: string } | null
   maintenance: boolean
-  // Coquille (wm.nav_state, M6c) : comptes bornés à 10 ; collection arrive avec la Task 5b.
+  // Coquille (wm.nav_state, M6c) : comptes bornés à 10 ; collection : copies obtenues depuis la dernière visite de /collection.
   nav: {
     username: string
     avatar_url: string | null
     packs: { available: number; cap: number }
-    counts: { battle: number; trades: number; achievements: number; friends: number; dms: number; collection?: number }
+    counts: { battle: number; trades: number; achievements: number; friends: number; dms: number; collection: number }
   }
 }

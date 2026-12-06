@@ -10,7 +10,7 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { SHOP } from '../../lib/shop.ts'
 import { resetStripeRequests, STRIPE, stripeRequests } from '../harness.ts'
 import { benchHex, checkoutCompleted, disputeEvent, event, invoiceEvent, postRaw, sign, signedPost, subscriptionEvent } from '../stripe-events.ts'
-import { api, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 
 // Boutique, Checkout et Portail contre le faux Stripe de la passerelle (G36) : chaque appel du SDK est journalisé, remis à zéro par cas.
 // Joueurs supprimés dans le finally de chaque cas ; tout abonnement actif posé à la main l'est sur un joueur Pro (hygiène des invariants).
@@ -29,7 +29,7 @@ const ShopState = z.strictObject({
   maintenance: z.boolean(),
   nav: z.strictObject({
     username: z.string(), avatar_url: z.string().nullable(), packs: z.strictObject({ available: z.int(), cap: z.int() }),
-    counts: z.strictObject({ battle: z.int(), trades: z.int(), achievements: z.int(), friends: z.int(), dms: z.int() }),
+    counts: z.strictObject({ battle: z.int(), trades: z.int(), achievements: z.int(), friends: z.int(), dms: z.int(), collection: z.int() }),
   }),
 })
 const UrlReply = z.strictObject({ url: z.url() })
@@ -128,6 +128,16 @@ export const shop: RouteSpec = {
         sql(env, `insert into public.trades (initiator_id, recipient_id, expires_at) values (:'a', :'b', now() + interval '1 hour')`, { a: from, b: to })
         assert.equal((await ok(await api(env, '/api/shop', { uid: to }), ShopState)).nav.counts.trades, 1)
         assert.equal((await ok(await api(env, '/api/shop', { uid: from }), ShopState)).nav.counts.trades, 0)
+      }),
+    },
+    {
+      name: 'une copie obtenue → nav.counts.collection = 1 ; après POST /api/my-collection/seen → 0 (wm.nav_state)',
+      run: (env) => withPlayers(env, async (player) => {
+        const uid = player()
+        giveCards(db(env), uid, 'C')
+        assert.equal((await ok(await api(env, '/api/shop', { uid }), ShopState)).nav.counts.collection, 1)
+        await ok(await send(env, 'POST', '/api/my-collection/seen', uid), z.unknown())
+        assert.equal((await ok(await api(env, '/api/shop', { uid }), ShopState)).nav.counts.collection, 0)
       }),
     },
     {

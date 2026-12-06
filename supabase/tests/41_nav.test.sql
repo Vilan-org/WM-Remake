@@ -1,17 +1,7 @@
 -- Compteurs de la coquille (2400_wm_nav.sql, M6c Task 5) : packs_now (stock sans écriture), nav_state (comptes bornés à 10), clé nav de
--- shop_state ; coût de nav_state sur un jeu réaliste (temps, un index par compteur).
+-- shop_state ; coût de nav_state sur un jeu réaliste (temps, un index par compteur). counts.collection : 2410 (Task 5b, 42_collection).
 -- Une seule transaction pour tout le fichier (now() figé) : chaque bloc crée ses joueurs et ne filtre que sur eux.
 -- check_invariants est global : une violation voulue se fait dans une sous-transaction annulée (WMT00, 27_market.test.sql:278-285).
-
--- Exécute p_sql et renvoie le detail JSON de l'erreur P0001 levée (null si aucune) ; l'effet de p_sql n'est annulé que si p_sql lève.
-create function pg_temp.err(p_sql text) returns jsonb language plpgsql as $$
-declare d text; begin
-  execute p_sql;
-  return null;
-exception when sqlstate 'P0001' then
-  get stacked diagnostics d = pg_exception_detail;
-  return d::jsonb;
-end $$;
 
 create function pg_temp.inv(p_label text) returns void language plpgsql as $$ begin
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
@@ -34,6 +24,8 @@ select pg_temp.inv('début de 41');
 -- Rejeu de 2400, deux fois : create or replace seulement ; réglages des trois fonctions.
 \ir ../migrations/2400_wm_nav.sql
 \ir ../migrations/2400_wm_nav.sql
+-- Rejeu de 2410 après celui de 2400 (M5b-18) : nav_state retrouve counts.collection.
+\ir ../migrations/2410_wm_collection.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('packs_now', 'nav_state', 'shop_state'))
@@ -75,7 +67,7 @@ end $$;
 -- nav_state : clés exactes, tout à 0 pour un joueur neuf ; chaque compte pour le destinataire seul ; borne à 10 ; offre et défi échus,
 -- bataille inactive au-delà de idle_loss_h : 0.
 do $$ declare a uuid := pg_temp.player('NavA'); b uuid := pg_temp.player('NavB'); r jsonb; x uuid; ach uuid;
-  zero jsonb := '{"battle": 0, "trades": 0, "achievements": 0, "friends": 0, "dms": 0}'; begin
+  zero jsonb := '{"battle": 0, "trades": 0, "achievements": 0, "friends": 0, "dms": 0, "collection": 0}'; begin
   r := wm.nav_state(a);
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['avatar_url', 'counts', 'packs', 'username'], 'clés';
   assert r = jsonb_build_object('username', 'NavA', 'avatar_url', null, 'counts', zero,
@@ -150,8 +142,9 @@ do $$ declare u uuid := tests.make_user('NavShop'); r jsonb; begin
 end $$;
 
 -- Coût (relu à chaque navigation par ShopProvider) : un joueur avec 2 000 copies, 300 offres reçues dont 200 closes, 200 batailles,
--- 500 messages, 100 amitiés et 51 succès, face à 100 autres joueurs, leurs 1 000 batailles et 9 900 offres en cours ; analyze. (a) moins de 20 ms ; (b) chaque sous-requête de nav_state
--- (même texte, uid en littéral) passe par son index.
+-- 500 messages, 100 amitiés et 51 succès, face à 100 autres joueurs, leurs 1 000 batailles, 9 900 offres en cours et 20 000 copies récentes ;
+-- dernière visite de sa collection il y a 90 s (200 copies obtenues depuis) ; analyze. (a) moins de 20 ms ; (b) chaque sous-requête de
+-- nav_state (même texte que le corps, vérifié dans prosrc ; uid et date de visite en littéraux) passe par son index.
 do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q record; begin
   peers := array(select tests.make_user('NavCoutP' || i) from generate_series(1, 100) i);
   insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category)
@@ -160,6 +153,12 @@ do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q recor
   insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def, obtained_at)
   select u, c.id, c.wikipedia_title, c.rarity, c.category, c.atk, c.def, now() - make_interval(mins => n)
   from public.cards c, generate_series(1, 10) n where c.wikipedia_title like 'Nav coût %';
+  -- 20 000 copies des autres joueurs, obtenues dans les mêmes 10 minutes : à l'échelle, l'index global des dates d'obtention
+  -- (user_cards_obtained_idx) couvre les copies récentes de tous les joueurs, le lecteur n'en est qu'une petite part. Une visite ancienne
+  -- (presque toutes ses copies nouvelles) passe par user_cards_user_id_idx : 10 lignes trouvées aussitôt, borné de même.
+  insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def, obtained_at)
+  select p, c.id, c.wikipedia_title, c.rarity, c.category, c.atk, c.def, now() - make_interval(mins => (1 + i % 10)::int)
+  from public.cards c, unnest(peers) with ordinality x (p, i) where c.wikipedia_title like 'Nav coût %';
   -- 100 amitiés, dont 10 demandes reçues.
   insert into public.friendships (requester_id, addressee_id, status)
   select p, u, (case when i <= 10 then 'pending' else 'accepted' end)::public.friendship_status from unnest(peers) with ordinality x (p, i);
@@ -189,11 +188,12 @@ do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q recor
   -- 51 succès débloqués, 41 réclamés (crédit compris).
   insert into public.user_achievements (user_id, achievement_id) select u, id from public.achievements;
   perform wm.achievements_claim(u, id) from public.achievements order by sort_order limit 41;
+  update public.profiles set collection_seen_at = now() - interval '90 seconds' where id = u;
   analyze public.profiles, public.user_cards, public.friendships, public.trades, public.battles, public.battle_decks, public.chat_messages,
     public.user_achievements;
   assert (select count(*) from public.user_cards where user_id = u) = 2000 and (select count(*) from public.user_achievements where user_id = u) = 51,
     'jeu de données';
-  assert pg_temp.counts(u) = '{"battle": 10, "trades": 10, "achievements": 10, "friends": 10, "dms": 10}', pg_temp.counts(u)::text;
+  assert pg_temp.counts(u) = '{"battle": 10, "trades": 10, "achievements": 10, "friends": 10, "dms": 10, "collection": 10}', pg_temp.counts(u)::text;
 
   -- (a) Temps. Le plan ne montre pas le corps de nav_state (plpgsql, security definer : jamais inlinée) : (b) en lit les sous-requêtes.
   execute format('explain (analyze, format json) select wm.nav_state(%L)', u) into j;
@@ -214,10 +214,16 @@ do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q recor
       array['trades_recipient_idx']),
     ('select 1 from public.user_achievements where user_id = %1$L and claimed_at is null limit 10', array['user_achievements_pkey']),
     ($s$select 1 from public.friendships where addressee_id = %1$L and status = 'pending' limit 10$s$, array['friendships_addressee_idx']),
-    ('select 1 from public.chat_messages where recipient_id = %1$L and not read limit 10', array['chat_messages_unread_idx'])) v (src, idx)
+    ('select 1 from public.chat_messages where recipient_id = %1$L and not read limit 10', array['chat_messages_unread_idx']),
+    ($s$select 1 from public.user_cards where user_id = %1$L and obtained_at > coalesce(%2$s, '-infinity') limit 10$s$,
+      array['user_cards_user_obtained_idx'])) v (src, idx)
   loop
+    -- Copie fidèle du corps de nav_state (lecture du profil exceptée : select * into p).
+    assert q.idx = array['profiles_pkey'] or strpos((select prosrc from pg_proc where oid = 'wm.nav_state'::regproc),
+      replace(replace(q.src, '%1$L', 'p_uid'), '%2$s', 'p.collection_seen_at')) > 0, 'copie différente du corps : ' || q.src;
     set local enable_seqscan = off;
-    execute 'explain (format json) ' || format(q.src, u) into j;
+    execute 'explain (format json) ' || format(q.src, u, format('%L::timestamptz', (select collection_seen_at from public.profiles where id = u)))
+      into j;
     reset enable_seqscan;
     assert (select bool_and(strpos(j::text, '"' || i || '"') > 0) from unnest(q.idx) i), q.idx::text || ' : ' || j::text;
   end loop;

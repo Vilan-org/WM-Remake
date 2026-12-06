@@ -29,6 +29,15 @@ const ProfileCollection = z.object({
   rarityCounts: z.record(Rarity, z.int()).optional(),
 })
 const Failed = z.object({ discarded_count: z.int(), failed: z.array(z.object({ id: z.uuid(), reason: z.string() })) })
+// M6c (Task 5b) : visite, « Nouvelles » (forme de /api/my-collection), progression vers les succès de collection.
+const Seen = z.strictObject({ seen_at: Iso, new_since: Iso.nullable() })
+const New = z.strictObject(Collection.shape)
+const Progress = z.strictObject({
+  cards: z.int(),
+  distinct: z.int(),
+  next: z.array(z.strictObject({ achievement_id: z.guid(), title: z.string(), metric: z.string(), rarity: Rarity.nullable(), value: z.int(),
+    threshold: z.int() })).max(6),
+})
 
 const sql = (env: ContractEnv, query: string, vars: Record<string, string>) => psql(env.backend.databaseUrl, query, vars)
 const post = (env: ContractEnv, path: string, uid?: string, body?: unknown, headers?: Record<string, string>) =>
@@ -280,4 +289,78 @@ export const bulkDiscard: RouteSpec = {
   ],
 }
 
-export const collection: RouteSpec[] = [myCollection, myCollectionStats, profileCollection, discard, bulkDiscard]
+export const collectionSeen: RouteSpec = {
+  method: 'POST',
+  path: '/api/my-collection/seen',
+  source: 'M6c 5b (V3)',
+  confidence: 'ajouté',
+  cases: [
+    noSession('POST', '/api/my-collection/seen'),
+    {
+      name: 'première visite → { seen_at, new_since: null } ; deuxième → new_since = première visite ; même Idempotency-Key → même corps, '
+        + 'seen_at inchangé',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        const first = await ok(await post(env, '/api/my-collection/seen', uid), Seen)
+        assert.equal(first.new_since, null)
+        const key = { 'Idempotency-Key': randomUUID() }
+        const second = await ok(await post(env, '/api/my-collection/seen', uid, undefined, key), Seen)
+        assert.equal(second.new_since, first.seen_at)
+        assert.deepEqual(await ok(await post(env, '/api/my-collection/seen', uid, undefined, key), Seen), second)
+        assert.equal(sql(env, `select collection_seen_at = :'at'::timestamptz from public.profiles where id = :'uid'`, { uid, at: second.seen_at }), 't')
+      },
+    },
+  ],
+}
+
+export const collectionNew: RouteSpec = {
+  method: 'GET',
+  path: '/api/my-collection/new',
+  source: 'M6c 5b (V6)',
+  confidence: 'ajouté',
+  cases: [
+    noSession('GET', '/api/my-collection/new'),
+    {
+      name: 'sans visite → toutes ; 3 copies, visite, 2 copies, visite → les 2 dernières, total 2, pages de 1 dans l\'ordre ; page=-1 → 400',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        giveCards(env.backend.databaseUrl, uid, 'C', 3)
+        const all = await ok(await api(env, '/api/my-collection/new', { uid }), New)
+        assert.deepEqual([all.collection.length, all.total, all.pendingTradeCardIds], [3, 3, []])
+        await ok(await post(env, '/api/my-collection/seen', uid), Seen)
+        const fresh = giveCards(env.backend.databaseUrl, uid, 'C', 2)
+        await ok(await post(env, '/api/my-collection/seen', uid), Seen)
+        const recent = await ok(await api(env, '/api/my-collection/new', { uid }), New)
+        assert.deepEqual([recent.collection.map((i) => i.id).sort(), recent.total], [fresh.sort(), 2])
+        const pages = await Promise.all(['?limit=1', '?limit=1&page=1'].map(async (q) => ok(await api(env, `/api/my-collection/new${q}`, { uid }), New)))
+        assert.deepEqual(pages.flatMap((p) => p.collection.map((i) => i.id)), recent.collection.map((i) => i.id))
+        await failed(await api(env, '/api/my-collection/new?page=-1', { uid }), 400, 'invalid_request')
+      },
+    },
+  ],
+}
+
+export const collectionProgress: RouteSpec = {
+  method: 'GET',
+  path: '/api/my-collection/progress',
+  source: 'M6c 5b (V6)',
+  confidence: 'ajouté',
+  cases: [
+    noSession('GET', '/api/my-collection/progress'),
+    {
+      name: '2 copies d\'une même carte C → cards 2, distinct 1 ; 6 succès, le premier « Première commune » atteint (1 / 1), valeur ≤ seuil',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        giveCards(env.backend.databaseUrl, uid, 'C')
+        giveCards(env.backend.databaseUrl, uid, 'C')
+        const { cards, distinct, next } = await ok(await api(env, '/api/my-collection/progress', { uid }), Progress)
+        assert.deepEqual([cards, distinct, next.length], [2, 1, 6])
+        assert.deepEqual([next[0].metric, next[0].rarity, next[0].value, next[0].threshold], ['first_rarity', 'C', 1, 1])
+        assert.ok(next.every((n) => n.value <= n.threshold))
+      },
+    },
+  ],
+}
+
+export const collection: RouteSpec[] = [myCollection, myCollectionStats, profileCollection, discard, bulkDiscard, collectionSeen, collectionNew,
+  collectionProgress]

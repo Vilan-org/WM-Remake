@@ -85,8 +85,9 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2240_wm_guild_moderation.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
--- Rejeu de 2400 après ceux de 2300 (M5b-18) : shop_state retrouve sa clé nav.
+-- Rejeu de 2400 après ceux de 2300 (M5b-18) : shop_state retrouve sa clé nav ; puis 2410 : nav_state retrouve counts.collection.
 \ir ../migrations/2400_wm_nav.sql
+\ir ../migrations/2410_wm_collection.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';

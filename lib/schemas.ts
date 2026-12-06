@@ -54,6 +54,8 @@ export const CollectionFilters = z.object({
   owned_by: z.uuid().optional(),
 })
 export const CollectionQuery = CollectionFilters.extend({ page: pageParam, limit: intParam.optional(), sort: CollectionSort.optional() })
+// GET /api/my-collection/new : pages seules (« Nouvelles », M6c).
+export const CollectionPage = CollectionQuery.pick({ page: true, limit: true })
 
 export const filterArgs = (i: z.infer<typeof CollectionFilters>) => ({
   // || et non ?? : un q= vide ne masque pas search.
