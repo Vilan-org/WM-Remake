@@ -55,8 +55,8 @@ export const makeCard = (t: string, rarity = 'C'): string => sql(`insert into pu
 values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), :'rarity', 100, 100, 'Essai', 'Résumé') returning id`, { t, rarity })
 
 // Enchère active de 1 h, mise de départ `base`, d'une copie neuve de `card` accordée au vendeur `seller` (vérifié : M3-13) ; renvoie son id.
-export const sellCopy = (seller: string, card: string, base = 10): string => sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
-select wm.create_auction(:'s', :'card', :'base'::int, 60) ->> 'id'`, { s: seller, card, base: String(base) })
+export const sellCopy = (seller: Pick<User, 'uid'>, card: string, base = 10): string => sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
+select wm.create_auction(:'s', :'card', :'base'::int, 60) ->> 'id'`, { s: seller.uid, card, base: String(base) })
 
 // Éléments [{user_card_id, card_id, offered_by}] de ces copies, une unité chacune, offertes par leur propriétaire.
 const TRADE_ITEMS = `(select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id) order by id)

@@ -206,7 +206,7 @@ test('« Mes ventes (1/5) » et sa tuile ; « Mes enchères » : « En tête » 
   trash.uids.push(me.uid)
   const t = title()
   const { card, ids: [other] } = listAuctions(1, t)
-  const own = sellCopy(me.uid, card, 50)
+  const own = sellCopy(me, card, 50)
   sql(`update wm.user_state set list_window_count = 0 where user_id = :'me';
 select from wm.place_bid(:'me', :'other', 100) \\g /dev/null`, { me: me.uid, other })
   await page.goto('/marketplace')
@@ -260,7 +260,7 @@ returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
 // Détail (Task 12) : une enchère d'une carte neuve, base 10, 1 h, mise en vente par `seller` (vérifié : M3-13).
 function sellOne(seller: string, t = title()): { card: string; id: string } {
   const card = cardOf(t)
-  return { card, id: sellCopy(seller, card) }
+  return { card, id: sellCopy({ uid: seller }, card) }
 }
 const toastOf = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text })
 const amountField = (page: Page) => page.getByRole('spinbutton', { name: 'Montant de la mise' })
@@ -516,8 +516,7 @@ test('détail à 360 px : un titre d\'un seul long mot passe à la ligne, ni la 
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto(`/marketplace/${id}`)
   await expect(page.locator('main h1')).toHaveText(t)
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await noSideScroll(page)
 })
 
 test('enchère inconnue → « Auction not found » et « Retour au marché »', async ({ page, login }) => {
@@ -561,7 +560,7 @@ test('liste affichée : le prefetch des tuiles ne lit ni ne règle aucune enchè
   const t = title()
   const { card, id } = sellOne(seller.uid, t)
   // Échue avec une mise, pas encore réglée (aucun cron au banc) : un auction_detail côté serveur pendant un prefetch la réglerait.
-  const due = sellCopy(seller.uid, card)
+  const due = sellCopy(seller, card)
   sql(`select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
 update public.auctions set end_at = now() - interval '1 minute' where id = :'id'`, { b: bidder.uid, id: due })
   // Lectures du détail de toute enchère, et adresses prefetchées.

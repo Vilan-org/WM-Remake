@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makePlayer, proposeTrade as propose, routeOnce, sql, test, tradeAction as act } from './fixtures'
+import { befriend, expect, giveCopies, hydrated, makeCard, makePlayer, noSideScroll, proposeTrade, routeOnce, sql, test, tradeAction } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (échanges, éléments, amitiés et notifications
 // suivent en cascade), et ses cartes ajoutées.
@@ -71,10 +71,10 @@ const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent
 
 test('/trades : trois onglets, « Reçues » actif ; offres reçue, envoyée, refusée et acceptée sous leur onglet, au DOM du contrat', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  propose(other, me, [theirs[0], mine[0]], { iwb: 300 })
-  propose(me, other, [mine[1], theirs[1]])
-  act(me, propose(other, me, [theirs[2]]), 'decline')
-  act(other, propose(me, other, [mine[3], theirs[3]]), 'accept')
+  proposeTrade(other, me, [theirs[0], mine[0]], { iwb: 300 })
+  proposeTrade(me, other, [mine[1], theirs[1]])
+  tradeAction(me, proposeTrade(other, me, [theirs[2]]), 'decline')
+  tradeAction(other, proposeTrade(me, other, [mine[3], theirs[3]]), 'accept')
   await open(page)
   await expect(page.locator('main h1')).toHaveText('Échanges')
   const tablist = page.locator('[role=tablist][aria-label="Vues des échanges"]')
@@ -113,7 +113,7 @@ test('/trades : trois onglets, « Reçues » actif ; offres reçue, envoyée, re
 
 test('Review Focus, échéance passée sans cron : « · Expiré » sous « Historique », détail sans action ; après wm.expire_trades, toujours « · Expiré »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   sql(`update public.trades set expires_at = now() - interval '1 minute' where id = :'id'`, { id })
   await open(page)
   await expect(page.getByRole('tabpanel')).toContainText('Aucune offre reçue en attente.')
@@ -138,23 +138,23 @@ test('Review Focus, échéance passée sans cron : « · Expiré » sous « Hist
 
 test('polling 20 s : l\'offre focalisée annulée ailleurs sort de « Reçues », le focus passe à la suivante, puis à l\'état vide, puis à l\'offre arrivée', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const older = propose(other, me, [theirs[0], mine[0]])
-  const newer = propose(other, me, [theirs[1], mine[1]])
+  const older = proposeTrade(other, me, [theirs[0], mine[0]])
+  const newer = proposeTrade(other, me, [theirs[1], mine[1]])
   await openFrozen(page, '/trades', '/api/trades', 'start')
   await expect(offers(page)).toHaveCount(2)
   // Plus récente d'abord.
   await offerButton(page).first().focus()
-  act(other, newer, 'cancel')
+  tradeAction(other, newer, 'cancel')
   await polledAt20s(page, '/api/trades')
   await expect(offers(page)).toHaveCount(1)
   await expect(offerButton(page)).toBeFocused()
-  act(other, older, 'cancel')
+  tradeAction(other, older, 'cancel')
   await page.clock.runFor(20_000)
   await expect(offers(page)).toHaveCount(0)
   await expect(emptyReceived(page)).toBeFocused()
   expect(await onBody(page)).toBe(false)
   // L'état vide focalisé disparaît sous une offre arrivée : elle prend le focus.
-  propose(other, me, [theirs[2], mine[2]])
+  proposeTrade(other, me, [theirs[2], mine[2]])
   await page.clock.runFor(20_000)
   await expect(offers(page)).toHaveCount(1)
   await expect(offerButton(page)).toBeFocused()
@@ -162,7 +162,7 @@ test('polling 20 s : l\'offre focalisée annulée ailleurs sort de « Reçues »
 
 test('deux polls en échec sous une offre focalisée, puis le focus rendu à body : le poll réussi ne le reprend pas', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  propose(other, me, [theirs[0], mine[0]])
+  proposeTrade(other, me, [theirs[0], mine[0]])
   await page.clock.install()
   await open(page)
   await offerButton(page).focus()
@@ -187,7 +187,7 @@ test('deux polls en échec sous une offre focalisée, puis le focus rendu à bod
 
 test('détail en destinataire : compte à rebours, « Contre-offre » ; « Accepter » au clavier → toast, statut focalisé, plus d\'action', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]], { rwb: 50 })
+  const id = proposeTrade(other, me, [theirs[0], mine[0]], { rwb: 50 })
   await open(page, `/trades/${id}`)
   await expect(page.locator('main h1')).toHaveText('Détail de l\'échange')
   await expect(page.locator('main')).toContainText(`De ${other.username} à ${me.username}`)
@@ -207,7 +207,7 @@ test('détail en destinataire : compte à rebours, « Contre-offre » ; « Accep
   expect(await onBody(page)).toBe(false)
   expect(sql(`select user_id from public.user_cards where id = :'c'`, { c: theirs[0] })).toBe(me.uid)
 
-  const second = propose(other, me, [theirs[1], mine[1]])
+  const second = proposeTrade(other, me, [theirs[1], mine[1]])
   await open(page, `/trades/${second}`)
   await page.getByRole('button', { name: 'Refuser' }).click()
   await expect(toasts(page)).toContainText('Échange refusé.')
@@ -217,10 +217,10 @@ test('détail en destinataire : compte à rebours, « Contre-offre » ; « Accep
 
 test('polling du détail : annulé ailleurs → « Annulé », sans bouton, focus jamais sur body', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   await openFrozen(page, `/trades/${id}`, `/api/trades/${id}`, 'end')
   await expect(page.getByRole('button', { name: 'Accepter' })).toBeVisible()
-  act(other, id, 'cancel')
+  tradeAction(other, id, 'cancel')
   await polledAt20s(page, `/api/trades/${id}`)
   await expect(status(page)).toHaveText('Annulé')
   await expect(actions(page)).toHaveCount(0)
@@ -229,7 +229,7 @@ test('polling du détail : annulé ailleurs → « Annulé », sans bouton, focu
 
 test('détail en initiateur : seul « Annuler » → « Échange annulé. »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(me, other, [mine[0], theirs[0]])
+  const id = proposeTrade(me, other, [mine[0], theirs[0]])
   await open(page, `/trades/${id}`)
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveText(['Annuler'])
   await expect(page.getByRole('link', { name: 'Contre-offre', exact: true })).toHaveCount(0)
@@ -242,22 +242,22 @@ test('détail en initiateur : seul « Annuler » → « Échange annulé. »', a
 test('détail : le destinataire voit « Message à <initiateur> », l\'initiateur « Message à <destinataire> », vers le fil de l\'autre', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   const message = page.locator('main').getByRole('link', { name: /^Message à / })
-  await open(page, `/trades/${propose(other, me, [theirs[0], mine[0]])}`)
+  await open(page, `/trades/${proposeTrade(other, me, [theirs[0], mine[0]])}`)
   await expect(message).toHaveText(`Message à ${other.username}`)
   await expect(message).toHaveAttribute('href', `/dms?with=${other.uid}`)
-  await open(page, `/trades/${propose(me, other, [mine[1], theirs[1]])}`)
+  await open(page, `/trades/${proposeTrade(me, other, [mine[1], theirs[1]])}`)
   await expect(message).toHaveText(`Message à ${other.username}`)
   await expect(message).toHaveAttribute('href', `/dms?with=${other.uid}`)
 })
 
 test('accepté ailleurs entre la lecture et le clic : « Accepter » → le refus en alerte, puis le statut relu', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   await page.clock.install()
   await open(page, `/trades/${id}`)
   // Plus aucun minuteur : aucun poll entre la lecture et le clic.
   await page.clock.pauseAt(Date.now() + 1_000)
-  act(me, id, 'accept')
+  tradeAction(me, id, 'accept')
   await page.getByRole('button', { name: 'Accepter' }).click()
   await expect(page.locator('main').getByRole('alert')).toHaveText('Cet échange n\'est plus en attente (déjà traité)')
   await expect(status(page)).toHaveText('Accepté')
@@ -267,8 +267,8 @@ test('accepté ailleurs entre la lecture et le clic : « Accepter » → le refu
 
 test('clé gardée (M4-8) : 503 après le passage au serveur, l\'incertitude dite ; la relance de « Accepter » garde sa clé ; « Refuser » ailleurs en a une autre, et le poll qui le montre refusé efface l\'incertitude', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
-  const second = propose(other, me, [theirs[1], mine[1]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
+  const second = proposeTrade(other, me, [theirs[1], mine[1]])
   const keys: string[] = []
   page.on('request', (r) => { if (r.method() === 'PATCH' && new URL(r.url()).pathname.startsWith('/api/trades/')) keys.push(r.headers()['idempotency-key'] ?? '') })
   // Le PATCH atteint le serveur et s'y fait ; sa réponse est remplacée par un 503. Les GET de la même adresse passent.
@@ -308,7 +308,7 @@ test('clé gardée (M4-8) : 503 après le passage au serveur, l\'incertitude dit
 
 test('« Accepter » qui répond lentement puis en 503 : le poll a montré « Accepté » entre-temps, aucune incertitude affichée', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   let release = () => {}
   const held = new Promise<void>((r) => { release = r })
   let seen = () => {}
@@ -337,7 +337,7 @@ test('« Accepter » qui répond lentement puis en 503 : le poll a montré « Ac
 
 test('poll du détail en vol pendant « Accepter », rendu après la réponse : jeté, l\'échange reste accepté', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   let release = () => {}
   const held = new Promise<void>((r) => { release = r })
   let seen = () => {}
@@ -366,7 +366,7 @@ test('poll du détail en vol pendant « Accepter », rendu après la réponse : 
 
 test('cloche : le lien d\'une trade_received réelle mène au détail', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   await open(page)
   await page.locator('button[aria-label="Notifications"]').click()
   const link = page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: `${other.username} te propose un échange` })
@@ -378,8 +378,8 @@ test('cloche : le lien d\'une trade_received réelle mène au détail', async ({
 
 test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir la contre-offre », l\'enfant revient par « Voir l\'offre d\'origine »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const parent = propose(other, me, [theirs[0], mine[0]])
-  const child = propose(me, other, [mine[0], theirs[0]], { parent })
+  const parent = proposeTrade(other, me, [theirs[0], mine[0]])
+  const child = proposeTrade(me, other, [mine[0], theirs[0]], { parent })
   await open(page, `/trades/${parent}`)
   await expect(status(page)).toHaveText('Contre-offre')
   await expect(actions(page)).toHaveCount(0)
@@ -414,7 +414,7 @@ test('lecture en échec puis « Réessayer » sur un échange introuvable : le f
 
 test('clavier : Tab jusqu\'à l\'offre, Entrée → détail ; Tab jusqu\'à « Accepter », Entrée → toast', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const id = propose(other, me, [theirs[0], mine[0]])
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
   await open(page)
   const offer = offerButton(page)
   for (let i = 0; i < 40 && !(await offer.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
@@ -471,17 +471,12 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   expect(long.username).toHaveLength(24)
   const { me, other, mine } = await friends(login, 1, long)
   const t = `Zz échange e2e ${randomUUID()}${randomUUID()}`.replaceAll('-', '')
-  const card = sql(`insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category, summary)
-values (:'t', 'https://fr.wikipedia.org/wiki/' || :'t', 'SR', 100, 100, 'Essai', 'Résumé') returning id`, { t })
+  const card = makeCard(t, 'SR')
   cards.push(card)
-  const copy = sql(`insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
-values (:'u', :'card', :'t', 'SR', 'Essai', 100, 100) returning id`, { u: other.uid, card, t })
-  const id = propose(other, me, [copy, mine[0]], { iwb: 10_000 })
+  const copy = sql(`select id from wm.grant_copy(:'u', :'card', false)`, { u: other.uid, card })
+  const id = proposeTrade(other, me, [copy, mine[0]], { iwb: 10_000 })
   await page.setViewportSize({ width: 360, height: 800 })
-  const fits = async () => {
-    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  const fits = () => noSideScroll(page)
   const big = async (targets: ReturnType<Page['locator']>, n: number) => {
     await expect(targets).toHaveCount(n)
     for (const target of await targets.all()) {
@@ -597,7 +592,7 @@ test('sans carte : « Proposer l\'échange » en aria-disabled, Entrée n\'envoi
 
 test('verrou (M4-2) : ma copie déjà dans un échange en attente porte « Déjà dans un échange » et reste choisissable', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login, 2)
-  propose(me, other, [mine[0], theirs[0]])
+  proposeTrade(me, other, [mine[0], theirs[0]])
   await open(page, `/trades/new?with=${other.uid}`)
   await expect(copyRow(offerPanel(page), mine[0])).toContainText(LOCKED)
   await expect(copyRow(offerPanel(page), mine[1])).not.toContainText(LOCKED)
@@ -609,8 +604,8 @@ test('verrou (M4-2) : ma copie déjà dans un échange en attente porte « Déj�
 
 test('contre-offre : quantités et WB inversés, préremplis ; copie du parent sans « Déjà dans un échange », celle d\'un autre échange marquée ; « Envoyer la contre-offre » → l\'enfant, toast ; le parent « Contre-offre » ; rouvert → « déjà traité »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
-  const parent = propose(other, me, [theirs[0], mine[0]], { iwb: 300 })
-  propose(me, other, [mine[1], theirs[2]])
+  const parent = proposeTrade(other, me, [theirs[0], mine[0]], { iwb: 300 })
+  proposeTrade(me, other, [mine[1], theirs[2]])
   const path = `/trades/new?with=${other.uid}&parent=${parent}`
   await open(page, path)
   await expect(page.locator('main h1')).toHaveText('Contre-offre')
@@ -649,7 +644,7 @@ test('contre-offre hors de la première page : la copie demandée sort en 51e, l
   const theirs = giveCopies(other, 'PC', 1)
   // Ordre de wm.my_collection (tri par défaut) : la 51e est en page 2.
   const far = sql(`select id from public.user_cards where user_id = :'me' order by snapshot_rarity desc, obtained_at desc, id offset 50 limit 1`, { me: me.uid })
-  const parent = propose(other, me, [theirs[0], far])
+  const parent = proposeTrade(other, me, [theirs[0], far])
   await open(page, `/trades/new?with=${other.uid}&parent=${parent}`)
   const offer = offerPanel(page)
   await expect(offer.getByRole('spinbutton')).toHaveCount(50)
@@ -784,11 +779,11 @@ test('?with= d\'un non-ami → « Vous devez être amis pour échanger » et « 
   await expect(page.getByRole('button', { name: 'Proposer l\'échange' })).toHaveCount(0)
 
   // Mon propre échange : son initiateur, c'est moi.
-  const mineOut = propose(me, other, [mine[0], theirs[0]])
+  const mineOut = proposeTrade(me, other, [mine[0], theirs[0]])
   await open(page, `/trades/new?with=${other.uid}&parent=${mineOut}`)
   await expect(page.locator('main')).toContainText('Vous devez être amis pour échanger')
 
-  const due = propose(other, me, [theirs[1], mine[1]])
+  const due = proposeTrade(other, me, [theirs[1], mine[1]])
   sql(`update public.trades set expires_at = now() - interval '1 minute' where id = :'due'`, { due })
   await open(page, `/trades/new?with=${other.uid}&parent=${due}`)
   await expect(page.locator('main')).toContainText('Cet échange n\'est plus en attente (déjà traité)')
@@ -921,18 +916,15 @@ test('composer à 360 px, ami au pseudo de 24 caractères et carte au titre long
   expect(long.username).toHaveLength(24)
   const { other } = await friends(login, 2, long)
   const t = `Zz échange e2e ${randomUUID()}${randomUUID()}`.replaceAll('-', '')
-  const card = sql(`insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category, summary)
-values (:'t', 'https://fr.wikipedia.org/wiki/' || :'t', 'SR', 100, 100, 'Essai', 'Résumé') returning id`, { t })
+  const card = makeCard(t, 'SR')
   cards.push(card)
-  sql(`insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
-values (:'u', :'card', :'t', 'SR', 'Essai', 100, 100)`, { u: other.uid, card, t })
+  sql(`select from wm.grant_copy(:'u', :'card', false)`, { u: other.uid, card })
   await page.setViewportSize({ width: 360, height: 800 })
   await open(page, `/trades/new?with=${other.uid}`)
   await expect(page.locator('main')).toContainText(`Échange avec ${long.username}`)
   await askPanel(page).getByLabel(`Quantité de ${t}`, { exact: true }).fill('1')
   await expect(askPanel(page).getByRole('list', { name: 'Tes choix' })).toContainText(t)
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await noSideScroll(page)
   const targets = page.locator('main').locator('input, button')
   expect(await targets.count()).toBeGreaterThan(8)
   for (const target of await targets.all()) {

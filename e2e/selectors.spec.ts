@@ -209,7 +209,7 @@ test.describe('R§6.8', () => {
     const t = `Zz filet e2e ${randomUUID().slice(-12)}`
     const card = makeCard(t, 'SR')
     trash.cards.push(card)
-    const id = sellCopy(seller.uid, card, 100)
+    const id = sellCopy(seller, card, 100)
     await page.goto('/marketplace')
     // Onglet actif du marché (e2e/marketplace.spec.ts:11).
     await expect(page.locator('main [role=tab][aria-selected="true"]')).toContainClass('border-b-2 border-amber-500 text-amber-600')
@@ -305,12 +305,10 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
 test.describe('grilles et bandeaux', () => {
   test('/global-collection : 50 cartes sans enveloppe, h3 partout, bandeau, pastille ami, souhaits, pastilles de rareté, recherche active', async ({ page, login }) => {
     const me = kept(await login())
-    // Un ami possède la première carte de la page 0 (e2e/global-collection.spec.ts:93-96).
+    // Un ami possède la première carte de la page 0 (e2e/global-collection.spec.ts:93-96), copie posée par wm.grant_copy (1200_wm_packs.sql:78).
     const friend = player()
     befriend(me, friend)
-    sql(`insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
-select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards where id = (wm.cards_page_shared() -> 'cards' -> 0 ->> 'id')::uuid`,
-    { uid: friend.uid })
+    sql(`select from wm.grant_copy(:'uid', (wm.cards_page_shared() -> 'cards' -> 0 ->> 'id')::uuid, false)`, { uid: friend.uid })
     await page.goto('/global-collection')
     // e2e/global-collection.spec.ts:9-11, :35-40 : cartes en enfants directs de la grille, sans tuile ni favori.
     const cards = page.locator(`${GRID} > div[class*="glow-"]`)
