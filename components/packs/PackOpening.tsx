@@ -1,9 +1,15 @@
 'use client'
 
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
-import { rarityOf, type RarityCode } from '@/lib/rarity'
+import { CardBack } from '@/components/card/CardBack'
+import { Aura } from '@/components/fx/Aura'
+import { Badge } from '@/components/ui/Badge'
+import { play } from '@/components/ui/button'
+import { TIMING, ceremonyClass } from '@/lib/aura'
+import { formatInt } from '@/lib/format'
+import { MIN_VIEWS, rarityOf, type RarityCode } from '@/lib/rarity'
 import { playFlip, playLegendary } from '@/lib/sounds'
 
 // Carte d'un paquet (wm.draw_cards) : rarity, titre et stats sont déjà ceux du snapshot de la copie.
@@ -60,14 +66,24 @@ function Reveal({ cards, onDone }: Props) {
   const lost = useRef<Element | null>(null)
   const prevBtn = useRef<HTMLButtonElement>(null)
   const nextBtn = useRef<HTMLButtonElement>(null)
-  const moreBtn = useRef<HTMLButtonElement>(null)
+  const row = useRef<HTMLOListElement>(null)
   const recapTitle = useRef<HTMLHeadingElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const card = cards[index]
+  const code = card.rarity
+  const css = rarityOf(code).css
   const left = cards.length - seen
-  const tier = TIER[card.rarity]
-  const cinematic = !reduced && fresh && card.rarity === 'L'
+  const last = index === cards.length - 1
+  const tier = TIER[code]
+  const cinematic = !reduced && fresh && code === 'L'
 
-  const sound = (c: CardInPack, first: boolean) => (first && c.rarity === 'L' ? playLegendary : playFlip)()
+  // Son à l'impact de la cérémonie (--t-impact de app/aura.css), tout de suite sans mouvement ; `elapsed` : ms déjà passées depuis l'apparition.
+  const sound = (c: CardInPack, first: boolean, elapsed = 0) => {
+    clearTimeout(timer.current)
+    const at = reduced ? 0 : TIMING[rarityOf(c.rarity).css] * 1000 - elapsed
+    timer.current = setTimeout(first && c.rarity === 'L' ? playLegendary : playFlip, Math.max(0, at))
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   // n ≤ seen : on revoit une carte, ou on révèle la suivante ; jamais de saut par-dessus une carte cachée.
   function go(n: number) {
@@ -79,11 +95,17 @@ function Reveal({ cards, onDone }: Props) {
     sound(cards[n], n === seen)
   }
 
-  // Bouton désactivé sous le focus (« Carte suivante » au bout, « Carte précédente » au début) : le focus passe au suivant logique.
+  // « Carte précédente » désactivé sous le focus (retour à la première carte) : le focus passe au grand bouton, jamais à body.
   useEffect(() => {
     const el = lost.current
     lost.current = null
-    if (el instanceof HTMLButtonElement && el.disabled) (el === prevBtn.current ? nextBtn : moreBtn).current?.focus()
+    if (el instanceof HTMLButtonElement && el.disabled) nextBtn.current?.focus()
+  }, [index])
+
+  // Paquet Pro du jour : la rangée défile seule et garde la carte montrée visible ; la page ne défile jamais en largeur.
+  useEffect(() => {
+    const el = row.current
+    if (el && el.scrollWidth > el.clientWidth) el.children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [index])
 
   // Ré-exécuté au retour sur la page gardée par Activity : le son et le focus initiaux, une seule fois.
@@ -91,9 +113,9 @@ function Reveal({ cards, onDone }: Props) {
     setAnnounce(true)
     if (played.current) return
     played.current = true
-    // Paquet d'une carte : « Carte suivante » est désactivé dès le départ, le focus va sur « Continuer ».
-    ;(nextBtn.current?.disabled ? moreBtn : nextBtn).current?.focus()
-    sound(cards[0], true)
+    // Grand bouton, jamais désactivé : « Suivante », ou « Continuer » dans un paquet d'une carte.
+    nextBtn.current?.focus()
+    sound(cards[0], true, 250)
   })
   useEffect(() => {
     const t = setTimeout(() => shown(), 250)
@@ -155,19 +177,30 @@ function Reveal({ cards, onDone }: Props) {
   }
 
   return (
-    // isolate ici : la lumière des paliers (z-index -1) passe sous tout le contenu de la révélation, compteur et boutons compris.
-    <div data-motion={reduced ? 'reduced' : 'full'} className="isolate flex flex-col items-center gap-4">
-      <div className="flex min-h-7 items-center gap-3">
-        <p className="text-sm font-medium text-[var(--color-foreground)]/70">
-          <span>Carte</span> <span className="text-lg font-bold tabular-nums text-[var(--color-accent)]">{index + 1}</span>{' '}
-          <span>/ {cards.length}</span>
-        </p>
-        <Badges card={card} />
-      </div>
-      {cinematic && <div key={`cinematic-${index}`} data-cinematic="" aria-hidden="true" className="legendary-cinematic" />}
+    // Cérémonie au dessin de M (E7, E19) : isolate, la lumière (z-index -1) passe sous tout son contenu ; clip, l'aura ne fait jamais
+    // défiler la page en largeur ; -mx : le fond de la scène va d'un bord à l'autre de main.
+    <section
+      data-rarete={css}
+      data-motion={reduced ? 'reduced' : 'full'}
+      className={`ceremony ${ceremonyClass(css)} -mx-4 md:-mx-6`}
+    >
+      <p className="cer-count">
+        Carte <b>{index + 1}</b> / {cards.length}
+      </p>
+      <p className="cer-rarity">
+        {rarityOf(code).label}
+        {card.is_shiny && (
+          <>
+            {' '}
+            <Badge tone="gold"><Sparkles />Brillante</Badge>
+          </>
+        )}
+      </p>
+      {/* Seuil de la rareté (M SEUIL) ; les vues de la carte s'y ajoutent à la Task 18. */}
+      <p className="cer-views">{`une ${code} ${code === 'C' ? 'sous' : 'dès'} ${formatInt(code === 'C' ? MIN_VIEWS.PC : MIN_VIEWS[code])}`}</p>
       {/* Gestes sur ce cadre fixe, pas sur la carte : pendant son pivot, la carte vue de profil n'offre aucune prise au pointeur. */}
       <div
-        className="relative inline-flex max-w-[min(100vw-2rem,28rem)] justify-center touch-none"
+        className="cer-stage relative inline-flex max-w-[min(100vw-2rem,28rem)] justify-center touch-none"
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -177,59 +210,70 @@ function Reveal({ cards, onDone }: Props) {
         onPointerUp={release}
         onPointerCancel={() => setDrag(null)}
       >
+        {cinematic && <div key={`cinematic-${index}`} data-cinematic="" aria-hidden="true" className="legendary-cinematic" />}
         {tier && <div key={`glow-${index}`} aria-hidden="true" className={`reveal-glow reveal-glow-${tier} animate-reveal-glow`} />}
+        {/* Hors de l'élément qui tourne : l'aura ne pivote pas avec la carte ; clé par carte, ses animations repartent. */}
+        <Aura key={`aura-${index}`} rarity={css} />
         <div
           key={index}
           className="animate-card-flip relative touch-none cursor-grab active:cursor-grabbing select-none *:cursor-[inherit]!"
-          // La L attend l'éclair de la cinématique avant de pivoter.
           style={{
-            animationDelay: cinematic ? '0.35s' : undefined,
             translate: drag ? `${drag.dx}px 0` : undefined,
             rotate: drag && !reduced ? `${drag.dx / 30}deg` : undefined,
           }}
         >
-          <Card card={card} isShiny={card.is_shiny} />
+          {/* Seul élément qui tourne (app/globals.css) : le dos pendant l'attente, puis la face. */}
+          <div className="retourne *:cursor-[inherit]!">
+            <Card card={card} isShiny={card.is_shiny} />
+            <div className="dos" aria-hidden="true">
+              <CardBack size="lg" />
+            </div>
+          </div>
+          {card.is_new && <span className="ribbon">Nouvelle</span>}
         </div>
       </div>
 
-      <div className="flex w-full max-w-md items-center justify-center gap-3">
+      <div className="cer-controls">
         <RoundButton ref={prevBtn} label="Carte précédente" disabled={index === 0} onClick={() => go(index - 1)}>
           <ChevronLeft className="size-6" />
         </RoundButton>
-        <div className="flex min-w-0 flex-wrap justify-center gap-8 px-4 py-4">
+        <ol ref={row} aria-label={`Les ${cards.length} cartes du paquet`} className="pack-row">
           {cards.map((c, k) => (
-            <button
-              key={k}
-              type="button"
-              aria-label={`Aller à la carte ${k + 1}`}
-              aria-current={k === index ? 'step' : undefined}
-              disabled={k >= seen}
-              onClick={() => go(k)}
-              // Point de 12 px (relevé d'origine), cible de 44 px par ::after (D§8.6).
-              className={`relative w-3 h-3 rounded-full transition after:absolute after:-inset-4 ${k === index ? 'bg-[var(--color-accent)] scale-125' : k < seen ? 'bg-[var(--color-foreground)]/40 hover:bg-[var(--color-foreground)]/70' : 'bg-[var(--color-foreground)]/15'}`}
-            />
+            <li key={k} className={k === index ? 'cur' : k < seen ? 'seen' : undefined}>
+              {/* Vignette à côté du bouton, pas dedans : son texte visible, absent du nom figé « Aller à la carte N », ferait lever
+                  label-content-name-mismatch (WCAG 2.5.3) ; le bouton, vide, la couvre. Elle prend la largeur de la case (60 px, 44 au téléphone). */}
+              <div aria-hidden="true" className="*:w-full *:h-auto *:aspect-[56/78]">
+                {k < seen ? <Card card={c} size="mini" isShiny={c.is_shiny} /> : <CardBack size="mini" />}
+              </div>
+              <button
+                type="button"
+                aria-label={`Aller à la carte ${k + 1}`}
+                aria-current={k === index ? 'step' : undefined}
+                disabled={k >= seen}
+                onClick={() => go(k)}
+              />
+            </li>
           ))}
+        </ol>
+        <div className="next-wrap">
+          {/* Jamais désactivé (règle 10) : « Suivante » (nom « Carte suivante »), puis « Continuer » sur la dernière carte, le focus gardé. */}
+          <button
+            ref={nextBtn}
+            type="button"
+            aria-label={last ? undefined : 'Carte suivante'}
+            onClick={() => (last ? setRecap(true) : go(index + 1))}
+            className={`${play} md:min-h-[58px] md:min-w-[210px] md:text-[21px] max-md:min-h-[54px] max-md:min-w-0 max-md:flex-1 max-md:text-[19px]`}
+          >
+            {last ? 'Continuer' : <>Suivante<ChevronRight className="size-6" /></>}
+          </button>
+          {left > 0 && <p>{`Encore ${left}\u00a0carte${left > 1 ? 's' : ''}`}</p>}
         </div>
-        <RoundButton ref={nextBtn} label="Carte suivante" disabled={index === cards.length - 1} onClick={() => go(index + 1)}>
-          <ChevronRight className="size-6" />
-        </RoundButton>
       </div>
-
-      {/* Bloquant tant qu'une carte reste cachée (R§5.1) ; « Continuer » mène au récapitulatif. */}
-      <button
-        ref={moreBtn}
-        type="button"
-        disabled={left > 0}
-        onClick={() => setRecap(true)}
-        className="min-h-12 rounded-xl bg-[var(--color-accent)] px-8 py-3 font-semibold text-[var(--color-accent-foreground)] transition-colors hover:enabled:bg-[var(--color-accent-light)] disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60"
-      >
-        {left > 0 ? `Encore ${left} carte${left > 1 ? 's' : ''}` : 'Continuer'}
-      </button>
 
       <p aria-live="polite" className="sr-only">
         {announce && `Carte ${index + 1} / ${cards.length} : ${spoken(card)}`}
       </p>
-    </div>
+    </section>
   )
 }
 
@@ -241,7 +285,8 @@ function RoundButton({ ref, label, disabled, onClick, children }: { ref: Ref<HTM
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-full border border-[var(--color-foreground)]/40 transition-colors hover:enabled:bg-[var(--color-surface-light)] disabled:opacity-20"
+      // Fond graphite voilé et 44 px au téléphone (M .round), ajoutés en fin (règle 1).
+      className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-full border border-[var(--color-foreground)]/40 transition-colors hover:enabled:bg-[var(--color-surface-light)] disabled:opacity-20 bg-[rgb(13_13_13/0.6)] max-md:size-11"
     >
       {children}
     </button>

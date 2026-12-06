@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect, hydrated, routeOnce, sql, test } from './fixtures'
+import { expect, hydrated, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 const RARITY_LABEL = '(Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)'
 
@@ -77,10 +77,13 @@ test('première ouverture → vérification anti-bot → révélation', async ({
   expect(checks).toEqual([JSON.stringify({ token: 'dev-bypass' })])
 
   await expect(page.locator('div.animate-card-flip.relative.touch-none.cursor-grab')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Encore 4 cartes' })).toBeDisabled()
+  // « Encore N cartes » est un texte sous le grand bouton (E19), plus un bouton désactivé ; \s : texte non normalisé.
+  const more = page.getByText(/^Encore\s\d+\scartes?$/)
+  await expect(more).toHaveText('Encore 4 cartes')
+  await expect(page.getByRole('button', { name: /^Encore/ })).toHaveCount(0)
   for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowRight')
   await expect(counter(page, 5)).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Encore/ })).toHaveCount(0)
+  await expect(more).toHaveCount(0)
   const done = page.getByRole('button', { name: 'Continuer' })
   await expect(done).toBeEnabled()
   await expect(page.locator('main [aria-live="polite"]')).toHaveText(new RegExp(`^Carte 5 / 5 : .+, ${RARITY_LABEL}`))
@@ -115,7 +118,7 @@ test('balayage de 80 px → carte suivante, puis précédente', async ({ page, l
   await expect(counter(page, 1)).toBeVisible()
 })
 
-test('boutons ronds et points', async ({ page, login }) => {
+test('bouton rond, grand bouton et rangée', async ({ page, login }) => {
   await login({ humanVerified: true })
   await page.goto('/pulls')
   await openPack(page)
@@ -123,22 +126,63 @@ test('boutons ronds et points', async ({ page, login }) => {
   const next = page.getByRole('button', { name: 'Carte suivante' })
   await expect(prev).toBeDisabled()
   await expect(prev).toHaveClass(/\bw-12\b.*\bh-12\b.*disabled:opacity-20/)
-  const dots = page.getByRole('button', { name: /^Aller à la carte \d$/ })
+  const row = page.getByRole('list', { name: 'Les 5 cartes du paquet' })
+  const dots = row.getByRole('button', { name: /^Aller à la carte \d$/ })
   await expect(dots).toHaveCount(5)
-  await expect(dots.first()).toHaveClass(/\bw-3\b.*\bh-3\b.*scale-125/)
+  await expect(dots.first()).toHaveAttribute('aria-current', 'step')
+  for (let k = 1; k < 5; k++) await expect(dots.nth(k)).toBeDisabled()
   await next.click()
   await expect(counter(page, 2)).toBeVisible()
   await expect(prev).toBeEnabled()
-  await expect(dots.nth(1)).toHaveClass(/scale-125/)
-  await expect(page.getByRole('button', { name: 'Encore 3 cartes' })).toBeDisabled()
+  await expect(dots.nth(1)).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByText('Encore 3 cartes', { exact: true })).toBeVisible()
   await dots.first().click()
   await expect(counter(page, 1)).toBeVisible()
-  // Clavier : au bout, le focus passe de « Carte suivante » (désactivé) à « Continuer ».
+  // Clavier : sur la dernière carte, le grand bouton (le même élément, focus gardé) perd son nom « Carte suivante » et devient « Continuer ».
   await next.focus()
+  await next.evaluate((el) => void Object.assign(window, { __big: el }))
   for (let k = 0; k < 4; k++) await page.keyboard.press('Enter')
   await expect(counter(page, 5)).toBeVisible()
-  await expect(next).toBeDisabled()
+  await expect(next).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Continuer' })).toBeFocused()
+  expect(await page.evaluate(() => document.activeElement === (window as unknown as { __big: Element }).__big)).toBe(true)
+})
+
+test('commandes de la maquette (E19) : « Suivante », « Encore N cartes » en texte, en-tête au-dessus de la carte, rangée sans glow-', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await openPack(page)
+  const ceremony = page.locator('section.ceremony')
+  await expect(page.getByRole('button', { name: 'Carte suivante' })).toHaveText('Suivante')
+  await expect(page.getByText('Encore 4 cartes', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Encore/ })).toHaveCount(0)
+  await expect(ceremony.locator('p.cer-rarity')).toHaveText(new RegExp(`^${RARITY_LABEL}`))
+  await expect(ceremony.locator('p.cer-views')).toHaveText(/^une (C sous|PC dès|R dès|SR dès|UR dès|L dès) \d/)
+  const cardTop = (await page.locator('div.animate-card-flip').boundingBox())!.y
+  for (const above of [counter(page, 1), ceremony.locator('p.cer-rarity'), ceremony.locator('p.cer-views')]) {
+    expect((await above.boundingBox())!.y).toBeLessThan(cardTop)
+  }
+  // Mini-cartes sans h3 : aucune classe glow- (un div[class*="glow-"] porte toujours un h3, R§6.4).
+  await expect(page.getByRole('list', { name: 'Les 5 cartes du paquet' }).locator('[class*="glow-"]')).toHaveCount(0)
+})
+
+test.describe('commandes au téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('rangée et « Carte précédente » à 44 px, sans défilement en largeur à 390 puis 360 px', async ({ page, login }) => {
+    await login({ humanVerified: true })
+    await page.goto('/pulls')
+    await openPack(page)
+    const targets = [page.getByRole('button', { name: 'Carte précédente' }), ...await page.getByRole('list', { name: 'Les 5 cartes du paquet' }).getByRole('button').all()]
+    expect(targets).toHaveLength(6)
+    for (const size of [{ width: 390, height: 844 }, { width: 360, height: 740 }]) {
+      await page.setViewportSize(size)
+      for (const b of targets) {
+        const box = (await b.boundingBox())!
+        expect(Math.min(box.width, box.height), `${size.width} px`).toBeGreaterThanOrEqual(MIN_TARGET)
+      }
+      await noSideScroll(page)
+    }
+  })
 })
 
 test('parcours au clavier : ouvrir, révéler, récapitulatif, retour sur « Ouvrir »', async ({ page, login }) => {
@@ -168,7 +212,8 @@ test('paquet d\'une carte : le focus va sur « Continuer », pas sur body', asyn
   await openButton(page).focus()
   await page.keyboard.press('Enter')
   await expect(counter(page, 1, 1)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Carte suivante' })).toBeDisabled()
+  // Le grand bouton s'écrit « Continuer » dès la seule carte.
+  await expect(page.getByRole('button', { name: 'Carte suivante' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Continuer' })).toBeFocused()
 })
 
@@ -315,6 +360,12 @@ test.describe('animation réduite', () => {
     await expect(page.locator('div.glow-l').first()).toBeVisible()
     await expect(page.locator('[data-motion="reduced"]')).toBeVisible()
     await expect(page.locator('[data-cinematic]')).toHaveCount(0)
+    await expect(page.locator('section.ceremony[data-rarete="l"]')).toBeVisible()
+    // Voile L figé, rangée et grand bouton sans animation.
+    const still = (l: ReturnType<Page['locator']>) => l.evaluate((el) => el.getAnimations({ subtree: true }).length)
+    expect(await still(page.locator('.retourne .legendary-shimmer-sheen'))).toBe(0)
+    expect(await still(page.getByRole('list', { name: 'Les 5 cartes du paquet' }))).toBe(0)
+    expect(await still(page.getByRole('button', { name: 'Carte suivante' }))).toBe(0)
   })
 })
 
@@ -329,6 +380,25 @@ test.describe('animation complète', () => {
     await expect(page.locator('div.glow-l').first()).toBeVisible()
     await expect(page.locator('[data-motion="full"]')).toBeVisible()
     await expect(page.locator('[data-cinematic]').first()).toBeAttached()
+    await expect(page.locator('section.ceremony[data-rarete="l"]')).toBeVisible()
+    // Rayons à travers la brume au bureau ; reflet de la L : son voile balayé par voile-l.
+    await expect(page.locator('section.ceremony .rais')).toBeVisible()
+    expect(await page.locator('.retourne .legendary-shimmer-sheen').evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName))).toContain('voile-l')
+  })
+})
+
+test.describe('animation complète au téléphone', () => {
+  test.use({ reducedMotion: 'no-preference', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('une L : aura allégée, sans rayons dans la brume (rendus, masqués)', async ({ page, login }) => {
+    await onlyLegendariesForPro(async () => {
+      await login({ pro: true, humanVerified: true })
+      await page.goto('/pulls')
+      await openPack(page)
+    })
+    await expect(page.locator('section.ceremony[data-rarete="l"]')).toBeVisible()
+    const rais = page.locator('section.ceremony .rais')
+    await expect(rais).toHaveCount(1)
+    await expect(rais).toBeHidden()
   })
 })
 
@@ -339,6 +409,29 @@ test('Pro du jour : Récupérer → révélation de 15 cartes', async ({ page, l
   await pro.getByRole('button', { name: 'Récupérer' }).click()
   await expect(counter(page, 1, 15)).toBeVisible()
   await expect(page.getByRole('button', { name: /^Aller à la carte \d+$/ })).toHaveCount(15)
+})
+
+test.describe('Pro du jour au téléphone', () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
+  test('rangée de 15 cartes qui défile seule : la carte montrée y reste visible, la page ne défile jamais en largeur', async ({ page, login }) => {
+    await login({ pro: true, humanVerified: true })
+    await page.goto('/pulls')
+    await page.getByRole('region', { name: 'Paquet PRO du jour' }).getByRole('button', { name: 'Récupérer' }).click()
+    await expect(counter(page, 1, 15)).toBeVisible()
+    const row = page.getByRole('list', { name: 'Les 15 cartes du paquet' })
+    expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    await noSideScroll(page)
+    for (let k = 0; k < 14; k++) await page.keyboard.press('ArrowRight')
+    await expect(counter(page, 15, 15)).toBeVisible()
+    const last = row.getByRole('button', { name: 'Aller à la carte 15' })
+    await expect(last).toHaveAttribute('aria-current', 'step')
+    const [r, b] = [(await row.boundingBox())!, (await last.boundingBox())!]
+    // Cerclage compris (2 px à 3 px du bord, plus la bordure de la rangée) : le défilement ne rogne rien.
+    const ring = 6
+    expect(b.x - ring).toBeGreaterThanOrEqual(r.x)
+    expect(b.x + b.width + ring).toBeLessThanOrEqual(r.x + r.width)
+    await noSideScroll(page)
+  })
 })
 
 // Page d'erreur de la plateforme (délai de la fonction dépassé) : texte brut, aucun JSON.

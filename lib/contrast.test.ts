@@ -105,10 +105,18 @@ describe('jetons de design', () => {
 
 // /pulls (PackStock, PackOpening, ProDailyBlock) : textes et repères sur la page (graphite) ou le panneau.
 const fg = (a: number, bg: string) => over(resolve('--color-foreground'), a, resolve(bg))
+// Fond de la cérémonie au centre (app/aura.css) : la teinte extérieure --h2 de la rareté à 7 % sur le graphite ; rangée des cartes à 80 %.
+const aura = readFileSync(new URL('../app/aura.css', import.meta.url), 'utf8')
+const FOND = (r: string) => {
+  const h2 = aura.match(new RegExp(`\\[data-rarete="${r}"\\]\\s*\\{[^}]*--h2:\\s*(#[0-9a-f]{6})`))?.[1]
+  if (!h2) throw new Error(`--h2 de ${r} absent de app/aura.css`)
+  return over(h2, 0.07, resolve('--color-background'))
+}
+const ROW = over('#151917', 0.8, resolve('--color-background'))
 const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
   ['compteur « Carte » et libellés, /70 sur la page', fg(0.7, '--color-background'), '--color-background', 4.5],
   ['« paquets disponibles », /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface', 4.5],
-  ['bouton désactivé (Ouvrir, Encore N cartes), /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light', 4.5],
+  ['bouton désactivé (Ouvrir), /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light', 4.5],
   ['« Nouvelle », émeraude clair sur émeraude à 15 %', '--color-accent-light', over(resolve('--color-accent'), 0.15, resolve('--color-background')), 4.5],
   ['« Brillante », amber-200 sur amber-300 à 15 %', '#fee685', over('#ffd236', 0.15, resolve('--color-background')), 4.5],
   ['« Réservé aux membres Pro », violet-300 sur le panneau', '#c4b4ff', '--color-surface', 4.5],
@@ -117,9 +125,17 @@ const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
   // Bouton en cours (aria-disabled:opacity-80) : texte et fond fondus ensemble sur la page ou le panneau.
   ['« Ouverture… », opacité 80 %', over(resolve('--color-accent-foreground'), 0.8, resolve('--color-background')), over(resolve('--color-accent'), 0.8, resolve('--color-background')), 4.5],
   ['« Récupération… », opacité 80 %', over('#ddd6ff', 0.8, resolve('--color-surface')), over(over('#8e51ff', 0.2, resolve('--color-surface')), 0.8, resolve('--color-surface')), 4.5],
-  // Repères non textuels (WCAG 1.4.11) : contour des boutons ronds et points des cartes vues.
+  // Repères non textuels (WCAG 1.4.11) : contour des boutons ronds et points des cartes vues (sous la rangée, sur sa bande à 80 %).
   ['contour des boutons ronds, /40', fg(0.4, '--color-background'), '--color-background', 3],
-  ['point d\'une carte vue, /40', fg(0.4, '--color-background'), '--color-background', 3],
+  ['point d\'une carte vue, /60 sur la rangée', over(resolve('--color-foreground'), 0.6, ROW), ROW, 3],
+  // Cérémonie (E19) : textes sur son fond au plus clair, pour chaque rareté.
+  ...RARITIES.flatMap((r) => [
+    [`compteur « Carte N / n », /70 sur le fond ${r}`, over(resolve('--color-foreground'), 0.7, FOND(r)), FOND(r), 4.5],
+    [`ligne des seuils, /80 sur le fond ${r}`, over(resolve('--color-foreground'), 0.8, FOND(r)), FOND(r), 4.5],
+    [`« Encore N cartes », /70 sur le fond ${r}`, over(resolve('--color-foreground'), 0.7, FOND(r)), FOND(r), 4.5],
+    // Nom de rareté en grand texte (30 px, 24 au téléphone, gras) : 3:1.
+    [`nom « ${r} » dans sa teinte sur son fond`, `--color-rarity-${r}`, FOND(r), 3],
+  ] as [string, string, string, number][]),
 ]
 
 describe('page des paquets', () => {

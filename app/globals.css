@@ -51,11 +51,10 @@
     }
   }
 
-  /* Révélation (R§6.6) : la carte pivote depuis la tranche. */
+  /* Révélation (R§6.6, E7) : la carte, arrivée de dos, se retourne (.retourne, M/aura.css:178). */
   @keyframes card-flip {
     from {
-      opacity: 0;
-      transform: perspective(60rem) rotateY(var(--card-flip-turn, 90deg));
+      transform: perspective(1200px) rotateY(var(--card-flip-turn, 180deg)) scale(0.94);
     }
   }
 
@@ -311,41 +310,12 @@
     filter: blur(24px);
   }
 
-  /* Paliers de révélation (R§6.6) : la carte éclaire plus large et plus fort de SR à L ; dès UR, deux faisceaux doux la balaient, seulement avec mouvement. */
+  /* Paliers de révélation (R§6.6) : classes gardées (C4), calque vide ; la lumière des paliers est l'aura de la cérémonie (app/aura.css). */
   .reveal-glow {
     position: absolute;
-    inset: var(--glow-inset);
+    inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(closest-side, color-mix(in oklab, var(--aura) var(--aura-a), transparent), transparent);
-  }
-  .reveal-glow-sr { --aura: var(--color-rarity-sr); --aura-a: 40%; --glow-inset: -10% -30%; }
-  .reveal-glow-ur { --aura: var(--color-rarity-ur); --aura-a: 50%; --glow-inset: -16% -42%; }
-  .reveal-glow-l { --aura: var(--color-rarity-l); --aura-a: 62%; --glow-inset: -24% -56%; }
-  :is(.reveal-glow-ur, .reveal-glow-l)::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: conic-gradient(
-      transparent 0 6%,
-      color-mix(in oklab, var(--aura) 55%, transparent) 15%,
-      transparent 26% 56%,
-      color-mix(in oklab, var(--aura) 45%, transparent) 65%,
-      transparent 76%
-    );
-    filter: blur(22px);
-    mask: radial-gradient(closest-side, black 30%, transparent 85%);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    :is(.reveal-glow-ur, .reveal-glow-l)::after {
-      animation: reveal-sweep 16s linear infinite;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    :is(.reveal-glow-ur, .reveal-glow-l)::after {
-      content: none;
-    }
   }
   /* Cinématique L : un éclair doré sur tout l'écran, avant que la carte pivote. Rendue seulement avec mouvement (PackOpening). */
   .legendary-cinematic {
@@ -358,9 +328,220 @@
   }
 }
 
-@keyframes reveal-sweep {
-  to {
-    rotate: 1turn;
+/* Révélation « jeu » (M6c, E7, E19) : scène, en-tête et commandes au dessin de M (M/aura.css:5-42, :188-215) ; teintes, fond et
+   lumière de la scène dans app/aura.css. Bureau, fenêtre basse (portable 1280 × 720) et téléphone, comme M. */
+@layer components {
+  .ceremony {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 32px 32px;
+  }
+  .cer-count,
+  .cer-rarity,
+  .cer-views {
+    position: relative;
+    z-index: 1;
+  }
+  .cer-count {
+    @apply text-[15px] font-medium text-[var(--color-foreground)]/70;
+  }
+  .cer-count b {
+    @apply font-[family-name:var(--font-heading)] text-[22px] font-extrabold text-[var(--color-accent)] tabular-nums;
+  }
+  /* Nom de la rareté dans sa teinte (--h), « Brillante » en badge à côté. */
+  .cer-rarity {
+    @apply mt-1.5 mb-[26px] inline-flex items-center gap-2 font-[family-name:var(--font-heading)] text-[30px] leading-[1.1] font-extrabold tracking-[0.02em] text-[var(--h)];
+  }
+  .cer-views {
+    @apply -mt-5 mb-7 text-[13px] text-[var(--color-foreground)]/80;
+  }
+  /* Ruban « Nouvelle » sur le bord haut de la carte, hors de l'élément qui tourne. */
+  .ribbon {
+    position: absolute;
+    z-index: 3;
+    top: -15px;
+    left: 50%;
+    translate: -50% 0;
+    @apply inline-flex items-center rounded-full bg-[var(--color-accent)] px-3.5 py-[5px] font-[family-name:var(--font-heading)] text-sm leading-[1.2] font-extrabold whitespace-nowrap text-[var(--color-accent-foreground)] shadow-[0_0_0_3px_var(--color-background),0_6px_16px_rgb(0_0_0/0.5)];
+  }
+
+  /* La carte : seul .retourne tourne (preserve-3d), la face et le dos (retourné d'un demi-tour) cachent leur revers. */
+  .retourne {
+    position: relative;
+    transform-style: preserve-3d;
+  }
+  .retourne > * {
+    backface-visibility: hidden;
+  }
+  .dos {
+    position: absolute;
+    inset: 0;
+    transform: rotateY(180deg);
+  }
+
+  .cer-controls {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    max-width: 100%;
+    margin-top: 36px;
+  }
+  /* Rangée des cartes du paquet : elle défile seule quand elle déborde (paquet Pro du jour), jamais la page. Haut de 14 px (10 dans M) :
+     la carte montrée, relevée de 8 px et cerclée à 3 px, n'est pas rognée par le défilement. */
+  /* scroll-padding : la carte montrée, ramenée au bord par scrollIntoView, garde sa marge et son cerclage visibles. */
+  .pack-row {
+    @apply flex min-w-0 items-end gap-3 overflow-x-auto rounded-[18px] border border-[var(--color-border)] bg-[rgb(21_25_23/0.8)] px-3.5 pt-3.5 pb-3;
+    scroll-padding-inline: 14px;
+  }
+  .pack-row li {
+    position: relative;
+    width: 60px;
+    flex-shrink: 0;
+  }
+  .pack-row button {
+    position: absolute;
+    inset: 0;
+    border-radius: 9px;
+  }
+  .pack-row button:disabled {
+    cursor: default;
+  }
+  .pack-row .cur > * {
+    translate: 0 -8px;
+  }
+  .pack-row .cur button {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  /* La carte montrée est déjà cerclée d'accent : le focus clavier se voit en blanc cassé. */
+  .pack-row button:focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 3px;
+  }
+  /* Point sous chaque carte vue, d'accent sous la carte montrée. */
+  .pack-row :is(.cur, .seen)::after {
+    content: "";
+    position: absolute;
+    bottom: -8px;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+  .pack-row .seen::after {
+    background: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+  }
+  .next-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .next-wrap p {
+    @apply text-[13px] text-[var(--color-foreground)]/70;
+  }
+
+  @media (min-width: 768px) and (max-height: 820px) {
+    .ceremony {
+      padding: 16px 32px;
+    }
+    .cer-rarity {
+      margin: 2px 0 22px;
+      font-size: 28px;
+    }
+    .cer-views {
+      margin: -18px 0 22px;
+    }
+    .cer-controls {
+      margin-top: 22px;
+    }
+  }
+  /* Téléphone : « Carte précédente » et la rangée sur une ligne, le grand bouton sur toute la largeur et « Encore N cartes » à sa droite.
+     Écart de 10 px (12 dans M) : à 360 px, la rangée de 5 cartes tient sans défiler. */
+  @media (max-width: 767px) {
+    .ceremony {
+      justify-content: flex-start;
+      padding: 14px 16px 16px;
+    }
+    .cer-count b {
+      font-size: 20px;
+    }
+    .cer-rarity {
+      margin: 2px 0 22px;
+      font-size: 24px;
+    }
+    .cer-views {
+      margin: -18px 0 22px;
+      font-size: 12.5px;
+    }
+    .ribbon {
+      top: -13px;
+      font-size: 13px;
+    }
+    .cer-controls {
+      display: grid;
+      grid-template-columns: 44px minmax(0, auto);
+      justify-content: center;
+      gap: 12px 10px;
+      margin-top: 22px;
+    }
+    .pack-row {
+      gap: 8px;
+      padding: 11px 10px 10px;
+      scroll-padding-inline: 10px;
+      border-radius: 14px;
+    }
+    .pack-row li {
+      width: 44px;
+    }
+    .pack-row .cur > * {
+      translate: 0 -5px;
+    }
+    .pack-row :is(.cur, .seen)::after {
+      bottom: -7px;
+      width: 5px;
+      height: 5px;
+      margin-left: -2.5px;
+    }
+    .next-wrap {
+      grid-column: 1 / -1;
+      width: 100%;
+      flex-direction: row;
+      gap: 12px;
+    }
+    .next-wrap p {
+      width: 72px;
+      flex-shrink: 0;
+      line-height: 1.25;
+    }
+  }
+}
+
+/* Hors calque, pour l'emporter sur l'utilitaire animate-card-flip : le contenant du contrat garde sa classe, pas son animation ;
+   seul .retourne tourne. Le ruban paraît en fin de retournement. Mouvement réduit : la face et l'aura en fondu de 0,3 s, sans rotation. */
+.ceremony .animate-card-flip {
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .retourne {
+    animation: card-flip var(--d-carte) var(--t-carte) var(--ease-out-expo) both;
+  }
+  .ceremony .ribbon {
+    animation: reveal-glow 0.5s calc(var(--t-carte) + var(--d-carte) * 0.7) var(--ease-out-expo) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceremony :is(.animate-card-flip, .aura) {
+    animation: fade-in-up 0.3s ease both;
   }
 }
 
