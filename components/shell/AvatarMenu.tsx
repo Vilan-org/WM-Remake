@@ -4,13 +4,13 @@ import { ChevronRight, LogOut, Menu, Settings, ShoppingBag, User, X } from 'luci
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useShop } from '@/components/shop/ShopProvider'
+import { FormError } from '@/components/auth/Field'
 import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
 import { ghost, iconBtn, line, stretched } from '@/components/ui/button'
 import { ProBadge } from '@/components/ui/ProBadge'
-import { toast } from '@/components/ui/toast'
 import { wikibidous } from '@/lib/format'
-import { SIGN_OUT_FAILED, signOut } from '@/lib/sign-out'
+import { useSignOut } from '@/lib/sign-out'
 import { MORE_NAV, NAV_GROUPS } from './nav'
 import { useNavCount } from './NavCount'
 import { NavLink } from './NavLink'
@@ -75,7 +75,7 @@ function Sheet({ onClosed, onShop }: { onClosed: () => void; onShop: () => void 
   const { state, failed } = useShop()
   const sheet = useRef<HTMLDialogElement>(null)
   const title = useId()
-  const [pending, setPending] = useState(false)
+  const { pending, error, run: leave } = useSignOut()
   useEffect(() => {
     const d = sheet.current
     if (d && !d.open) d.showModal()
@@ -93,16 +93,6 @@ function Sheet({ onClosed, onShop }: { onClosed: () => void; onShop: () => void 
     if (document.activeElement === (e.shiftKey ? first : last)) {
       e.preventDefault()
       ;(e.shiftKey ? last : first).focus()
-    }
-  }
-  async function leave() {
-    if (pending) return
-    setPending(true)
-    try {
-      await signOut()
-    } catch {
-      setPending(false)
-      toast(SIGN_OUT_FAILED)
     }
   }
   const me = !failed && state?.nav ? state : null
@@ -139,11 +129,11 @@ function Sheet({ onClosed, onShop }: { onClosed: () => void; onShop: () => void 
           <div className="min-w-0 flex-1">
             {me && (
               <p className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold">{me.nav.username}</span>
+                <span className="min-w-0 font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold wrap-anywhere">{me.nav.username}</span>
                 {(me.me.is_pro || me.me.is_vip) && <span className="inline-flex sm:hidden"><ProBadge /></span>}
               </p>
             )}
-            <NavLink href="/profile" className={`rounded-xl text-[13px] font-semibold text-[var(--color-accent-light)] bg-transparent! ${stretched}`}>
+            <NavLink href="/profile" className={`rounded-xl text-[13px] font-semibold text-[var(--color-accent-light)] aria-[current=page]:bg-transparent ${stretched}`}>
               Voir mon profil
             </NavLink>
           </div>
@@ -181,6 +171,7 @@ function Sheet({ onClosed, onShop }: { onClosed: () => void; onShop: () => void 
             Se déconnecter
           </button>
         </div>
+        {error && <FormError>{error}</FormError>}
       </div>
     </dialog>
   )

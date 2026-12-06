@@ -2,11 +2,17 @@
 
 import type { MouseEvent } from 'react'
 
-// Lien d'évitement (WCAG 2.4.1), premier arrêt de Tab : focalise main (tabIndex -1) sans toucher à l'adresse, pas d'ancre à id fixe.
+// Lien d'évitement (WCAG 2.4.1), premier arrêt de Tab : focalise main sans toucher à l'adresse, pas d'ancre à id fixe.
+// tabindex=-1 le temps du saut seulement : permanent, un clic dans main y poserait le focus (MDN, tabindex), et sous Safari, où un
+// bouton cliqué ne prend pas le focus, main remplacerait body dans les gardes « activeElement === body » des pages.
 export function SkipLink() {
   const skip = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
-    document.querySelector<HTMLElement>('main')?.focus()
+    const main = document.querySelector<HTMLElement>('main')
+    if (!main) return
+    main.tabIndex = -1
+    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true })
+    main.focus()
   }
   return (
     <a

@@ -10,7 +10,7 @@ import { ReadError, Section } from '@/components/ui/Section'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { authErrorMessage, usernameProblem } from '@/lib/auth'
 import { setPrefs } from '@/lib/prefs'
-import { SIGN_OUT_FAILED, signOut } from '@/lib/sign-out'
+import { useSignOut } from '@/lib/sign-out'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { DataExport } from '@/components/settings/DataExport'
 import { DeleteAccount } from '@/components/settings/DeleteAccount'
@@ -311,21 +311,7 @@ function PasswordForm() {
 }
 
 function SignOut() {
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function run() {
-    if (pending) return
-    setPending(true)
-    setError(null)
-    try {
-      await signOut()
-    } catch {
-      setPending(false)
-      setError(SIGN_OUT_FAILED)
-    }
-  }
-
+  const { pending, error, run } = useSignOut()
   return (
     <div className="flex flex-col gap-3">
       <button type="button" aria-disabled={pending} onClick={() => void run()} className={ghost}>

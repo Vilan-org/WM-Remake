@@ -1,4 +1,5 @@
 import { formatInt, wikibidous } from '@/lib/format'
+import { Rarity } from '@/lib/schemas'
 
 // Module pur (B4) : partagé par la cloche (lib/notifications.ts, qui le réexporte) et par le push (lib/push.ts).
 // Ligne de GET /api/notifications (wm.notifications_list) ; data en snake_case, sans texte (M3-8, M4-12).
@@ -54,6 +55,18 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     case 'pro_payment_failed': return { text: 'Le paiement de ton abonnement Pro a échoué', href: '/settings' }
     case 'wb_purchased': return { text: `${formatInt(amount)} wikibidous crédités`, href: '/collection' }
     default: return { text: 'Nouvelle notification', href: null }
+  }
+}
+
+// Vignette de la carte dans la cloche (enchère, souhait) seulement quand la notification porte sa rareté et son titre (notification_data
+// riche : Task 25) ; sinon null, et la ligne garde l'icône de son type.
+export function notificationCard({ type, data }: Pick<Notification, 'type' | 'data'>) {
+  const rarity = Rarity.safeParse(data.rarity)
+  const title = data.card_title ?? data.wikipedia_title
+  if (!/^(auction|wishlist)_/.test(type) || !rarity.success || typeof title !== 'string') return null
+  return {
+    wikipedia_title: title, rarity: rarity.data, image_url: typeof data.image_url === 'string' ? data.image_url : null,
+    hide_image: data.hide_image === true, nsfw_image: data.nsfw_image === true,
   }
 }
 

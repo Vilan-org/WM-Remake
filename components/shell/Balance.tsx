@@ -13,7 +13,7 @@ const LOOK = {
 
 // Solde (R23, G21) : ouvre la boutique. Le nom accessible est le texte ; la pastille PRO est à côté, hors du bouton.
 // head : en-tête du téléphone, PRO seulement dès sm (sous sm, dans le menu d'avatar) ; foot : pied de la barre latérale, sans sa pastille
-// (pro={false}, celle du pseudo). Une seule pastille PRO visible par point de rupture (J1).
+// (pro={false}, celle du bloc profil). Une seule pastille PRO visible par point de rupture (J1).
 export function Balance({ variant = 'head', pro = true }: { variant?: 'head' | 'foot'; pro?: boolean }) {
   const { state, failed, openShop } = useShop()
   if (state === null && !failed) return null

@@ -11,8 +11,7 @@ import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
 import { api, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatAgo, formatInt } from '@/lib/format'
-import { notificationView, unreadStore, type Notification } from '@/lib/notifications'
-import { RARITY, type RarityCode } from '@/lib/rarity'
+import { notificationCard, notificationView, unreadStore, type Notification } from '@/lib/notifications'
 
 // Icône et teinte par famille de type (M .notif-ic .t-*), repli : la cloche.
 const KINDS: [prefix: string, icon: LucideIcon, tone: string][] = [
@@ -25,17 +24,6 @@ const KINDS: [prefix: string, icon: LucideIcon, tone: string][] = [
   ['guild_', Castle, TONES.pro],
 ]
 const kindOf = (type: string) => KINDS.find(([prefix]) => type.startsWith(prefix)) ?? ['', BellIcon, TONES.neutral] as const
-
-// Vignette de la carte (enchère, souhait) seulement quand la notification porte sa rareté et son titre (notification_data riche : Task 25).
-function cardOf({ type, data }: Notification) {
-  if (!/^(auction|wishlist)_/.test(type) || !RARITY.some((r) => r.code === data.rarity)) return null
-  const title = data.card_title ?? data.wikipedia_title
-  if (typeof title !== 'string') return null
-  return {
-    wikipedia_title: title, rarity: data.rarity as RarityCode, image_url: typeof data.image_url === 'string' ? data.image_url : null,
-    hide_image: data.hide_image === true, nsfw_image: data.nsfw_image === true,
-  }
-}
 
 // Panneau de la cloche (M4-13) : les 50 dernières, lues à l'ouverture ; marquage d'une ligne ou de toutes, puis relecture du badge.
 // Ancré sous la cloche dès md (M .pop, anchor = son span), feuille du bas au téléphone ; le corps défile, pas le panneau.
@@ -91,7 +79,8 @@ export function NotificationPanel({ onClose, anchor }: { onClose: () => void; an
 
   // Voulu, même sous « Aucune notification. » : « Tout marquer comme lu » suit aussi le badge, pour effacer les non-lues au-delà des 50 affichées.
   const none = !unread && !list?.some((n) => !n.read)
-  // Non lues parmi les 50 affichées ; « Tout est lu » seulement si le badge le dit aussi.
+  // Non lues parmi les 50 affichées (list_caps) : au-delà, le sous-titre décrit la liste, pas le total (docs/suivi.md, E9) ;
+  // « Tout est lu » seulement si le badge le dit aussi.
   const shown = list?.filter((n) => !n.read).length ?? 0
   const sub = !list ? null : none ? 'Tout est lu' : shown ? `${formatInt(shown)} non lue${shown > 1 ? 's' : ''}` : null
   return (
@@ -152,7 +141,7 @@ export function NotificationPanel({ onClose, anchor }: { onClose: () => void; an
                 {list.map((n, i) => {
                   const { text, href } = notificationView(n)
                   const [, Icon, tone] = kindOf(n.type)
-                  const card = cardOf(n)
+                  const card = notificationCard(n)
                   const unreadRow = n.read ? '' : 'bg-[var(--color-accent)]/7 ring-1 ring-inset ring-[var(--color-accent)]/22'
                   const weight = n.read ? 'font-medium' : 'font-semibold'
                   return (

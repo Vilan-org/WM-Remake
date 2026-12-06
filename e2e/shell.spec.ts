@@ -64,10 +64,16 @@ test('lien d\'évitement : premier Tab, « Aller au contenu », Entrée → focu
   await page.keyboard.press('Tab')
   await expect(skip).toBeFocused()
   await expect(skip).toBeInViewport()
+  // main n'est focalisable que le temps du saut : sinon un clic dans main y mettrait le focus (Safari : à la place du bouton cliqué).
+  await expect(page.locator('main')).not.toHaveAttribute('tabindex')
   await page.keyboard.press('Enter')
   expect(await page.evaluate(() => document.querySelector('main')!.contains(document.activeElement))).toBe(true)
   await expect(page.locator('body')).not.toBeFocused()
   await expect(page).toHaveURL('/pulls')
+  // Tab suivant : premier élément de main, et main redevient non focalisable.
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => { const m = document.querySelector('main')!; return m !== document.activeElement && m.contains(document.activeElement) })).toBe(true)
+  await expect(page.locator('main')).not.toHaveAttribute('tabindex')
 })
 
 test('mobile : 5 onglets + menu d\'avatar', async ({ page, login }) => {
@@ -134,6 +140,23 @@ test('mobile : la boutique ouverte depuis le menu d\'avatar puis fermée rend le
   await page.keyboard.press('Escape')
   await expect(shop).toBeHidden()
   await expect(more).toBeFocused()
+})
+
+test('mobile : « Se déconnecter » du menu en échec : le message est dans la feuille, le bouton redevient actif', async ({ page, login }) => {
+  await login(); await page.setViewportSize({ width: 390, height: 844 })
+  // Supabase Auth refuse la déconnexion (POST /auth/v1/logout en 500) : signOut() rejette, la page reste.
+  await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
+  await page.goto('/pulls')
+  const more = page.getByRole('button', { name: 'Menu' })
+  await hydrated(more)
+  await more.click()
+  const sheet = page.getByRole('dialog', { name: 'Menu' })
+  const leave = sheet.getByRole('button', { name: 'Se déconnecter' })
+  await leave.click()
+  await expect(sheet.getByRole('alert')).toHaveText('La déconnexion a échoué, réessaie.')
+  await expect(sheet.getByRole('alert')).toBeInViewport()
+  await expect(leave).not.toHaveAttribute('aria-disabled')
+  await expect(page).toHaveURL('/pulls')
 })
 
 test.describe('chaque page a son h1', () => {

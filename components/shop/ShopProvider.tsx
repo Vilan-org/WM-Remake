@@ -53,8 +53,9 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     let next: ShopState | null = null
     try {
       const r = await api<ShopState | null>(session ? `/api/shop?session=${session}` : '/api/shop')
-      // Un 2xx illisible est une lecture en échec.
-      if (r && typeof r === 'object' && r.rules && typeof r.me?.balance === 'number') next = r
+      // Un 2xx illisible est une lecture en échec, nav compris : la coquille lit ses comptes et le pseudo (Avatar) sans autre garde.
+      if (r && typeof r === 'object' && r.rules && typeof r.me?.balance === 'number' && typeof r.nav?.username === 'string'
+        && typeof r.nav.packs?.available === 'number' && typeof r.nav.counts === 'object' && r.nav.counts) next = r
     } catch {}
     if (g === gen.current) {
       if (next) current.current = next
@@ -83,7 +84,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     if (open || !bare.current) return
     const active = document.activeElement
     if (active && active !== document.body) { bare.current = false; return }
-    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : le visible à cette largeur (checkVisibility, Baseline 2024).
+    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : le visible à cette largeur (checkVisibility, Baseline : partout depuis 2024-03, largement disponible depuis 2026-09).
     const target = [...document.querySelectorAll<HTMLElement>('button[title="Ouvrir la boutique"]')].find((b) => b.checkVisibility())
     if (target) { target.focus(); bare.current = false }
   }, [open, state, failed])

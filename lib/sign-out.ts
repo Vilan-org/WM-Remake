@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { apiOnce } from '@/lib/api'
 import { pushState, unsubscribePush } from '@/lib/push-browser'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
-export const SIGN_OUT_FAILED = 'La déconnexion a échoué, réessaie.'
+const SIGN_OUT_FAILED = 'La déconnexion a échoué, réessaie.'
 
 // Clés d'idempotence du désabonnement (apiOnce) : un nouvel essai après un échec reprend la même.
 const keys = new Map<string, string>()
@@ -21,4 +22,23 @@ export async function signOut(): Promise<void> {
   if (error) throw error
   // Chargement complet : les pages gardées en mémoire (Activity) ne survivent pas à la session.
   window.location.replace('/login')
+}
+
+// Bouton « Se déconnecter » (/settings, menu d'avatar) : une demande à la fois ; l'échec est un texte à poser à côté du bouton (FormError,
+// role=alert), jamais un toast : sous le <dialog> modal du menu, la région des toasts est inerte et cachée par le voile.
+export function useSignOut() {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function run() {
+    if (pending) return
+    setPending(true)
+    setError(null)
+    try {
+      await signOut()
+    } catch {
+      setPending(false)
+      setError(SIGN_OUT_FAILED)
+    }
+  }
+  return { pending, error, run }
 }

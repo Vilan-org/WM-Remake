@@ -20,19 +20,18 @@ export function SideFoot() {
           <div className="relative flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1 transition-colors has-[a:hover]:bg-[var(--color-surface-light)] has-[[aria-current=page]]:bg-[var(--color-accent)]/10">
             {me && <Avatar url={me.nav.avatar_url} name={me.nav.username} size="md" />}
             <div className="min-w-0 flex-1">
-              {me && (
-                <p className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm leading-tight font-semibold">{me.nav.username}</span>
-                  {(me.me.is_pro || me.me.is_vip) && <ProBadge />}
-                </p>
-              )}
-              <NavLink
-                href="/profile"
-                className={`inline-flex items-center gap-1 rounded-xl text-xs text-[var(--color-foreground)]/70 bg-transparent! aria-[current=page]:text-[var(--color-accent)] ${stretched}`}
-              >
-                <User className="size-3.5 shrink-0" />
-                Profil
-              </NavLink>
+              {/* Pseudo seul sur sa ligne, coupé n'importe où (règle 5) ; PRO sur la ligne de « Profil » : le pseudo garde toute la largeur. */}
+              {me && <p className="text-sm leading-tight font-semibold wrap-anywhere">{me.nav.username}</p>}
+              <div className="flex items-center gap-1.5">
+                <NavLink
+                  href="/profile"
+                  className={`inline-flex items-center gap-1 rounded-xl text-xs text-[var(--color-foreground)]/70 aria-[current=page]:bg-transparent aria-[current=page]:text-[var(--color-accent)] ${stretched}`}
+                >
+                  <User className="size-3.5 shrink-0" />
+                  Profil
+                </NavLink>
+                {me && (me.me.is_pro || me.me.is_vip) && <ProBadge />}
+              </div>
             </div>
           </div>
           <NavLink href="/settings" className={`${iconBtn} shrink-0 short:size-10`}>

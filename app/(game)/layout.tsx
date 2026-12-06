@@ -32,7 +32,7 @@ export default function GameLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <Sidebar />
-        <main tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none md:col-start-2 md:row-span-2 md:row-start-1">
+        <main className="min-h-0 flex-1 overflow-y-auto focus:outline-none md:col-start-2 md:row-span-2 md:row-start-1">
           {children}
           <Footer />
         </main>

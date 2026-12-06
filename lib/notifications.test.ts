@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { PUSH_FAMILIES, pushTypes } from './notification-view'
-import { createUnreadStore, notificationView, type Notification } from './notifications'
+import { createUnreadStore, notificationCard, notificationView, type Notification } from './notifications'
 
 // Sans DOM (R18) : document simulé par un EventTarget, minuteurs simulés ; le singleton unreadStore() n'est jamais touché ici.
 const doc = () => Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState })
@@ -195,4 +195,17 @@ test('PUSH_FAMILIES aplati et trié = pushTypes() = push_types de 1800 ; chaque 
   expect(PUSH_FAMILIES.flatMap((f) => f.types).sort()).toEqual(pushTypes())
   expect(pushTypes()).toEqual(seeded)
   for (const type of pushTypes()) expect(notificationView({ type, data: {} }).text, type).not.toBe('Nouvelle notification')
+})
+
+test('notificationCard : vignette des enchères et des souhaits seulement, avec une rareté connue et un titre ; sinon null', () => {
+  const d = { card_title: 'Chat', rarity: 'SR', image_url: 'https://commons.wikimedia.org/x.jpg', hide_image: true }
+  expect(notificationCard({ type: 'auction_won', data: d })).toEqual({
+    wikipedia_title: 'Chat', rarity: 'SR', image_url: 'https://commons.wikimedia.org/x.jpg', hide_image: true, nsfw_image: false,
+  })
+  expect(notificationCard({ type: 'wishlist_listed', data: { wikipedia_title: 'Chien', rarity: 'C', image_url: 3 } }))
+    .toEqual({ wikipedia_title: 'Chien', rarity: 'C', image_url: null, hide_image: false, nsfw_image: false })
+  for (const [type, data] of [
+    ['trade_received', d], ['auction_won', { ...d, rarity: 'X' }], ['auction_won', { ...d, rarity: undefined }],
+    ['auction_won', { rarity: 'SR' }], ['wishlist_listed', { ...d, card_title: 42, wikipedia_title: undefined }],
+  ] as const) expect(notificationCard({ type, data }), `${type} ${JSON.stringify(data)}`).toBeNull()
 })

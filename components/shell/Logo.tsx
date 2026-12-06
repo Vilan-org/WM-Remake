@@ -5,7 +5,7 @@ import { brand } from '@/lib/brand'
 export function Logo() {
   return (
     <Link href="/pulls" className="inline-flex min-h-11 min-w-0 items-center rounded-xl">
-      <h1 className="min-w-0 truncate text-xl font-bold sm:text-2xl" style={{ fontFamily: 'var(--font-heading)' }}>
+      <h1 className="text-2xl font-bold min-w-0 truncate max-sm:text-xl" style={{ fontFamily: 'var(--font-heading)' }}>
         {brand.prefix && <span className="text-[var(--color-accent)]">{brand.prefix}</span>}
         <span className="text-[var(--color-foreground)]">{brand.rest}</span>
       </h1>

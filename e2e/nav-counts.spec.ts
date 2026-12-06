@@ -149,25 +149,28 @@ test('téléphone : badges de la barre basse, pastille d\'avatar décrite, 360 p
   await expect(sheet).toContainText(me.username)
 })
 
-test('lectures en échec (500 puis 200 illisible) : aucun badge, aucune pastille, solde « — », jamais « 0 »', async ({ page, login }) => {
-  const me = await login()
-  trash.push(me.uid)
-  busy(me)
-  let i = 0
-  await page.route('**/api/shop*', (r) => r.fulfill(i++ % 2 ? { status: 200, body: 'x' } : { status: 500 }))
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/pulls')
-  await expect(balance(page)).toHaveText('—Solde indisponible')
-  await expect(page.locator('nav.hidden a + span[aria-hidden="true"]')).toHaveCount(0)
-  await expect(page.locator('nav a[aria-describedby]')).toHaveCount(0)
-  await expect(page.locator('nav.hidden .side-foot')).not.toContainText(me.username)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(balance(page)).toHaveText('—Solde indisponible')
-  await expect(page.locator('nav.order-last a + span[aria-hidden="true"]')).toHaveCount(0)
-  await expect(menu(page)).toHaveAccessibleDescription('')
-  await expect(menu(page).locator('.avatar-dot')).toHaveCount(0)
-  expect(i).toBeGreaterThan(0)
-})
+// Toutes les lectures en échec (page.route, pas routeOnce : une relecture réussie montrerait les comptes, que ce test interdit).
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`lectures en échec (${label}) : aucun badge, aucune pastille, solde « — », jamais « 0 »`, async ({ page, login }) => {
+    const me = await login()
+    trash.push(me.uid)
+    busy(me)
+    let served = 0
+    await page.route('**/api/shop*', (r) => { served++; return r.fulfill(reply) })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/pulls')
+    await expect(balance(page)).toHaveText('—Solde indisponible')
+    await expect(page.locator('nav.hidden a + span[aria-hidden="true"]')).toHaveCount(0)
+    await expect(page.locator('nav a[aria-describedby]')).toHaveCount(0)
+    await expect(page.locator('nav.hidden .side-foot')).not.toContainText(me.username)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(balance(page)).toHaveText('—Solde indisponible')
+    await expect(page.locator('nav.order-last a + span[aria-hidden="true"]')).toHaveCount(0)
+    await expect(menu(page)).toHaveAccessibleDescription('')
+    await expect(menu(page).locator('.avatar-dot')).toHaveCount(0)
+    expect(served).toBeGreaterThan(0)
+  })
+}
 
 test('une lecture réussie puis une en échec : les badges de la première disparaissent', async ({ page, login }) => {
   const me = await login()

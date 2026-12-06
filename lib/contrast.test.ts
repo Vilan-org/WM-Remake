@@ -245,3 +245,13 @@ describe('coquille « jeu »', () => {
     ['« Voir mon profil », émeraude clair sur surface claire', '--color-accent-light', '--color-surface-light'],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// Panneau de la cloche (NotificationPanel) : ligne non lue teintée (émeraude à 7 % sur le panneau, card-frame).
+describe('panneau des notifications', () => {
+  const unread = over(resolve('--color-accent'), 0.07, resolve('--color-surface'))
+  it.each([
+    ['texte d\'une ligne non lue', resolve('--color-foreground')],
+    ['date d\'une ligne non lue, émeraude clair', resolve('--color-accent-light')],
+    ['« Marquer comme lu », icône /70', over(resolve('--color-foreground'), 0.7, unread)],
+  ])('%s sur la ligne teintée ≥ 4,5:1', (_label, c) => expect(contrast(c, unread)).toBeGreaterThanOrEqual(4.5))
+})
