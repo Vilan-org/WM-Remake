@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { api, ApiError, apiOnce, idemKey, unsure, userMessage } from './api'
+import { api, ApiError, apiOnce, idemKey, UNSURE, unsure, userMessage } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -114,4 +114,11 @@ test('apiOnce : un 2xx au corps illisible (connexion coupée après les en-tête
   expect(keys.size).toBe(0)
   const sent = fetch.mock.calls.map(([, init]) => new Headers(init.headers).get('Idempotency-Key'))
   expect(sent[1]).toBe(sent[0])
+})
+
+test('userMessage (V11) : le message de nos routes à la typographie française, le repli tel que l\'appelant l\'a écrit', () => {
+  const changed = 'La bataille a changé : relis-la avant d\'abandonner.'
+  expect(userMessage(new ApiError(409, { error: changed, message: changed }), 'repli')).toBe('La bataille a changé\u00a0: relis-la avant d\'abandonner.')
+  expect(userMessage(new TypeError('Failed to fetch'), 'Repli : tel quel ?')).toBe('Repli : tel quel ?')
+  expect(UNSURE).toContain('\u00a0:')
 })

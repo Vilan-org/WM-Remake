@@ -1,9 +1,32 @@
-// Bouton secondaire bordé (contour blanc cassé à 40 %, ≥ 3:1) ; inactif en aria-disabled : texte /60, contour décoratif.
-// Sans gap ni alignement : chaque appelant garde le sien.
-export const ghost = 'inline-flex min-h-11 items-center rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-not-allowed aria-disabled:border-[var(--color-border)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:hover:bg-transparent'
+// Contour blanc cassé à 40 % (≥ 3:1) de 44 px ; inactif en aria-disabled : texte /60, contour décoratif. Partagé par ghost, ghostSm, line.
+const outlined = (inner: string) => `inline-flex min-h-11 items-center rounded-xl border border-[var(--color-foreground)]/40 ${inner} transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-not-allowed aria-disabled:border-[var(--color-border)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:hover:bg-transparent`
+
+// Bouton secondaire bordé. Sans gap ni alignement : chaque appelant garde le sien.
+export const ghost = outlined('px-4 text-sm font-medium')
 // Bouton principal (accent) ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
 export const primary = 'inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80'
 // Lien d'action en accent clair, souligné au survol ; cible de 44 px.
 export const link = 'inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-accent-light)] underline-offset-2 hover:underline'
 // Bouton destructif (rouge) ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
 export const danger = 'inline-flex min-h-11 items-center rounded-xl bg-red-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-800 aria-disabled:cursor-progress aria-disabled:opacity-80'
+
+// Interface « jeu » (M6c, E10). Bouton de jeu (M .btn-play), une fois par écran, en Rubik comme les titres : relief de 5 px qui
+// s'enfonce de 3 px à l'appui ; inactif en aria-disabled pendant sa requête. Les classes restent écrites en entier : Tailwind ne génère que ce qu'il lit.
+const raised = (size: string, look: string) => `inline-flex ${size} items-center justify-center gap-2 rounded-2xl ${look} px-6 font-[family-name:var(--font-heading)] font-extrabold transition-transform active:translate-y-[3px] aria-disabled:cursor-progress aria-disabled:opacity-80 motion-reduce:transition-none`
+const accentRelief = 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-[0_5px_0_var(--color-accent-edge)] active:shadow-[0_2px_0_var(--color-accent-edge)]'
+export const play = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief)
+export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
+// « Passer Pro » : playSm en violet (#1a1033 sur #a78bfa, lib/contrast.test.ts).
+export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
+// Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
+export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// ghost en petit texte, toujours 44 px de haut.
+export const ghostSm = outlined('px-3 text-xs font-medium')
+// « Réclamer » : accent doux de 44 px ; inactif en aria-disabled pendant sa requête.
+export const claim = 'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-3 font-[family-name:var(--font-heading)] text-[13px] font-bold whitespace-nowrap text-[var(--color-accent-light)] transition-colors hover:bg-[var(--color-accent)]/20 aria-disabled:cursor-progress aria-disabled:opacity-80'
+// Bouton d'icône seule, 44 × 44 : aria-label obligatoire.
+export const iconBtn = 'inline-flex size-11 items-center justify-center rounded-xl hover:bg-[var(--color-surface-light)]'
+// État aria-pressed="true" d'une bascule (line ou iconBtn) : accent à 15 %, icône remplie.
+export const pressed = 'aria-pressed:border-[var(--color-accent)]/50 aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)] aria-pressed:[&_svg]:fill-current'
+// Lien accent dans une phrase, en ligne (exempt des 44 px) ; toujours souligné : sa couleur seule ne le distingue pas du texte (WCAG 1.4.1).
+export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'

@@ -1,4 +1,5 @@
 import { noteServerDate } from './clock'
+import { frenchSpaces } from './format'
 
 // Erreur d'une route /api : statut et corps JSON tels quels ({code?, error, message} pour nos routes).
 export class ApiError extends Error {
@@ -37,14 +38,15 @@ export async function api<T>(path: string, init: RequestInit & { idem?: boolean 
 export const unsure = (e: unknown): boolean => !(e instanceof ApiError) || e.status >= 500
 
 // Texte de l'issue incertaine d'une écriture (B12, P19) ; repli connu : « L'action n'a pas abouti. ».
-export const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
+export const UNSURE = 'L\'action n\'a pas été confirmée\u00a0: elle a peut-être eu lieu.'
 
 // Texte pour l'écran : nos routes répondent en français ; ≥ 500, seulement avec leur code (BUSY, maintenance, catalog_empty :
 // refus net, tout annulé côté serveur). Réseau, 500 interne sans code ou corps non JSON → le repli.
+// Le message du serveur passe à la typographie française à l'affichage (V11, JSON inchangé) ; le repli, déjà écrit ainsi, tel quel.
 export function userMessage(e: unknown, fallback: string): string {
   const b = e instanceof ApiError ? (e.body as { code?: unknown; error?: unknown; message?: unknown } | null) : null
   const ours = e instanceof ApiError && (e.status < 500 || typeof b?.code === 'string')
-  return ours && typeof (b?.error ?? b?.message) === 'string' ? (e as ApiError).message : fallback
+  return ours && typeof (b?.error ?? b?.message) === 'string' ? frenchSpaces((e as ApiError).message) : fallback
 }
 
 // Une Idempotency-Key par intention (design C6) : gardée dans `keys` tant que l'issue est inconnue, la relance rejoue

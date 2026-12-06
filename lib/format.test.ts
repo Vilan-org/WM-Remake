@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { every, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, wikibidous } from './format'
+import { every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -46,4 +46,36 @@ test('formatTime : heure courte fr-FR d\'un message, hh:mm', () => {
 
 test('every : période en secondes → « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes »', () => {
   expect([600, 180, 60, 90, 45].map(every)).toEqual(['toutes les 10 minutes', 'toutes les 3 minutes', 'toutes les minutes', 'toutes les 90 secondes', 'toutes les 45 secondes'])
+})
+
+test('formatAgo : « à l\'instant » sous la minute, puis minutes, heures, « hier » (jour calendaire du joueur), puis la date courte', () => {
+  const now = new Date(2026, 11, 6, 12).getTime() // 6 décembre, midi, heure locale
+  const ago = (ms: number) => formatAgo(new Date(now - ms).toISOString(), now)
+  expect(ago(59_000)).toBe('à l\'instant')
+  expect(ago(-5_000)).toBe('à l\'instant') // horloge du serveur un peu en avance
+  expect(ago(60_000)).toBe('il y a 1\u00a0min')
+  expect(ago(59 * 60_000)).toBe('il y a 59\u00a0min')
+  expect(ago(60 * 60_000)).toBe('il y a 1\u00a0h')
+  expect(ago(23 * 3_600_000)).toBe('il y a 23\u00a0h')
+  expect(ago(24 * 3_600_000)).toBe('hier')
+  // 47 h avant midi : le 4 décembre, avant-hier, pas « hier ».
+  expect(ago(47 * 3_600_000)).toBe('4 déc.')
+  expect(ago(47 * 3_600_000)).toBe(formatShortDate(new Date(2026, 11, 4, 13).toISOString()))
+})
+
+test('ordinal : « 1er » (un joueur), « 1re » (une guilde), « 2e », « 11e », milliers par formatInt', () => {
+  expect(ordinal(1)).toBe('1er')
+  expect(ordinal(1, 'f')).toBe('1re')
+  expect(ordinal(2)).toBe('2e')
+  expect(ordinal(2, 'f')).toBe('2e')
+  expect(ordinal(11)).toBe('11e')
+  expect(ordinal(1234)).toBe('1\u202f234e')
+})
+
+test('frenchSpaces (V11) : espace normale devant ; ! ? → U+202F, devant : → U+00A0, rien d\'autre', () => {
+  expect(frenchSpaces('a : b ; c ! d ?')).toBe('a\u00a0: b\u202f; c\u202f! d\u202f?')
+  expect(frenchSpaces('a\u00a0: b\u202f; c\u202f! d\u202f?')).toBe('a\u00a0: b\u202f; c\u202f! d\u202f?')
+  expect(frenchSpaces('https://x.test')).toBe('https://x.test')
+  expect(frenchSpaces('12:30')).toBe('12:30')
+  expect(frenchSpaces('Bravo!')).toBe('Bravo!') // aucune espace ajoutée
 })

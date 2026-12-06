@@ -28,6 +28,22 @@ export const formatDateTime = (iso: string): string => when.format(new Date(iso)
 const day = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' })
 export const formatShortDate = (iso: string): string => day.format(new Date(iso))
 
+// Date relative d'un événement (notifications, offres, parties) : « à l'instant », « il y a 5 min », « il y a 3 h », « hier »
+// (jour calendaire du joueur), puis la date courte. À la main plutôt qu'Intl.RelativeTimeFormat : il dit « maintenant »
+// et « avant-hier », et ses espaces varient d'un moteur à l'autre (rendu serveur contre navigateur).
+export function formatAgo(iso: string, now = Date.now()): string {
+  const min = Math.floor((now - Date.parse(iso)) / 60_000)
+  if (min < 1) return 'à l\'instant'
+  if (min < 60) return `il y a ${min}\u00a0min`
+  if (min < 24 * 60) return `il y a ${Math.floor(min / 60)}\u00a0h`
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  return new Date(iso).toDateString() === yesterday.toDateString() ? 'hier' : formatShortDate(iso)
+}
+
+// Rang : « 1er » d'un joueur, « 1re » d'une guilde (`ordinal(n, 'f')`), « 2e », « 1 234e ».
+export const ordinal = (n: number, g: 'm' | 'f' = 'm'): string => `${formatInt(n)}${n === 1 ? (g === 'f' ? 're' : 'er') : 'e'}`
+
 // Mois en toutes lettres et année fr-FR (« Membre depuis octobre 2026 »), heure locale du joueur.
 const monthYear = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' })
 export const formatMonthYear = (iso: string): string => monthYear.format(new Date(iso))
@@ -43,3 +59,8 @@ export const formatLongDate = (iso: string): string => longDate.format(new Date(
 // Période d'une régénération (secondes de wm.config) : « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes ».
 export const every = (s: number): string =>
   s % 60 !== 0 ? `toutes les ${formatInt(s)} secondes` : s === 60 ? 'toutes les minutes' : `toutes les ${formatInt(s / 60)} minutes`
+
+// Typographie française (V11) des textes venus du serveur, à l'affichage : l'espace normale juste devant ; ! ? devient une
+// espace fine insécable, celle devant : une insécable ; rien n'est ajouté (« 12:30 », adresses intactes), idempotente.
+// Seul utilitaire de typographie de l'app : jamais sur un texte libre de joueur ni sur le JSON d'une route.
+export const frenchSpaces = (s: string): string => s.replace(/ ([;!?])/g, '\u202f$1').replace(/ :/g, '\u00a0:')

@@ -27,7 +27,9 @@ const pairs: [fg: string, bg: string, min: number][] = [
   ['--color-foreground', '--color-background', 4.5],
   ['--color-foreground', '--color-surface', 4.5],
   ['--color-accent', '--color-background', 4.5],
-  ['--color-accent-foreground', '--color-accent', 4.5],
+  ['--color-accent-foreground', '--color-accent', 4.5], // boutons primary, play et playSm (#062b1e sur #34d399)
+  ['#1a1033', '#a78bfa', 4.5], // bouton proCta
+  ['--color-coin', '--color-surface', 4.5], // montants en pièce sur le panneau
   ...RARITIES.map(r => ['#0d1117', `--color-rarity-${r}`, 4.5] as [string, string, number]), // texte du badge, R§6.4
   // Règle des teintes foncées (docs/DESIGN.md) : texte blanc dessus, sauf L (orange clair) qui prend l'encre noire.
   ...RARITIES.slice(0, 5).map(r => ['#ffffff', `--color-rarity-${r}-dark`, 4.5] as [string, string, number]),
@@ -186,4 +188,16 @@ describe('détail d\'une enchère', () => {
     ['« En tête », « Remportée », « Retour au marché », émeraude clair', resolve('--color-accent-light')],
     ['« Invendue », /70', fg(0.7, '--color-background')],
   ])('%s sur la page ≥ 4,5:1', (_label, c) => expect(contrast(c, resolve('--color-background'))).toBeGreaterThanOrEqual(4.5))
+})
+
+// Boutons « jeu » (components/ui/button.ts) sur le panneau : claim au repos et survolé, état pressed, proCta en cours (opacité 80 %).
+describe('boutons « jeu »', () => {
+  const surface = resolve('--color-surface')
+  const accent = (a: number) => over(resolve('--color-accent'), a, surface)
+  it.each([
+    ['claim au repos, émeraude clair sur émeraude à 10 %', '--color-accent-light', accent(0.1)],
+    ['claim survolé, émeraude clair sur émeraude à 20 %', '--color-accent-light', accent(0.2)],
+    ['pressed, émeraude clair sur émeraude à 15 %', '--color-accent-light', accent(0.15)],
+    ['proCta en cours, opacité 80 %', over('#1a1033', 0.8, surface), over('#a78bfa', 0.8, surface)],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })

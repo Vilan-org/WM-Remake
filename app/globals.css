@@ -13,6 +13,9 @@
   --color-accent: #34d399;
   --color-accent-light: #6ee7b7;
   --color-accent-foreground: #062b1e;
+  /* Interface « jeu » (M6c) : relief du bouton play, montants en pièce. */
+  --color-accent-edge: #1a8a61;
+  --color-coin: #fcd34d;
 
   --color-rarity-c: #b8f2d5;
   --color-rarity-pc: #b1cff2;
@@ -161,6 +164,38 @@
     .legendary-shimmer-sheen {
       animation: legendary-sheen 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
     }
+  }
+}
+
+/* Interface « jeu » (M6c, E10) : panneau, en-tête de panneau, sur-titre, grands chiffres. Titre de modale : text-xl font-bold ;
+   titre de page : PageHeader. .panel s'ajoute toujours à card-frame (contrat R§6.8), jamais à sa place. */
+@layer components {
+  .panel {
+    @apply p-[18px];
+  }
+  .panel-h {
+    @apply mb-3.5 flex items-center justify-between gap-3;
+  }
+  .panel-h h2 {
+    @apply inline-flex items-center gap-2 text-[17px] leading-tight font-bold;
+  }
+  .panel-h h2 svg {
+    @apply size-5 shrink-0 text-[var(--color-accent)];
+  }
+  .panel-h small {
+    @apply text-xs text-[var(--color-foreground)]/70;
+  }
+  .eyebrow {
+    @apply flex items-center gap-1.5 text-xs font-bold tracking-wide text-[var(--color-foreground)]/70 uppercase;
+  }
+  .eyebrow svg {
+    @apply size-3.5 shrink-0 text-[var(--color-accent)];
+  }
+  .big {
+    @apply text-[28px] leading-none font-extrabold tabular-nums md:text-[40px];
+  }
+  .stat {
+    @apply text-[26px] leading-[1.05] font-extrabold tabular-nums;
   }
 }
 
