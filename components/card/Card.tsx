@@ -1,12 +1,16 @@
 'use client'
 
-import { Shield, Star, Swords, Users } from 'lucide-react'
+import { Shield, Sparkles, Star, Swords, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
+import { BrandText } from '@/components/ui/brand-art'
 import { brand } from '@/lib/brand'
 import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
+import { SIZES } from './sizes'
+
+export { SIZES }
 
 // Ce que la carte affiche. Copie possédée : rareté, titre et stats du snapshot (C11) ; catalogue : la carte telle quelle.
 export type CardFace = {
@@ -22,7 +26,7 @@ export type CardFace = {
 
 type Props = {
   card: CardFace
-  size?: 'lg' | 'grid'
+  size?: keyof typeof SIZES
   owned?: boolean
   starred?: boolean
   onToggleStar?: () => void
@@ -38,15 +42,6 @@ type Props = {
   excerpt?: string | null
 }
 
-// Dimensions par taille ; root sert aussi à un emplacement vide de la taille d'une carte (vitrine de /profile).
-export const SIZES = {
-  lg: { root: 'w-72 h-[420px]', h3: 'text-base', p: 'text-[11px] line-clamp-3', stats: 'text-sm', icon: 'size-4', star: 'size-7' },
-  grid: {
-    root: 'w-[clamp(8.4rem,43vw,10rem)] h-[clamp(11.8rem,60vw,14rem)]',
-    h3: 'text-xs', p: 'text-[9px] line-clamp-3', stats: 'text-[10px]', icon: 'size-3', star: 'size-[1.375rem]',
-  },
-}
-
 // Image affichée selon ses drapeaux (une image qui ne charge pas est masquée à part, `broken`) ; la modale ne demande le crédit qu'à cette condition (card_credits ne lit pas les drapeaux).
 export const showsImage = (card: Pick<CardFace, 'image_url' | 'hide_image' | 'nsfw_image'>, hideSensitive: boolean): boolean =>
   !!card.image_url && !card.hide_image && !(card.nsfw_image && hideSensitive)
@@ -57,10 +52,31 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
   // Miniature introuvable ou refusée (fichier Commons supprimé) : l'emblème plutôt que l'icône d'image cassée.
   const [broken, setBroken] = useState<string | null>(null)
   const r = rarityOf(card.rarity)
-  const s = SIZES[size]
   const color = `var(--color-rarity-${r.css})`
   const title = card.wikipedia_title
   const image = showsImage(card, hideSensitive) && card.image_url !== broken && card.image_url
+  if (size === 'mini') {
+    // Vignette : une seule image nommée (role=img), sans h3 ni classe glow- (un div[class*="glow-"] porte toujours un h3, R§6.8) ;
+    // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats.
+    return (
+      <div className={`${SIZES.mini.root} relative overflow-hidden rounded-[9px] border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
+        <div className={`absolute inset-0 rarity-bg-${r.css}`} />
+        <div className="absolute inset-x-0 top-0 h-[62%] bg-black/20">
+          {image ? <Thumb src={image} alt="" onBroken={setBroken} /> : <Emblem mini />}
+        </div>
+        <span className="absolute top-1 left-1 rounded px-1 text-[9px] leading-[14px] font-bold" style={{ backgroundColor: color, color: 'rgb(13,17,23)' }}>
+          {r.code}
+        </span>
+        <span
+          className="absolute inset-x-0 top-[62%] px-1 pt-[3px] text-center text-[8px] leading-[1.1] font-bold text-black line-clamp-2 wrap-break-word hyphens-auto"
+          style={{ fontFamily: 'var(--font-heading)' }}
+        >
+          {title}
+        </span>
+      </div>
+    )
+  }
+  const s = SIZES[size]
   const text = excerpt ?? card.category
   return (
     <div
@@ -75,20 +91,7 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
       <div className="absolute top-0 left-0 right-0 h-[45%] z-20 bg-black/20">
         {image ? (
           <div className="relative h-full w-full min-h-0">
-            {/* Miniature Wikimedia en lien direct, sans l'optimiseur de Next (D§8.5). */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={image}
-              alt={title}
-              crossOrigin="anonymous"
-              loading="lazy"
-              decoding="async"
-              className="h-full w-full object-cover"
-              style={{ objectPosition: 'center 28%' }}
-              onError={() => setBroken(image)}
-              // Erreur survenue avant l'hydratation : onError ne la verra jamais.
-              ref={(el) => { if (el?.complete && !el.naturalWidth) setBroken(image) }}
-            />
+            <Thumb src={image} alt={title} onBroken={setBroken} />
             <div className="absolute bottom-0 left-0 right-0 h-12 bg-gradient-to-t from-black/50 to-transparent" />
           </div>
         ) : (
@@ -126,8 +129,15 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
             <span className="rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">x{count}</span>
           )}
           {isShiny && (
-            <span role="img" aria-label="Brillante" title="Brillante" className="text-sm leading-none drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]">
-              ✨
+            // Point « Brillante » (M .pastille.or) : le glyphe ✨ reste dans le DOM, en sr-only, pour qui le lit dans le texte de la carte.
+            <span
+              className="grid size-7 place-items-center rounded-full border border-white/30 bg-[var(--color-background)]/75 text-[var(--color-coin)] shadow-[0_2px_6px_rgb(0_0_0/0.45)]"
+              role="img"
+              aria-label="Brillante"
+              title="Brillante"
+            >
+              <Sparkles className="size-[15px]" />
+              <span className="sr-only">✨</span>
             </span>
           )}
         </div>
@@ -176,30 +186,45 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
           <div className="legendary-shimmer-sheen" aria-hidden="true" />
         </div>
       )}
+      {/* Ajouts du M6c, en fin (règle 1 : un frère ajouté, jamais entre des enfants du contrat). Liseré intérieur de la teinte foncée,
+          sous le badge et le favori ; reflet des SR, UR et L sous le texte, au-dessus du fond seulement (l'encre garde son contraste). */}
+      <div
+        className="card-line pointer-events-none absolute inset-[3px] rounded-[13px] border-[1.5px] z-[25]"
+        aria-hidden="true"
+        style={{ borderColor: `color-mix(in srgb, var(--color-rarity-${r.css}-dark) 42%, transparent)` }}
+      />
+      {['SR', 'UR', 'L'].includes(r.code) && <div className="card-sheen pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />}
     </div>
   )
 }
 
-// Sans image : l'emblème de notre marque (jamais le logo d'origine), à 70 % comme l'original.
-function Emblem() {
+// Miniature Wikimedia en lien direct, sans l'optimiseur de Next (D§8.5).
+function Thumb({ src, alt, onBroken }: { src: string; alt: string; onBroken: (src: string) => void }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      crossOrigin="anonymous"
+      loading="lazy"
+      decoding="async"
+      className="h-full w-full object-cover"
+      style={{ objectPosition: 'center 28%' }}
+      onError={() => onBroken(src)}
+      // Erreur survenue avant l'hydratation : onError ne la verra jamais.
+      ref={(el) => { if (el?.complete && !el.naturalWidth) onBroken(src) }}
+    />
+  )
+}
+
+// Sans image : l'emblème de notre marque (jamais le logo d'origine), à 70 % comme l'original ; plus large dans la vignette de 56 px.
+function Emblem({ mini }: { mini?: boolean }) {
   return (
     <div className="relative flex h-full w-full items-center justify-center p-1.5">
-      <div className="relative aspect-[4/3] w-[52%] min-w-[4rem] max-w-[9rem]">
+      <div className={`relative aspect-[4/3] ${mini ? 'w-[86%]' : 'w-[52%] min-w-[4rem] max-w-[9rem]'}`}>
         <svg role="img" aria-label={brand.name} viewBox="0 0 120 90" className="size-full text-black opacity-70">
           <rect x="1.5" y="1.5" width="117" height="87" rx="14" fill="white" fillOpacity="0.45" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
-          <text
-            x="60"
-            y="46"
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize={Math.min(28, 170 / brand.name.length)}
-            fontWeight="800"
-            fill="currentColor"
-            style={{ fontFamily: 'var(--font-heading)' }}
-          >
-            {brand.prefix && <tspan fill="var(--color-accent-foreground)">{brand.prefix}</tspan>}
-            {brand.rest}
-          </text>
+          <BrandText x={60} y={46} max={28} width={170} prefixFill="var(--color-accent-foreground)" />
         </svg>
       </div>
     </div>

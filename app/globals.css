@@ -110,17 +110,41 @@
     background: var(--color-surface);
   }
 
-  /* Double halo : un filet net + une lueur portée vers le bas, plus intense avec la rareté. */
-  .glow-c { --glow: var(--color-rarity-c); --glow-a: 30%; }
-  .glow-pc { --glow: var(--color-rarity-pc); --glow-a: 30%; }
-  .glow-r { --glow: var(--color-rarity-r); --glow-a: 35%; }
-  .glow-sr { --glow: var(--color-rarity-sr); --glow-a: 45%; }
-  .glow-ur { --glow: var(--color-rarity-ur); --glow-a: 50%; }
-  .glow-l { --glow: var(--color-rarity-l); --glow-a: 60%; }
+  /* Halo à trois couches (M .card) : un filet net, une lueur tout autour (--glow-a, la couche externe), une ombre portée vers le bas
+     (--glow-b) ; plus intense avec la rareté. */
+  .glow-c { --glow: var(--color-rarity-c); --glow-a: 28%; --glow-b: 30%; }
+  .glow-pc { --glow: var(--color-rarity-pc); --glow-a: 28%; --glow-b: 30%; }
+  .glow-r { --glow: var(--color-rarity-r); --glow-a: 36%; --glow-b: 38%; }
+  .glow-sr { --glow: var(--color-rarity-sr); --glow-a: 50%; --glow-b: 48%; }
+  .glow-ur { --glow: var(--color-rarity-ur); --glow-a: 58%; --glow-b: 55%; }
+  .glow-l { --glow: var(--color-rarity-l); --glow-a: 72%; --glow-b: 66%; }
   :is(.glow-c, .glow-pc, .glow-r, .glow-sr, .glow-ur, .glow-l) {
     box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--glow) 60%, transparent),
-      0 8px 28px -6px color-mix(in oklab, var(--glow) var(--glow-a), transparent);
+      0 0 0 1px color-mix(in oklab, var(--glow) 70%, transparent),
+      0 0 16px -2px color-mix(in oklab, var(--glow) var(--glow-a), transparent),
+      0 12px 30px -10px color-mix(in oklab, var(--glow) var(--glow-b), transparent);
+  }
+
+  /* Reflet diagonal des SR, UR et L (Card.tsx), seulement du blanc ; il glisse un peu au survol (translate), immobile en mouvement réduit. */
+  .card-sheen {
+    background: linear-gradient(
+      118deg,
+      transparent 22%,
+      rgb(255 255 255 / 0.32) 34%,
+      rgb(255 255 255 / 0.06) 44%,
+      transparent 52%,
+      transparent 70%,
+      rgb(255 255 255 / 0.16) 78%,
+      transparent 86%
+    );
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .card-sheen {
+      transition: translate 0.6s var(--ease-out-expo);
+    }
+    :hover > .card-sheen {
+      translate: 12% 0;
+    }
   }
 
   /* Fonds de rareté recréés (D§8.5) : uniquement des voiles blancs, le texte noir de la carte ne perd jamais en contraste. */
@@ -243,6 +267,15 @@
   .pack-crimp {
     background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.1) 0 2px, transparent 2px 5px), rgb(255 255 255 / 0.5);
   }
+  /* Reflet qui traverse le paquet dessiné (PackArt), au repos hors de la feuille ; seulement avec mouvement. */
+  .pack-sweep {
+    translate: -160px 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pack-sweep {
+      animation: pack-sweep 5.5s var(--ease-out-expo) infinite;
+    }
+  }
   /* La bande des six raretés, de C à L. */
   .pack-band {
     background: linear-gradient(
@@ -330,6 +363,17 @@
   to {
     opacity: 0;
     scale: 1.3;
+  }
+}
+
+@keyframes pack-sweep {
+  0%,
+  35% {
+    translate: -160px 0;
+  }
+  75%,
+  to {
+    translate: 260px 0;
   }
 }
 

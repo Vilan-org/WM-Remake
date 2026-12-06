@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { PackArt } from '@/components/packs/PackArt'
 import { brand } from '@/lib/brand'
 import { Card, showsImage, type CardFace } from './Card'
+import { CardBack } from './CardBack'
 
 // Sans DOM (R18) : on lit le HTML rendu. Les préférences sont pilotées par le test.
 const prefs = vi.hoisted(() => ({ sounds: true, hideSensitive: true, ready: true }))
@@ -126,5 +128,69 @@ describe('Card (DOM de R§6.4)', () => {
     expect(ili).toContain('href="/profile/ili"')
     expect(ili.match(/class="([^"]*)"/)?.[1].split(' ')).toEqual(
       expect.arrayContaining(['relative', 'z-10', 'inline-flex', 'min-h-11', 'min-w-11', 'max-w-full', 'items-end', '-mt-7']))
+  })
+})
+
+describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)', () => {
+  const LAST = /<div class="card-line [^"]*"[^>]*><\/div>(<div class="card-sheen [^"]*" aria-hidden="true"><\/div>)?<\/div>$/
+
+  test('liseré puis reflet : derniers enfants, après le voile L ; reflet pour SR, UR et L seulement', () => {
+    for (const r of ['C', 'PC', 'R', 'SR', 'UR', 'L'] as const) {
+      const h = html(<Card card={{ ...chat, rarity: r }} size="grid" owned />)
+      expect(h, r).toMatch(LAST)
+      expect(h.includes('card-sheen'), r).toBe(['SR', 'UR', 'L'].includes(r))
+    }
+    const l = html(<Card card={chat} />)
+    expect(l.indexOf('legendary-shimmer-sheen')).toBeLessThan(l.indexOf('card-line'))
+    expect(l).toMatch(/<div class="card-line pointer-events-none absolute inset-\[3px\] rounded-\[13px\] border-\[1\.5px\] z-\[25\]" aria-hidden="true"/)
+    expect(l).toContain('style="border-color:color-mix(in srgb, var(--color-rarity-l-dark) 42%, transparent)"')
+  })
+
+  test('« Brillante » : un point nommé qui garde le glyphe ✨ en sr-only', () => {
+    expect(html(<Card card={chat} />)).not.toContain('✨')
+    const h = html(<Card card={chat} isShiny />)
+    expect(h).toMatch(/<span class="[^"]*" role="img" aria-label="Brillante" title="Brillante"><svg [^>]*class="lucide lucide-sparkles[^"]*" aria-hidden="true">.*?<\/svg><span class="sr-only">✨<\/span><\/span>/)
+  })
+
+  test('vedette : 196 × 286, rendu complet du contrat (glow, h3, enfants dans l\'ordre)', () => {
+    const h = html(<Card card={chat} size="vedette" onClick={() => {}} />)
+    expect(rootClasses(h)).toEqual(expect.arrayContaining(['w-[196px]', 'h-[286px]', 'glow-l', 'relative', 'rounded-2xl', 'overflow-hidden']))
+    expect(h3Text(h)).toBe('Chat')
+    expect(h).toMatch(LAST)
+  })
+
+  test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats', () => {
+    const h = html(<Card card={chat} size="mini" owned starred onToggleStar={() => {}} count={3} isShiny onClick={() => {}} />)
+    expect(h).toMatch(/^<div class="[^"]*" role="img" aria-label="Chat, Légendaire"/)
+    const root = rootClasses(h)
+    expect(root).toEqual(expect.arrayContaining(['w-14', 'h-[78px]', 'relative', 'overflow-hidden', 'rounded-[9px]', 'border']))
+    expect(root.filter((c) => c.startsWith('rounded-'))).toEqual(['rounded-[9px]'])
+    expect(h).not.toMatch(/class="[^"]*glow-/)
+    expect(h).not.toContain('<h3')
+    expect(h).not.toContain('<button')
+    expect(h).not.toContain('lucide-swords')
+    expect(h).toContain('border-color:var(--color-rarity-l)')
+    expect(h).toMatch(/<img [^>]*alt=""[^>]*crossorigin="anonymous"/)
+    expect(html(<Card card={{ ...chat, nsfw_image: true }} size="mini" />)).toContain(`aria-label="${brand.name}"`)
+  })
+})
+
+describe('Dos de carte et paquet (marque configurée, aucun monogramme)', () => {
+  test('CardBack : role=img « Carte encore cachée », préfixe et reste de la marque, toutes les tailles', () => {
+    for (const size of ['mini', 'grid', 'vedette', 'lg'] as const) {
+      const h = html(<CardBack size={size} />)
+      expect(h, size).toMatch(/^<div class="[^"]*" role="img" aria-label="Carte encore cachée"/)
+      expect(textOf(h), size).toBe(`${brand.prefix ?? ''}${brand.rest}`)
+    }
+    expect(rootClasses(html(<CardBack size="mini" />))).toEqual(expect.arrayContaining(['w-14', 'h-[78px]', 'rounded-[9px]']))
+    expect(rootClasses(html(<CardBack size="vedette" />))).toEqual(expect.arrayContaining(['w-[196px]', 'h-[286px]', 'rounded-2xl']))
+  })
+
+  test('PackArt : SVG caché aux lecteurs, marque configurée, aucun nombre de cartes en dur, ids propres à chaque paquet', () => {
+    const h = html(<PackArt />)
+    expect(h).toMatch(/^<svg [^>]*aria-hidden="true"/)
+    expect(textOf(h)).toBe(`${brand.prefix ?? ''}${brand.rest}`)
+    const ids = html(<><PackArt /><PackArt size="sm" /></>).match(/<clipPath id="([^"]+)"/g) ?? []
+    expect(new Set(ids).size).toBe(2)
   })
 })
