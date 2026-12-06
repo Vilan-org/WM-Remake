@@ -1,0 +1,121 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, test } from 'vitest'
+import { Amount } from './Amount'
+import { Badge } from './Badge'
+import { Empty } from './Empty'
+import { GuildCrest } from './GuildCrest'
+import { HelpDialog } from './HelpDialog'
+import { Modal } from './Modal'
+import { TabLinks, Tabs } from './Tabs'
+
+// Sans DOM (comme Bell.test.tsx) : on lit le HTML rendu. Texte d'un fragment, balises retirées, entités décodées.
+const text = (html: string) => html.replace(/<[^>]*>/g, '').replaceAll('&#x27;', '\'').replaceAll('&amp;', '&')
+const tags = (html: string, name: string) => html.match(new RegExp(`<${name}\\b[^>]*>`, 'g')) ?? []
+
+const TABS = [{ id: 'browse', label: 'Parcourir' }, { id: 'mine', label: 'Mes ventes' }] as const
+const MARKET = 'border-b-2 border-amber-500 text-amber-600'
+
+describe('Tabs', () => {
+  const html = renderToStaticMarkup(
+    <Tabs label="Vues du marché" tabs={TABS} value="mine" onChange={() => {}} counts={{ mine: 2 }} classNameActive={MARKET}>
+      <p>contenu</p>
+    </Tabs>,
+  )
+  const [browse = '', mine = ''] = tags(html, 'button')
+
+  test('tablist nommé, un role=tab par onglet, aria-selected sur le choisi seul, tabindex itinérant', () => {
+    expect(tags(html, 'div')[0]).toMatch(/role="tablist"/)
+    expect(tags(html, 'div')[0]).toContain('aria-label="Vues du marché"')
+    for (const b of [browse, mine]) expect(b).toContain('role="tab"')
+    expect(browse).toContain('aria-selected="false"')
+    expect(browse).toContain('tabindex="-1"')
+    expect(mine).toContain('aria-selected="true"')
+    expect(mine).toContain('tabindex="0"')
+  })
+
+  test('panneau relié à l\'onglet choisi, ids tirés de useId', () => {
+    const panel = tags(html, 'div').find((d) => d.includes('role="tabpanel"')) ?? ''
+    const tabId = mine.match(/id="([^"]+)"/)?.[1]
+    expect(tabId).toMatch(/-tab-mine$/)
+    expect(panel).toContain(`aria-labelledby="${tabId}"`)
+    expect(mine).toContain(`aria-controls="${panel.match(/id="([^"]+)"/)?.[1]}"`)
+    expect(html).toContain('<p>contenu</p>')
+  })
+
+  test('compteur en span dans l\'onglet, nom « Mes ventes 2 » ; aucun compteur sans compte', () => {
+    expect(text(html.slice(html.indexOf(mine), html.indexOf('</button>', html.indexOf(mine))))).toBe('Mes ventes 2')
+    expect(html).toMatch(/Mes ventes <span [^>]*>2<\/span><\/button>/)
+    expect(text(html.slice(html.indexOf(browse), html.indexOf('</button>', html.indexOf(browse))))).toBe('Parcourir')
+  })
+
+  test('classes actives transmises à l\'onglet choisi seul ; défaut : accent des échanges', () => {
+    expect(mine).toContain(MARKET)
+    expect(browse).not.toContain('border-amber-500')
+    const def = tags(renderToStaticMarkup(<Tabs label="Vues" tabs={TABS} value="browse" onChange={() => {}}>x</Tabs>), 'button')[0]
+    expect(def).toContain('border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]')
+  })
+
+  test('TabLinks : même onglet en liens, aria-current="page" sur le courant seul', () => {
+    const links = tags(renderToStaticMarkup(
+      <TabLinks label="Vues" links={[{ href: '/a', label: 'A' }, { href: '/b', label: 'B' }]} current="/b" />,
+    ), 'a')
+    expect(links[0]).not.toContain('aria-current')
+    expect(links[1]).toContain('aria-current="page"')
+    expect(links[1]).toContain('border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]')
+  })
+})
+
+test('Amount : pièce, nombre à la française, « wikibidou » au singulier, « wikibidous » au pluriel (texte masqué)', () => {
+  expect(text(renderToStaticMarkup(<Amount n={1} />))).toBe('1 wikibidou')
+  expect(text(renderToStaticMarkup(<Amount n={2} />))).toBe('2 wikibidous')
+  expect(text(renderToStaticMarkup(<Amount n={12480} size="lg" />))).toBe('12 480 wikibidous')
+  expect(renderToStaticMarkup(<Amount n={2} />)).toMatch(/<svg [^>]*aria-hidden="true"/)
+})
+
+test('Empty : titre dans un p focalisable (tabindex=-1), texte et action', () => {
+  const html = renderToStaticMarkup(<Empty title="Aucun échange" action={<button type="button">Proposer</button>}>Propose une carte.</Empty>)
+  expect(tags(html, 'p')[0]).toContain('tabindex="-1"')
+  expect(text(html)).toBe('Aucun échangePropose une carte.Proposer')
+})
+
+test('Badge : une teinte par ton, texte gardé', () => {
+  const tones = ['accent', 'gold', 'alert', 'neutral', 'pro'] as const
+  const classes = tones.map((t) => tags(renderToStaticMarkup(<Badge tone={t}>En tête</Badge>), 'span')[0])
+  expect(new Set(classes).size).toBe(tones.length)
+  expect(classes[4]).toContain('bg-violet-500/20 text-violet-300')
+})
+
+test('GuildCrest : décoratif, même fond pour un même nom, émeraude pour sa guilde', () => {
+  const crest = (name: string, mine = false) => tags(renderToStaticMarkup(<GuildCrest name={name} mine={mine} />), 'span')[0]
+  expect(crest('Les Rivaux')).toContain('aria-hidden="true"')
+  expect(crest('Les Rivaux')).toBe(crest('Les Rivaux'))
+  expect(crest('Les Rivaux')).not.toBe(crest('Notre Guilde'))
+  expect(crest('Les Rivaux', true)).toContain('var(--color-accent')
+})
+
+describe('HelpDialog', () => {
+  const trigger = (html: string) => html.slice(0, html.indexOf('</button>'))
+  test.each([[undefined], ['Avant de répondre']])('titre %s : le déclencheur s\'appelle exactement « Comment ça marche ? » (U+202F)', (title) => {
+    const html = renderToStaticMarkup(<HelpDialog title={title}>règles</HelpDialog>)
+    expect(text(trigger(html))).toBe('Comment ça marche ?')
+    expect(trigger(html)).toMatch(/<svg [^>]*aria-hidden="true"/)
+    expect(trigger(html)).toContain('aria-haspopup="dialog"')
+  })
+})
+
+describe('Modal', () => {
+  const render = (placement?: 'center' | 'sheet') =>
+    renderToStaticMarkup(<Modal onClose={() => {}} label="Test" placement={placement} className="card-frame p-6"><p>x</p></Modal>)
+  test('placement="sheet" : poignée sheet-grip masquée aux lecteurs d\'écran, feuille du bas sous md', () => {
+    const html = render('sheet')
+    expect(html).toMatch(/<div class="sheet-grip" aria-hidden="true"><\/div>/)
+    expect(tags(html, 'div')[1]).toContain('max-md:rounded-t-[22px]')
+    expect(tags(html, 'div')[1]).toContain('max-md:max-h-[88dvh]')
+  })
+  test('défaut (center) : rendu inchangé, sans poignée', () => {
+    const html = render()
+    expect(html).not.toContain('sheet-grip')
+    expect(tags(html, 'div')[0]).toBe('<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">')
+    expect(tags(html, 'div')[1]).toBe('<div role="dialog" aria-modal="true" aria-label="Test" tabindex="-1" class="card-frame p-6 outline-none">')
+  })
+})

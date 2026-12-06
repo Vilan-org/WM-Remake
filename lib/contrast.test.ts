@@ -201,3 +201,18 @@ describe('boutons « jeu »', () => {
     ['proCta en cours, opacité 80 %', over('#1a1033', 0.8, surface), over('#a78bfa', 0.8, surface)],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// Primitives « jeu » (components/ui : Badge, Tabs, toast) sur la page et sur le panneau.
+describe('primitives « jeu »', () => {
+  const bgs = ['--color-background', '--color-surface']
+  it.each(bgs.flatMap((bg) => [
+    ['Badge gold, pièce sur pièce à 15 %', bg, '--color-coin', over(resolve('--color-coin'), 0.15, resolve(bg))],
+    ['Badge alert, red-300 sur red-400 à 15 %', bg, '#ffa2a2', over('#ff6467', 0.15, resolve(bg))],
+    ['Badge pro, violet-300 sur violet-500 à 20 %', bg, '#c4b4ff', over('#8e51ff', 0.2, resolve(bg))],
+    ['Badge accent et compteur d\'onglet actif, émeraude clair sur émeraude à 15 %', bg, '--color-accent-light', over(resolve('--color-accent'), 0.15, resolve(bg))],
+  ]))('%s, sur %s ≥ 4,5:1', (_label, _bg, c, b) => expect(contrast(resolve(c), resolve(b))).toBeGreaterThanOrEqual(4.5))
+  it('Badge neutral et compteur d\'onglet, /80 sur surface claire ; toast, texte sur surface claire ≥ 4,5:1', () => {
+    expect(contrast(fg(0.8, '--color-surface-light'), resolve('--color-surface-light'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(resolve('--color-foreground'), resolve('--color-surface-light'))).toBeGreaterThanOrEqual(4.5)
+  })
+})

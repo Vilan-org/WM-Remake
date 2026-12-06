@@ -197,6 +197,27 @@
   .stat {
     @apply text-[26px] leading-[1.05] font-extrabold tabular-nums;
   }
+
+  /* Poignée d'une feuille du bas (Modal placement « sheet » ou « anchor-bell », menu d'avatar) : téléphone seulement. */
+  .sheet-grip {
+    @apply mx-auto mt-2 -mb-0.5 h-1 w-10 shrink-0 rounded-full bg-[var(--color-foreground)]/40 md:hidden;
+  }
+  /* Flèche du panneau ancré (Modal placement « anchor-bell ») vers le milieu de son ancre, --fleche posée par la mesure. */
+  @media (width >= 48rem) {
+    .modal-anchor::before {
+      content: "";
+      position: absolute;
+      top: -7px;
+      left: calc(var(--fleche, 40px) - 7px);
+      width: 12px;
+      height: 12px;
+      rotate: 45deg;
+      border: 1px solid var(--color-border);
+      border-right: 0;
+      border-bottom: 0;
+      background: var(--color-surface);
+    }
+  }
 }
 
 @layer components {

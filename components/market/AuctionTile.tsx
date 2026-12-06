@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { Card } from '@/components/card/Card'
+import { Countdown } from '@/components/ui/Countdown'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatInt, wikibidous } from '@/lib/format'
-import { Countdown } from './Countdown'
 import { auctionFace, type Auction } from './types'
 
 // « Mes enchères » (R§5.5, P21) ; couleurs vérifiées sur le panneau (lib/contrast.test.ts).
