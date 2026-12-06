@@ -218,3 +218,33 @@ test('paiements (lignes de public.notifications posées par sql) : 2 500 wikibid
     await expect(link(name)).toHaveAttribute('href', '/settings')
   }
 })
+
+test('panneau ancré sous la cloche au bureau : « Fermer les notifications », « 2 non lues », icônes, puis « Tout est lu »', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  sql(`insert into public.notifications (user_id, type, data, read)
+select :'uid', 'trade_received', jsonb_build_object('trade_id', gen_random_uuid(), 'user_id', gen_random_uuid(), 'username', 'Alice'), i = 3
+from generate_series(1, 3) i`, { uid })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/pulls')
+  await expect(badge(page)).toHaveText('2')
+  await hydrated(bell(page))
+  await bell(page).click()
+  await expect(panel(page).getByRole('listitem')).toHaveCount(3)
+  await expect(panel(page).getByText('2 non lues', { exact: true })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: 'Tout marquer comme lu' })).toBeVisible()
+  // Une icône par type, un repère par ligne non lue, la date relative dans time[datetime].
+  await expect(panel(page).locator('li svg.lucide-handshake')).toHaveCount(3)
+  await expect(panel(page).locator('li time[datetime]')).toHaveText(Array(3).fill('à l\'instant'))
+  // Ancré : sous la cloche, aligné sur elle (paquets--notifications-bureau.png).
+  const p = (await panel(page).boundingBox())!
+  const b = (await bell(page).boundingBox())!
+  expect(Math.abs(p.x - b.x)).toBeLessThanOrEqual(24)
+  expect(p.y).toBeGreaterThanOrEqual(b.y + b.height)
+  await expect(page.locator('[aria-label="Fermer"]')).toHaveCount(0)
+  await panel(page).getByRole('button', { name: 'Tout marquer comme lu' }).click()
+  await expect(panel(page).getByText('Tout est lu', { exact: true })).toBeVisible()
+  await panel(page).getByRole('button', { name: 'Fermer les notifications' }).click()
+  await expect(panel(page)).toBeHidden()
+  await expect(bell(page)).toBeFocused()
+})

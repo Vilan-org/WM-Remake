@@ -6,7 +6,7 @@ import { expect, routeOnce, sql, test } from './fixtures'
 const trash: string[] = []
 test.afterEach(() => void sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: trash.splice(0).join(',') }))
 
-const balance = (page: Page) => page.locator('header button[title="Ouvrir la boutique"]')
+const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const shop = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
 const toasts = (page: Page) => page.locator('#wm-toasts')
 const hex = () => randomUUID().replaceAll('-', '')
@@ -145,7 +145,7 @@ insert into wm.stripe_customers (customer_id, user_id) values ('cus_bench_' || :
 insert into wm.subscriptions (id, user_id, customer_id, status, event_created) values ('sub_bench_' || :'h', :'u', 'cus_bench_' || :'h', 'active', now());
 insert into wm.purchases (session_id, user_id, item, amount, currency, wb) values (:'s', :'u', 'pro_monthly', 999, 'cad', 0)`, { u: uid, s: session, h: hex() })
   await expect(toasts(page)).toContainText('Bienvenue chez les membres Pro !', { timeout: 10_000 })
-  await expect(page.locator('header').getByText('PRO', { exact: true })).toBeVisible()
+  await expect(page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })).toBeVisible()
   expect(violations(uid)).toBe('0')
 })
 
@@ -157,8 +157,9 @@ test('retour annulé : la boutique s\'ouvre sur « Paiement annulé : rien n\'a 
   await expect(page).toHaveURL(/\/pulls$/)
   await page.keyboard.press('Escape')
   await expect(shop(page)).toBeHidden()
-  // Ouverte sans ouvreur : le focus va au solde, jamais sur body.
+  // Ouverte sans ouvreur : le focus va au solde, jamais sur body ; au bureau, celui du pied de la barre latérale (le seul visible).
   await expect(balance(page)).toBeFocused()
+  await expect(page.locator('nav.hidden .side-foot button[title="Ouvrir la boutique"]')).toBeFocused()
 })
 
 test('retour annulé, boutique fermée avant la fin de la lecture : le focus va au solde dès qu\'il apparaît', async ({ page, login }) => {
@@ -206,7 +207,7 @@ test('compte Pro de fixture « carol » sans abonnement : pastille PRO, l\'offre
   trash.push((await login({ pro: true, username: `carol_${hex().slice(0, 8)}` })).uid)
   await page.goto('/pulls')
   await expect(balance(page)).toBeVisible()
-  await expect(page.locator('header').getByText('PRO', { exact: true })).toBeVisible()
+  await expect(page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })).toBeVisible()
   await balance(page).click()
   await expect(shop(page).getByRole('button', { name: /^S'abonner/ })).toBeVisible()
   await expect(shop(page).getByText('Tu es membre Pro.')).toHaveCount(0)
@@ -221,7 +222,7 @@ test('Pro accordé par l\'équipe (VIP) : la mention, aucun bouton d\'abonnement
   await balance(page).click()
   await expect(shop(page).getByText('Avantages Pro accordés par l\'équipe.')).toBeVisible()
   await expect(shop(page).getByRole('button', { name: /S'abonner/ })).toHaveCount(0)
-  await expect(page.locator('header').getByText('PRO', { exact: true })).toBeVisible()
+  await expect(page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })).toBeVisible()
 })
 
 // La maintenance est un réglage global de la base partagée par les workers : on ne la bascule pas, la réponse de la lecture la dit.

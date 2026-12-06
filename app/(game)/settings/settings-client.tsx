@@ -7,10 +7,10 @@ import { useHydrated } from '@/components/auth/Submit'
 import { ghost as ghostBase } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
-import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { authErrorMessage, usernameProblem } from '@/lib/auth'
 import { setPrefs } from '@/lib/prefs'
-import { pushState, unsubscribePush } from '@/lib/push-browser'
+import { SIGN_OUT_FAILED, signOut } from '@/lib/sign-out'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { DataExport } from '@/components/settings/DataExport'
 import { DeleteAccount } from '@/components/settings/DeleteAccount'
@@ -313,31 +313,22 @@ function PasswordForm() {
 function SignOut() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const keys = useRef(new Map<string, string>())
 
-  async function signOut() {
+  async function run() {
     if (pending) return
     setPending(true)
     setError(null)
-    // Appareil désabonné d'abord, puis sa ligne (B18, PF12) : deux étapes indépendantes, le DELETE part même si le désabonnement du
-    // navigateur échoue (navigateur partagé). Un échec ne bloque jamais la déconnexion : le renvoi de la section push rattachera
-    // l'appareil au joueur suivant.
-    const { sub } = await pushState().catch(() => ({ sub: null }))
-    if (sub?.endpoint) {
-      await unsubscribePush().catch(() => null)
-      await apiOnce(keys.current, `unsubscribe:${sub.endpoint}`, '/api/push/subscribe', { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) })
-        .catch(() => {})
+    try {
+      await signOut()
+    } catch {
+      setPending(false)
+      setError(SIGN_OUT_FAILED)
     }
-    const { error } = await createBrowserSupabase().auth.signOut()
-    // Chargement complet : les pages gardées en mémoire (Activity) ne survivent pas à la session.
-    if (!error) return window.location.replace('/login')
-    setPending(false)
-    setError('La déconnexion a échoué, réessaie.')
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <button type="button" aria-disabled={pending} onClick={() => void signOut()} className={ghost}>
+      <button type="button" aria-disabled={pending} onClick={() => void run()} className={ghost}>
         <LogOut className="size-4" />
         Se déconnecter
       </button>

@@ -83,7 +83,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     if (open || !bare.current) return
     const active = document.activeElement
     if (active && active !== document.body) { bare.current = false; return }
-    const target = document.querySelector<HTMLElement>('header button[title="Ouvrir la boutique"]')
+    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : le visible à cette largeur (checkVisibility, Baseline 2024).
+    const target = [...document.querySelectorAll<HTMLElement>('button[title="Ouvrir la boutique"]')].find((b) => b.checkVisibility())
     if (target) { target.focus(); bare.current = false }
   }, [open, state, failed])
   const quiet = useCallback(() => void read(), [read])

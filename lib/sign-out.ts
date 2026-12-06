@@ -1,0 +1,24 @@
+import { apiOnce } from '@/lib/api'
+import { pushState, unsubscribePush } from '@/lib/push-browser'
+import { createBrowserSupabase } from '@/lib/supabase/browser'
+
+export const SIGN_OUT_FAILED = 'La déconnexion a échoué, réessaie.'
+
+// Clés d'idempotence du désabonnement (apiOnce) : un nouvel essai après un échec reprend la même.
+const keys = new Map<string, string>()
+
+// Déconnexion, de /settings et du menu d'avatar (J14). Appareil désabonné d'abord, puis sa ligne (B18, PF12) : deux étapes indépendantes,
+// le DELETE part même si le désabonnement du navigateur échoue (navigateur partagé). Un échec ne bloque jamais la déconnexion : le renvoi
+// de la section push rattachera l'appareil au joueur suivant. Rejette si Supabase refuse ; sinon chargement complet de /login.
+export async function signOut(): Promise<void> {
+  const { sub } = await pushState().catch(() => ({ sub: null }))
+  if (sub?.endpoint) {
+    await unsubscribePush().catch(() => null)
+    await apiOnce(keys, `unsubscribe:${sub.endpoint}`, '/api/push/subscribe', { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) })
+      .catch(() => {})
+  }
+  const { error } = await createBrowserSupabase().auth.signOut()
+  if (error) throw error
+  // Chargement complet : les pages gardées en mémoire (Activity) ne survivent pas à la session.
+  window.location.replace('/login')
+}

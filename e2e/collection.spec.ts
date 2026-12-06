@@ -16,7 +16,7 @@ const tiles = (page: Page) => grid(page).locator('> div.relative.isolate.group')
 const tile = (page: Page, n: number) => tiles(page).filter({ has: page.locator('h3').getByText(title(n), { exact: true }) })
 // Bouton clavier de la tuile (h3 > button[aria-label=titre]) : c'est lui qui ouvre la modale et reçoit le focus.
 const opener = (page: Page, n: number) => tile(page, n).getByRole('button', { name: title(n), exact: true })
-const balance = (page: Page) => page.locator('header button[title="Ouvrir la boutique"]')
+const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const tagFilter = (page: Page) => page.getByRole('combobox', { name: 'Filtrer par étiquette' })
 const firstTitles = async (page: Page, k: number) => (await tiles(page).locator('h3').allTextContents()).slice(0, k)
 const isCollectionApi = (u: URL) => u.pathname === '/api/my-collection'
@@ -357,14 +357,16 @@ test('favori : l\'étoile de la tuile bascule et persiste au rechargement', asyn
   await expect(dialog.getByRole('button', { name: 'Ajouter aux favoris' })).toBeVisible()
 })
 
-test('défausse unitaire : solde en haut à droite +1, tuile retirée, focus sur la suivante', async ({ page, login }) => {
+test('défausse unitaire : solde du pied de la barre latérale +1, tuile retirée, focus sur la suivante', async ({ page, login }) => {
   const { uid } = await login({ balance: 100 })
   seed60(uid)
   await page.goto('/collection')
   await expect(balance(page)).toHaveText('100 wikibidous')
-  const h1 = await page.locator('main h1').boundingBox()
+  // Au bureau (E5), le solde est dans le pied de la barre latérale, sous le lien Profil.
+  await expect(page.locator('nav.hidden .side-foot button[title="Ouvrir la boutique"]')).toBeVisible()
+  const profile = await page.locator('nav.hidden .side-foot a[href="/profile"]').boundingBox()
   const box = await balance(page).boundingBox()
-  expect(box!.x).toBeGreaterThan(h1!.x + h1!.width)
+  expect(box!.y).toBeGreaterThanOrEqual(profile!.y + profile!.height)
 
   await opener(page, 6).click()
   const dialog = page.getByRole('dialog', { name: title(6) })
@@ -427,6 +429,8 @@ test('défausse en masse découpée en lots de 50, solde illisible relu après',
   const { uid } = await login({ balance: 0 })
   seed60(uid)
   await routeOnce(page, '**/api/shop*', (r) => r.abort())
+  // La coquille vérifie les succès à chaque page (AchievementsSync) : 60 copies en débloquent, et la relecture qui suit rendrait le solde.
+  await page.route('**/api/achievements/check', (r) => r.fulfill({ json: { unlocked: 0 } }))
   await page.goto('/collection')
   await expect(tiles(page)).toHaveCount(50)
   // Lecture du solde échouée : « — » et un nom lisible, jamais rien.

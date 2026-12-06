@@ -31,8 +31,8 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     case 'battle_invite': return { text: `${u} te défie en bataille`, href: battle }
     case 'battle_accepted': return { text: `${u} a accepté ton défi`, href: battle }
     case 'battle_declined': return { text: `${u} a refusé ton défi`, href: battle }
-    case 'battle_started': return { text: `${u} a choisi ses cartes : la bataille commence`, href: battle }
-    case 'battle_attacked': return { text: `${u} t'attaque : à toi de répondre`, href: battle }
+    case 'battle_started': return { text: `${u} a choisi ses cartes\u00a0: la bataille commence`, href: battle }
+    case 'battle_attacked': return { text: `${u} t'attaque\u00a0: à toi de répondre`, href: battle }
     case 'battle_won': return { text: `Victoire contre ${u}`, href: battle }
     case 'battle_lost': return { text: `Défaite contre ${u}`, href: battle }
     // Cloche seulement (D-C17) : aucun type guild_* n'est dans push_types.
@@ -43,11 +43,11 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     case 'auction_voided': return { text: `La vente de ${c} a été annulée`, href: auction }
     case 'trade_voided': return { text: 'Un échange a été annulé', href: trade }
     // Cloche seulement : aucun type pro_* ni wb_* dans push_types (M6b).
-    case 'pro_started': return { text: 'Tu es membre Pro : merci !', href: '/settings' }
+    case 'pro_started': return { text: 'Tu es membre Pro\u00a0: merci\u202f!', href: '/settings' }
     // status = statut stocké de l'abonnement (stripe_apply) : past_due/unpaid = suspendu en attente d'un paiement (/terms).
     case 'pro_ended': return {
       text: data.status === 'past_due' || data.status === 'unpaid'
-        ? 'Ton abonnement Pro est suspendu : mets à jour ton moyen de paiement'
+        ? 'Ton abonnement Pro est suspendu\u00a0: mets à jour ton moyen de paiement'
         : 'Ton abonnement Pro est terminé',
       href: '/settings',
     }

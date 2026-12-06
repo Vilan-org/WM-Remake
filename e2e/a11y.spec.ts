@@ -183,12 +183,22 @@ test('axe /admin/guilds (staff) : fiche ouverte', async ({ page, context, baseUR
   }
 })
 
-test('axe /pulls mobile, feuille « Plus » ouverte', async ({ page, login }) => {
-  await login(); await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/pulls')
-  await page.getByRole('button', { name: 'Plus' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expectNoSeriousViolations(page)
+test('axe /pulls mobile, menu d\'avatar ouvert (compteurs Succès, Amis et Messages, pastille)', async ({ page, login }) => {
+  const me = await login(); await page.setViewportSize({ width: 390, height: 844 })
+  const bob = makePlayer()
+  try {
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'u', md5('wm-ach:first_c')::uuid);
+insert into public.friendships (requester_id, addressee_id) values (:'b', :'u');
+insert into public.chat_messages (sender_id, recipient_id, content) values (:'b', :'u', 'bonjour')`, { u: me.uid, b: bob.uid })
+    await page.goto('/pulls')
+    const menu = page.getByRole('button', { name: 'Menu' })
+    await expect(menu).toHaveAccessibleDescription('1 succès à réclamer, 1 message non lu, 1 demande d\'ami reçue')
+    await menu.click()
+    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id = any(array[:'u', :'b']::uuid[])`, { u: me.uid, b: bob.uid })
+  }
 })
 
 test('axe /pulls, panneau des notifications ouvert (3 notifications, dont une lue)', async ({ page, login }) => {
@@ -211,7 +221,7 @@ test('axe /pulls, boutique ouverte (offre Pro et paquet de wikibidous)', async (
   const { uid } = await login({ balance: 120 })
   try {
     await page.goto('/pulls')
-    await page.locator('header button[title="Ouvrir la boutique"]').click()
+    await page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true }).click()
     await expect(page.getByRole('dialog', { name: 'Boutique' }).getByRole('button', { name: /^Acheter/ })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
@@ -231,7 +241,7 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
       await r.fulfill({ response: res, json: { ...(await res.json()), maintenance: true } })
     })
     await page.goto('/pulls')
-    await page.locator('header button[title="Ouvrir la boutique"]').click()
+    await page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Boutique' })
     await expect(dialog.getByText('Tu es membre Pro.')).toBeVisible()
     await expect(dialog.getByRole('status').filter({ hasText: 'La boutique est fermée pendant la maintenance.' })).toBeVisible()

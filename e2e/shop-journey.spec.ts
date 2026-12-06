@@ -5,10 +5,10 @@ import { cookieFor, expect, makePlayer, sql, test } from './fixtures'
 
 const hex = () => randomUUID().replaceAll('-', '')
 const now = () => Math.floor(Date.now() / 1000)
-const balance = (page: Page) => page.locator('header button[title="Ouvrir la boutique"]')
+const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const shop = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
 const toasts = (page: Page) => page.locator('#wm-toasts')
-const pro = (page: Page) => page.locator('header').getByText('PRO', { exact: true })
+const pro = (page: Page) => page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })
 const daily = (page: Page) => page.getByRole('region', { name: 'Paquet PRO du jour' })
 const subscription = (page: Page) => page.getByRole('region', { name: 'Abonnement', exact: true })
 const ok = async (res: Promise<Response>) => expect((await res).status).toBe(200)

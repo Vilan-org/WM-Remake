@@ -628,10 +628,10 @@ test('stock vide d\'un VIP (pas Pro) : aucune bannière', async ({ page, login }
 test('« Comment ça marche ? » : une règle déjà lue reste affichée si une relecture échoue ensuite', async ({ page, login }) => {
   await login()
   await page.goto('/pulls')
-  await expect(page.locator('header button[title="Ouvrir la boutique"]')).toHaveText(/wikibidou/)
+  await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText(/wikibidou/)
   await page.route('**/api/shop*', (r) => r.fulfill({ status: 500 }))
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await expect(page.locator('header button[title="Ouvrir la boutique"]')).toHaveText('—Solde indisponible')
+  await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText('—Solde indisponible')
   await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
   const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
   await expect(help).toContainText('Un paquet contient 5 cartes')

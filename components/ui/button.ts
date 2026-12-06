@@ -30,3 +30,5 @@ export const iconBtn = 'inline-flex size-11 items-center justify-center rounded-
 export const pressed = 'aria-pressed:border-[var(--color-accent)]/50 aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)] aria-pressed:[&_svg]:fill-current'
 // Lien accent dans une phrase, en ligne (exempt des 44 px) ; toujours souligné : sa couleur seule ne le distingue pas du texte (WCAG 1.4.1).
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
+// Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.
+export const stretched = 'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-accent)]'

@@ -8,19 +8,16 @@ import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { checkAchievements } from '@/lib/achievements-check'
+import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatInt, formatShortDate, wikibidous } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/achievements')
-const CHECK_EVERY_MS = 5 * 60_000
 
 type Ach = { id: string; title: string; description: string; wikibidous_reward: number; category: string; sort_order: number }
 type Mine = Map<string, string | null>
 type Alert = { text: string; base: string | null | undefined }
-
-// Instant du dernier check de cet onglet : au niveau du module, il survit à Activity ; un rechargement repart de zéro (le serveur limite aussi à 1 par 5 min).
-let lastCheck = 0
 
 const isAch = (r: unknown): r is Ach => !!r && typeof r === 'object' && typeof (r as Ach).id === 'string' && typeof (r as Ach).title === 'string'
   && typeof (r as Ach).category === 'string' && typeof (r as Ach).wikibidous_reward === 'number'
@@ -76,11 +73,9 @@ export function AchievementsClient() {
     if (rows) { listRef.current = rows; setList(rows) }
     if (!rows || !m) { if (!listRef.current || !mineRef.current) setFailed(true); return }
     setFailed(false)
-    if (Date.now() - lastCheck < CHECK_EVERY_MS) return
-    lastCheck = Date.now()
-    // Un échec, 429 compris, n'affiche rien ; jamais de nouvel essai avant 5 min.
-    const r = await api<{ unlocked?: number }>('/api/achievements/check', { method: 'POST', body: JSON.stringify({ event: 'achievements_sync' }) }).catch(() => null)
-    if (r && typeof r.unlocked === 'number' && r.unlocked > 0) await readMine()
+    // Un check par 5 min et par onglet, partagé avec la coquille (AchievementsSync) : relu ici même quand l'envoi vient d'elle.
+    const n = await checkAchievements()
+    if (n !== null && n > 0) await readMine()
   }
   const onShow = useEffectEvent(() => void readAll())
   useEffect(() => onShow(), [])

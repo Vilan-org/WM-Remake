@@ -63,6 +63,24 @@ test('le check part une fois ; revenir dans les 5 min n\'en envoie pas un second
   expect(sent).toBe(1)
 })
 
+test('le check de la coquille vaut pour la page : un seul POST par onglet, « Réclamer » de « Débutant » sur /achievements', async ({ page, login }) => {
+  const me = await login()
+  giveCopies(me, 'C', 50)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  let sent = 0
+  page.on('request', (r) => { if (checks(r)) sent++ })
+  const done = page.waitForResponse((r) => checks(r.request()))
+  await page.goto('/pulls')
+  await done
+  const link = page.locator('nav.hidden a[href="/achievements"]')
+  await hydrated(link)
+  await link.click()
+  await expect(page).toHaveURL('/achievements')
+  await expect(item(page, 'Débutant').getByRole('button', { name: 'Réclamer' })).toBeVisible()
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)))
+  expect(sent).toBe(1)
+})
+
 test('Review Focus, réclamation : clavier, toast, « Réclamé le … » focalisé, solde + 10 et une seule ligne ach:<id>', async ({ page, login }) => {
   const me = await openWithCards(page, login)
   await expect(page.locator('main')).toContainText('à réclamer')

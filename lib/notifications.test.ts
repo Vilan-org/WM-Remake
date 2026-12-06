@@ -161,8 +161,8 @@ test('notificationView : les sept types battle_* (data de wm.notify_battle) → 
     { text: 'Alice te défie en bataille', href: '/battle/b-1' },
     { text: 'Alice a accepté ton défi', href: '/battle/b-1' },
     { text: 'Alice a refusé ton défi', href: '/battle/b-1' },
-    { text: 'Alice a choisi ses cartes : la bataille commence', href: '/battle/b-1' },
-    { text: 'Alice t\'attaque : à toi de répondre', href: '/battle/b-1' },
+    { text: 'Alice a choisi ses cartes\u00a0: la bataille commence', href: '/battle/b-1' },
+    { text: 'Alice t\'attaque\u00a0: à toi de répondre', href: '/battle/b-1' },
     { text: 'Victoire contre Alice', href: '/battle/b-1' },
     { text: 'Défaite contre Alice', href: '/battle/b-1' },
   ])
@@ -171,7 +171,7 @@ test('notificationView : les sept types battle_* (data de wm.notify_battle) → 
 test('notificationView : les quatre types de paiement (stripe_apply) → leur texte et leur lien, cloche seulement', () => {
   const types = ['pro_started', 'pro_ended', 'pro_payment_failed', 'wb_purchased']
   expect(types.map((type) => notificationView(n(type, { amount: 2500, session_id: 'cs_test_bench_x' })))).toEqual([
-    { text: 'Tu es membre Pro : merci !', href: '/settings' },
+    { text: 'Tu es membre Pro\u00a0: merci\u202f!', href: '/settings' },
     { text: 'Ton abonnement Pro est terminé', href: '/settings' },
     { text: 'Le paiement de ton abonnement Pro a échoué', href: '/settings' },
     // Espace fine insécable U+202F de formatInt.
@@ -183,7 +183,7 @@ test('notificationView : les quatre types de paiement (stripe_apply) → leur te
 
 test('notificationView : pro_ended suspendu sur past_due et unpaid, terminé sinon (statut stocké par stripe_apply)', () => {
   const view = (status?: string) => notificationView(n('pro_ended', { subscription_id: 'sub_bench_x', status })).text
-  const suspended = 'Ton abonnement Pro est suspendu : mets à jour ton moyen de paiement'
+  const suspended = 'Ton abonnement Pro est suspendu\u00a0: mets à jour ton moyen de paiement'
   expect([view('past_due'), view('unpaid')]).toEqual([suspended, suspended])
   for (const s of ['canceled', 'incomplete', 'incomplete_expired', 'paused', undefined]) expect(view(s), String(s)).toBe('Ton abonnement Pro est terminé')
   expect(notificationView(n('pro_ended', { status: 'past_due' })).href).toBe('/settings')

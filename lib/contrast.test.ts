@@ -229,3 +229,19 @@ describe('dos de carte', () => {
     expect(contrast(resolve(c), bg)).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+// Coquille « jeu » (components/shell : NavCount, Sidebar, SideFoot, Balance, AvatarMenu).
+describe('coquille « jeu »', () => {
+  const foot = over(resolve('--color-background'), 0.35, resolve('--color-surface'))
+  it.each([
+    ['compteur plein de la barre basse, encre sur pièce (Succès)', '--color-accent-foreground', '--color-coin'],
+    ['compteur plein de la barre basse, encre sur émeraude', '--color-accent-foreground', '--color-accent'],
+    ['intitulé de famille .nav-group, /60 sur le panneau', fg(0.6, '--color-surface'), '--color-surface'],
+    ['« wikibidous » du solde du pied, /70 sur surface claire', fg(0.7, '--color-surface-light'), '--color-surface-light'],
+    ['« wikibidous » du solde du pied survolé, /70 sur la bordure', fg(0.7, '--color-border'), '--color-border'],
+    ['lien « Profil » du pied, /70 sur graphite à 35 %', over(resolve('--color-foreground'), 0.7, foot), foot],
+    ['onglet actif de la barre basse, émeraude sur le panneau', '--color-accent', '--color-surface'],
+    ['onglet inactif de la barre basse, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
+    ['« Voir mon profil », émeraude clair sur surface claire', '--color-accent-light', '--color-surface-light'],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})
