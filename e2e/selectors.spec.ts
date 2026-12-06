@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { Page } from '@playwright/test'
-import { RARITY } from '../lib/rarity.ts'
-import { befriend, expect, giveCopies, imageCopy, makePlayer, sql, test } from './fixtures'
+import {
+  befriend, expect, giveCopies, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test, tradeAction,
+} from './fixtures'
 
 // Filet du contrat DOM (M6c, Task 1) : ce que lisent les extensions tierces des joueurs (R§6.3, R§6.4, R§6.5, R§6.8, D§8.5), vert sur
 // f183c66 avant toute refonte et rejoué après chaque tâche. Chaque valeur est recopiée d'un test ou d'un porteur existant (fichier:ligne
@@ -23,14 +23,12 @@ const player = (opts?: Parameters<typeof makePlayer>[0]): User => {
 }
 const kept = (u: User): User => (trash.uids.push(u.uid), u)
 
-// Cible tactile de 44 px à 0,01 près (e2e/battle.spec.ts:8-9).
-const MIN_TARGET = 44 - 0.01
 const sides = (els: Element[]) => els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))
-// Aucun défilement horizontal, ni de la page ni de main (e2e/marketplace.spec.ts:104-106), ni de l'en-tête (règle 13 du plan).
-async function noSideScroll(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  for (const el of ['main', 'header']) expect(await page.locator(el).evaluate((e) => e.scrollWidth <= e.clientWidth), el).toBe(true)
-}
+// En-tête de la coquille (app/(game)/layout.tsx:18) : un <header> d'en-tête de page dans main (maquettes) n'est pas visé.
+const SHELL_HEADER = 'header:not(main header)'
+// Raretés [code, suffixe css] dans l'ordre d'affichage L…C, figées ici (components/ui/RarityChips.test.tsx:11-12, lib/rarity.ts:2-9) :
+// un réordonnancement de lib/rarity.ts fait rougir le filet.
+const RARITIES = [['L', 'l'], ['UR', 'ur'], ['SR', 'sr'], ['R', 'r'], ['PC', 'pc'], ['C', 'c']] as const
 const PLACEHOLDER = 'input[placeholder="Rechercher par titre ou catégorie..."]'
 // Grille R§2.2 (collection-client.tsx:337, global-client.tsx:239, market-client.tsx:250).
 const GRID = 'main div.flex.flex-wrap.justify-center.gap-3'
@@ -89,12 +87,13 @@ test.describe('coquille téléphone', () => {
     // Solde lu (texte final) : les cibles ont leur taille définitive (e2e/pulls.spec.ts:631).
     await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText(/wikibidou/)
     // e2e/shell.spec.ts:47-50 (D§8.6), cibles visibles seulement.
-    const targets = page.locator('header a, header button, nav.order-last a, nav.order-last button').filter({ visible: true })
+    const targets = page.locator(`${SHELL_HEADER} a, ${SHELL_HEADER} button, nav.order-last a, nav.order-last button`).filter({ visible: true })
     const all = await targets.evaluateAll(sides)
     expect(all.length).toBeGreaterThan(0)
     expect(Math.min(...all)).toBeGreaterThanOrEqual(MIN_TARGET)
     await page.setViewportSize({ width: 360, height: 800 })
-    await noSideScroll(page)
+    // Page et main (e2e/marketplace.spec.ts:103), plus l'en-tête de la coquille (règle 13 du plan).
+    await noSideScroll(page, SHELL_HEADER)
   })
 })
 
@@ -113,19 +112,30 @@ test.describe('carte', () => {
     ...(css === 'l' ? ['absolute inset-0 z-40 overflow-hidden pointer-events-none'] : []),
   ].map((s) => s.split(' '))
 
-  test('/collection, une copie de chaque rareté : racine, enfants dans l\'ordre, bouton du titre dans h3', async ({ page, login }) => {
+  test('/collection, une copie de chaque rareté : racine, enfants dans l\'ordre, badge, stats, voile L, bouton du titre dans h3', async ({ page, login }) => {
     const me = kept(await login())
-    for (const r of RARITY) giveCopies(me, r.code)
+    for (const [code] of RARITIES) giveCopies(me, code)
     await page.goto('/collection')
     // Tuiles de la grille (e2e/collection.spec.ts:16-17).
     const tiles = page.locator(`${GRID} > div.relative.isolate.group`)
-    await expect(tiles).toHaveCount(RARITY.length)
-    for (const r of RARITY) {
-      const card = tiles.locator(`> div.glow-${r.css}`)
-      await expect(card, r.code).toHaveCount(1)
+    await expect(tiles).toHaveCount(RARITIES.length)
+    for (const [code, css] of RARITIES) {
+      const card = tiles.locator(`> div.glow-${css}`)
+      await expect(card, code).toHaveCount(1)
       await expect(card).toContainClass(ROOT)
       const kids = await card.evaluate((el) => [...el.children].map((c) => [...c.classList]))
-      children(r.css).forEach((cls, i) => expect(kids[i], `${r.code}, enfant ${i + 1}`).toEqual(expect.arrayContaining(cls)))
+      children(css).forEach((cls, i) => expect(kids[i], `${code}, enfant ${i + 1}`).toEqual(expect.arrayContaining(cls)))
+      // Badge : texte et style inline d'origine (Card.test.tsx:45-48 ; sérialisé sans espace au rendu serveur, avec au rendu client).
+      const badge = card.locator(':scope > div.absolute.top-2.left-2')
+      await expect(badge).toHaveText(code)
+      await expect(badge).toHaveAttribute('style', new RegExp(`^background-color: ?var\\(--color-rarity-${css}\\); ?color: ?rgb\\(13, ?17, ?23\\); ?`
+        + `box-shadow: ?0 0 10px var\\(--color-rarity-${css}\\)99;?$`))
+      // Stats : svg.lucide-* puis span.font-bold en frère direct, lu par nextElementSibling (Card.test.tsx:87-92).
+      for (const [icon, color] of [['swords', 'text-red-800'], ['shield', 'text-blue-800']])
+        await expect(card.locator(`svg.lucide-${icon}.${color} + span.font-bold`), `${code}, ${icon}`).toHaveText(/^\d[\d\u202f]*$/)
+      // Voile .legendary-shimmer-sheen pour une L seulement (Card.test.tsx:27, :30).
+      await expect(card.locator(':scope > div.absolute.inset-0.z-40 > div.legendary-shimmer-sheen[aria-hidden="true"]'), code)
+        .toHaveCount(code === 'L' ? 1 : 0)
       // h3 > button[aria-label=titre] (Card.test.tsx:105-107).
       const title = (await card.locator('h3').textContent())!
       await expect(card.locator('h3').getByRole('button', { name: title, exact: true })).toHaveCount(1)
@@ -194,14 +204,12 @@ test.describe('révélation', () => {
 test.describe('R§6.8', () => {
   test('vente posée par sql : tuile #marketplace-auction-<id> de la grille, échéance et vendeur ; onglet actif', async ({ page, login }) => {
     kept(await login())
-    // e2e/a11y.spec.ts:355-363.
+    // e2e/a11y.spec.ts:355-363, par les aides partagées (e2e/fixtures.ts : makeCard, sellCopy).
     const seller = player({ humanVerified: true })
     const t = `Zz filet e2e ${randomUUID().slice(-12)}`
-    const card = sql(`insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category, summary)
-values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), 'SR', 100, 100, 'Essai', 'Résumé') returning id`, { t })
+    const card = makeCard(t, 'SR')
     trash.cards.push(card)
-    const id = sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
-select wm.create_auction(:'s', :'card', 100, 60) ->> 'id'`, { s: seller.uid, card })
+    const id = sellCopy(seller.uid, card, 100)
     await page.goto('/marketplace')
     // Onglet actif du marché (e2e/marketplace.spec.ts:11).
     await expect(page.locator('main [role=tab][aria-selected="true"]')).toContainClass('border-b-2 border-amber-500 text-amber-600')
@@ -221,18 +229,13 @@ select wm.create_auction(:'s', :'card', 100, 60) ->> 'id'`, { s: seller.uid, car
     befriend(me, other)
     const mine = giveCopies(me, 'PC', 3)
     const theirs = giveCopies(other, 'C', 4)
-    // wm.create_trade et wm.trade_action, comme e2e/trades.spec.ts:29-36 (contre-offre : :389-391).
-    const propose = (from: User, to: User, copies: string[], parent = '') =>
-      sql(`select wm.create_trade(:'a', :'b', (select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id) order by id)
-from public.user_cards where id = any(string_to_array(:'copies', ',')::uuid[])), 0, 0, nullif(:'parent', '')::uuid) ->> 'id'`,
-      { a: from.uid, b: to.uid, copies: copies.join(','), parent })
-    const act = (by: User, trade: string, action: string) => sql(`select wm.trade_action(:'u', :'t', :'a')`, { u: by.uid, t: trade, a: action })
-    propose(other, me, [theirs[0]])
-    act(me, propose(other, me, [theirs[1]]), 'decline')
-    act(me, propose(me, other, [mine[0]]), 'cancel')
-    act(me, propose(other, me, [theirs[2]]), 'accept')
-    const parent = propose(other, me, [theirs[3], mine[1]])
-    propose(me, other, [mine[1], theirs[3]], parent)
+    // wm.create_trade et wm.trade_action (e2e/fixtures.ts, partagées avec e2e/trades.spec.ts ; contre-offre : trades.spec.ts:381-382).
+    proposeTrade(other, me, [theirs[0]])
+    tradeAction(me, proposeTrade(other, me, [theirs[1]]), 'decline')
+    tradeAction(me, proposeTrade(me, other, [mine[0]]), 'cancel')
+    tradeAction(me, proposeTrade(other, me, [theirs[2]]), 'accept')
+    const parent = proposeTrade(other, me, [theirs[3], mine[1]])
+    proposeTrade(me, other, [mine[1], theirs[3]], { parent })
     await page.goto('/trades')
     await page.locator('main [data-ready]').waitFor()
     // Onglet actif des échanges (e2e/trades.spec.ts:76, :85).
@@ -260,6 +263,8 @@ from public.user_cards where id = any(string_to_array(:'copies', ',')::uuid[])),
     befriend(me, owner)
     // Vitrine et avatar posés par sql (e2e/profile.spec.ts:36-37, :1009-1010).
     const copy = imageCopy(owner)
+    const [src, shown] = sql(`select k.image_url, k.wikipedia_title from public.user_cards uc join public.cards k on k.id = uc.card_id
+where uc.id = :'copy'`, { copy }).split('|')
     sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', 0, :'copy');
 update public.profiles p set avatar_user_card_id = uc.id, avatar_url = k.image_url
 from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy' and p.id = :'uid'`, { uid: owner.uid, copy })
@@ -280,10 +285,12 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
     // e2e/a11y.spec.ts:36, :650.
     await page.goto('/settings')
     await expect(page.locator('input[name="sounds"]')).toBeVisible()
-    // e2e/social-journey.spec.ts:137 (avatar dans le cadre du profil, components/ui/Avatar.tsx).
+    // e2e/social-journey.spec.ts:137-139 : l'avatar, seul enfant img d'un cadre du profil (components/ui/Avatar.tsx), et la vitrine.
     await page.goto(`/profile/${encodeURIComponent(owner.username)}`)
     await page.locator('main [data-ready]').waitFor()
-    await expect(page.locator('main .card-frame > img').first()).toBeVisible()
+    await expect(page.locator('main .card-frame > img')).toHaveAttribute('src', src)
+    await expect(page.getByRole('tab', { name: 'Vitrine' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tabpanel').getByRole('button', { name: shown, exact: true })).toBeVisible()
   })
 
   test('sans session : ids de /signup et de /login', async ({ page }) => {
@@ -318,15 +325,16 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
     await expect(page.getByRole('button', { name: 'Liste de souhaits', exact: true }).locator('svg')).toContainClass('lucide-bookmark')
     // Pastilles de rareté : ordre L…C, fond inline « …30 » (sérialisé sans espace au rendu serveur, avec au rendu client), les autres à 80 % dès qu'une est choisie (components/ui/RarityChips.test.tsx:9-21).
     const chips = page.locator('[role=group][aria-label="Filtrer par rareté"] button')
-    await expect(chips).toHaveText(RARITY.map((r) => r.code))
-    for (const [i, r] of RARITY.entries()) await expect(chips.nth(i)).toHaveAttribute('style', new RegExp(`background-color: ?var\\(--color-rarity-${r.css}\\)30`))
+    await expect(chips).toHaveText(RARITIES.map(([code]) => code))
+    for (const [i, [, css]] of RARITIES.entries()) await expect(chips.nth(i)).toHaveAttribute('style', new RegExp(`background-color: ?var\\(--color-rarity-${css}\\)30`))
     await chips.first().click()
     await expect(chips.first()).not.toContainClass('opacity-80')
     await expect(chips.nth(1)).toContainClass('opacity-80')
-    // Recherche : texte exact (liste blanche V11 ; e2e/global-collection.spec.ts:57-60).
+    // Recherche : texte exact, espace normale avant « : » (liste blanche V11 ; e2e/global-collection.spec.ts:57-60). Une regex lit le texte
+    // brut, une chaîne le texte aux espaces normalisées (U+00A0 compris) : seule la regex rougit si la typographie V11 s'y applique.
     await page.getByRole('searchbox', { name: 'Rechercher une carte' }).fill('0002')
     await page.getByRole('searchbox', { name: 'Rechercher une carte' }).press('Enter')
-    await expect(page.getByText('Recherche active : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^Recherche active : pas de décompte par rareté ni de total exact$/)).toBeVisible()
   })
 
   test('/collection : chaque enfant de la grille est une tuile qui porte sa carte ; « Trier les cartes »', async ({ page, login }) => {

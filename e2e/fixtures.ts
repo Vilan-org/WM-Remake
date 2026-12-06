@@ -50,6 +50,34 @@ export const makeGuild = (leader: User, members: User[] = [], name = `Guilde ${r
 // Cookie de session d'un joueur de makePlayer, pour son propre contexte de navigateur (P22).
 export const cookieFor = (u: User) => authCookie(backend(), u.uid)
 
+// Carte neuve sans image, au titre `t` (unique par test) ; l'appelant la supprime après ses copies (clé sans cascade). Renvoie son id.
+export const makeCard = (t: string, rarity = 'C'): string => sql(`insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category, summary)
+values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), :'rarity', 100, 100, 'Essai', 'Résumé') returning id`, { t, rarity })
+
+// Enchère active de 1 h, mise de départ `base`, d'une copie neuve de `card` accordée au vendeur `seller` (vérifié : M3-13) ; renvoie son id.
+export const sellCopy = (seller: string, card: string, base = 10): string => sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
+select wm.create_auction(:'s', :'card', :'base'::int, 60) ->> 'id'`, { s: seller, card, base: String(base) })
+
+// Éléments [{user_card_id, card_id, offered_by}] de ces copies, une unité chacune, offertes par leur propriétaire.
+const TRADE_ITEMS = `(select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id) order by id)
+from public.user_cards where id = any(string_to_array(:'copies', ',')::uuid[]))`
+// Échange de `from` vers `to` par wm.create_trade (contre-offre si `parent`) ; renvoie son id.
+export const proposeTrade = (from: Pick<User, 'uid'>, to: Pick<User, 'uid'>, copies: string[], { iwb = 0, rwb = 0, parent = '' } = {}): string =>
+  sql(`select wm.create_trade(:'a', :'b', ${TRADE_ITEMS}, :'iwb'::int, :'rwb'::int, nullif(:'parent', '')::uuid) ->> 'id'`,
+    { a: from.uid, b: to.uid, copies: copies.join(','), iwb: String(iwb), rwb: String(rwb), parent })
+// accept, decline ou cancel par wm.trade_action, au nom de `by` (« ailleurs », hors de la page) ; renvoie le statut.
+export const tradeAction = (by: Pick<User, 'uid'>, trade: string, action: string): string =>
+  sql(`select wm.trade_action(:'u', :'t', :'a') ->> 'status'`, { u: by.uid, t: trade, a: action })
+
+// Cible tactile de 44 px à 0,01 près (D§8.6).
+export const MIN_TARGET = 44 - 0.01
+
+// Ni la page ni main, ni chaque élément de `scopes`, ne défilent en largeur (D§8.6).
+export async function noSideScroll(page: Page, ...scopes: string[]): Promise<void> {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  for (const el of ['main', ...scopes]) expect(await page.locator(el).evaluate((e) => e.scrollWidth <= e.clientWidth), el).toBe(true)
+}
+
 // { times: 1 } qui reste tout le test (les requêtes suivantes : fallback) : son expiration envoie Fetch.disable, et Chromium perd parfois une requête en vol.
 // `when` : seule la première requête qui le vérifie est prise (une méthode sur une adresse partagée par GET et PATCH).
 export async function routeOnce(page: Page, url: Parameters<Page['route']>[0], handler: (route: Route) => unknown,

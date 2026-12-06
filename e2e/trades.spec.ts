@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makePlayer, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, hydrated, makePlayer, proposeTrade as propose, routeOnce, sql, test, tradeAction as act } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (échanges, éléments, amitiés et notifications
 // suivent en cascade), et ses cartes ajoutées.
@@ -24,17 +24,6 @@ async function friends(login: (o?: { balance?: number }) => Promise<User>, n = 4
   befriend(me, other)
   return { me, other, mine: giveCopies(me, 'PC', n), theirs: giveCopies(other, 'C', n) }
 }
-
-// Éléments [{user_card_id, card_id, offered_by}] de ces copies, une unité chacune, offertes par leur propriétaire.
-const ITEMS = `(select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id) order by id)
-from public.user_cards where id = any(string_to_array(:'copies', ',')::uuid[]))`
-// Échange de `from` vers `to` par wm.create_trade (contre-offre si `parent`) ; renvoie son id.
-const propose = (from: User, to: User, copies: string[], { iwb = 0, rwb = 0, parent = '' } = {}) =>
-  sql(`select wm.create_trade(:'a', :'b', ${ITEMS}, :'iwb'::int, :'rwb'::int, nullif(:'parent', '')::uuid) ->> 'id'`,
-    { a: from.uid, b: to.uid, copies: copies.join(','), iwb: String(iwb), rwb: String(rwb), parent })
-// accept, decline ou cancel par wm.trade_action, au nom de `by` (« ailleurs », hors de la page).
-const act = (by: User, trade: string, action: string) =>
-  sql(`select wm.trade_action(:'u', :'t', :'a') ->> 'status'`, { u: by.uid, t: trade, a: action })
 
 // Page lue et hydratée : data-ready est posé par le client après la première lecture.
 async function open(page: Page, path = '/trades') {

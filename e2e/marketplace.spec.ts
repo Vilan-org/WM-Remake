@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { expect, makePlayer, routeOnce, sql, test } from './fixtures'
+import { expect, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
 const title = () => `Zz marché e2e ${randomUUID().slice(-12)}`
@@ -29,8 +29,7 @@ delete from public.cards where id = any(string_to_array(:'cards', ',')::uuid[])`
 })
 
 function cardOf(t: string, rarity = 'C'): string {
-  const card = sql(`insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category, summary)
-values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), :'rarity', 100, 100, 'Essai', 'Résumé') returning id`, { t, rarity })
+  const card = makeCard(t, rarity)
   trash.cards.push(card)
   return card
 }
@@ -101,8 +100,7 @@ test('en-tête, sous-titre, cinq onglets (Parcourir actif) ; une recherche d\'un
   // 360 px : les onglets restent sur une ligne et défilent dans leur conteneur ; ni la page ni main ne défilent en largeur.
   await page.setViewportSize({ width: 360, height: 800 })
   expect(await tablist.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+  await noSideScroll(page)
   const sides = await tablist.getByRole('tab').evaluateAll((els) => els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height)))
   expect(Math.min(...sides)).toBeGreaterThanOrEqual(44)
   await page.keyboard.press('End')
@@ -208,10 +206,9 @@ test('« Mes ventes (1/5) » et sa tuile ; « Mes enchères » : « En tête » 
   trash.uids.push(me.uid)
   const t = title()
   const { card, ids: [other] } = listAuctions(1, t)
-  const own = sql(`select from wm.grant_copy(:'me', :'card', false) \\g /dev/null
-select wm.create_auction(:'me', :'card', 50, 60) ->> 'id';
-update wm.user_state set list_window_count = 0 where user_id = :'me';
-select from wm.place_bid(:'me', :'other', 100) \\g /dev/null`, { me: me.uid, card, other })
+  const own = sellCopy(me.uid, card, 50)
+  sql(`update wm.user_state set list_window_count = 0 where user_id = :'me';
+select from wm.place_bid(:'me', :'other', 100) \\g /dev/null`, { me: me.uid, other })
   await page.goto('/marketplace')
   const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
   await tablist.getByRole('tab', { name: 'Mes ventes (1/5)' }).click()
@@ -263,9 +260,7 @@ returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
 // Détail (Task 12) : une enchère d'une carte neuve, base 10, 1 h, mise en vente par `seller` (vérifié : M3-13).
 function sellOne(seller: string, t = title()): { card: string; id: string } {
   const card = cardOf(t)
-  const id = sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
-select wm.create_auction(:'s', :'card', 10, 60) ->> 'id'`, { s: seller, card })
-  return { card, id }
+  return { card, id: sellCopy(seller, card) }
 }
 const toastOf = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text })
 const amountField = (page: Page) => page.getByRole('spinbutton', { name: 'Montant de la mise' })
@@ -566,11 +561,9 @@ test('liste affichée : le prefetch des tuiles ne lit ni ne règle aucune enchè
   const t = title()
   const { card, id } = sellOne(seller.uid, t)
   // Échue avec une mise, pas encore réglée (aucun cron au banc) : un auction_detail côté serveur pendant un prefetch la réglerait.
-  const due = sql(`select from wm.grant_copy(:'s', :'card', false) \\g /dev/null
-select wm.create_auction(:'s', :'card', 10, 60) ->> 'id' as id \\gset
-select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
-update public.auctions set end_at = now() - interval '1 minute' where id = :'id';
-\\echo :id`, { s: seller.uid, b: bidder.uid, card })
+  const due = sellCopy(seller.uid, card)
+  sql(`select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
+update public.auctions set end_at = now() - interval '1 minute' where id = :'id'`, { b: bidder.uid, id: due })
   // Lectures du détail de toute enchère, et adresses prefetchées.
   const reads: string[] = []
   const prefetched: string[] = []
