@@ -85,6 +85,8 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2240_wm_guild_moderation.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+-- Rejeu de 2400 après ceux de 2300 (M5b-18) : shop_state retrouve sa clé nav.
+\ir ../migrations/2400_wm_nav.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -180,7 +182,7 @@ end $$;
 do $$ declare u uuid := tests.make_user('StrShop', 120); o uuid := tests.make_user('StrShopO'); d uuid := tests.make_user('StrShopD');
   r jsonb; begin
   r := wm.shop_state(u);
-  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['maintenance', 'me', 'purchase', 'rules'], 'clés';
+  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['maintenance', 'me', 'nav', 'purchase', 'rules'], 'clés';
   assert r -> 'rules' = '{"pack_size": 5, "pack_period_s": {"free": 600, "pro": 180}, "pro_daily_size": 15,
     "max_concurrent_auctions": {"free": 5, "pro": 10}, "battle_quota": {"free": 3, "pro": 10}, "sales_detail_days": 30,
     "wb_2500": 2500}'::jsonb, r -> 'rules';

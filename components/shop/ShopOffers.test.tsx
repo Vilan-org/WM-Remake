@@ -15,6 +15,7 @@ const state = (me: Partial<ShopState['me']> = {}, maintenance = false): ShopStat
   me: { balance: 120, is_pro: false, is_vip: false, pack_cap: 10, has_customer: false, subscription: null, ...me },
   purchase: null,
   maintenance,
+  nav: { username: 'u', avatar_url: null, packs: { available: 1, cap: 10 }, counts: { battle: 0, trades: 0, achievements: 0, friends: 0, dms: 0 } },
 })
 const html = (s: ShopState, extra: { busy?: ShopItem | 'portal' | null; error?: string | null } = {}) =>
   renderToStaticMarkup(<ShopOffers state={s} busy={extra.busy ?? null} error={extra.error ?? null} onBuy={() => {}} onPortal={() => {}} />)

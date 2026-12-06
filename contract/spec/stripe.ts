@@ -27,6 +27,10 @@ const ShopState = z.strictObject({
   }),
   purchase: z.strictObject({ item: z.enum(['pro_monthly', 'wb_2500']), created_at: Iso }).nullable(),
   maintenance: z.boolean(),
+  nav: z.strictObject({
+    username: z.string(), avatar_url: z.string().nullable(), packs: z.strictObject({ available: z.int(), cap: z.int() }),
+    counts: z.strictObject({ battle: z.int(), trades: z.int(), achievements: z.int(), friends: z.int(), dms: z.int() }),
+  }),
 })
 const UrlReply = z.strictObject({ url: z.url() })
 const Grace = z.strictObject({ available: z.int(), size: z.int().nullable() })
@@ -115,6 +119,15 @@ export const shop: RouteSpec = {
         const state = await ok(await api(env, `/api/shop?session=${session}`, { uid }), ShopState)
         assert.equal(state.purchase?.item, 'pro_monthly')
         assert.equal((await ok(await api(env, `/api/shop?session=${session}`, { uid: player() }), ShopState)).purchase, null)
+      }),
+    },
+    {
+      name: 'une offre reçue en attente → nav.counts.trades = 1 chez son destinataire, 0 chez son auteur (wm.nav_state)',
+      run: (env) => withPlayers(env, async (player) => {
+        const [from, to] = [player(), player()]
+        sql(env, `insert into public.trades (initiator_id, recipient_id, expires_at) values (:'a', :'b', now() + interval '1 hour')`, { a: from, b: to })
+        assert.equal((await ok(await api(env, '/api/shop', { uid: to }), ShopState)).nav.counts.trades, 1)
+        assert.equal((await ok(await api(env, '/api/shop', { uid: from }), ShopState)).nav.counts.trades, 0)
       }),
     },
     {
