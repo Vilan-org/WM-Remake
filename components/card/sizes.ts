@@ -7,6 +7,9 @@ export const SIZES = {
     h3: 'text-xs', p: 'text-[9px] line-clamp-3', stats: 'text-[10px]', icon: 'size-3', star: 'size-[1.375rem]',
   },
   vedette: { root: 'w-[196px] h-[286px]', h3: 'text-[13px]', p: 'text-[10px] line-clamp-3', stats: 'text-[11px]', icon: 'size-3', star: 'size-[1.375rem]' },
-  // Vignette de 56 × 78 (rangées, lignes, notifications) : rendue à part, hors du contrat R§6.4.
-  mini: { root: 'w-14 h-[78px]' },
+  // Vignette de 56 × 78 (rangées, lignes, notifications) : rendue à part, hors du contrat R§6.4, d'où son rayon dans root.
+  mini: { root: 'w-14 h-[78px] rounded-[9px]' },
 }
+
+// Liseré intérieur à 3 px du bord d'une carte rounded-2xl (16 px), commun à la face (card-line, Card.tsx) et au dos (CardBack.tsx).
+export const LINE = 'inset-[3px] rounded-[13px]'

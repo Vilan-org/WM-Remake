@@ -80,7 +80,8 @@ export function PackArt({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           />
         ))}
         <rect width="200" height="290" fill={url('hi')} />
-        {/* Pièce sombre au centre, sans lettre : la marque s'écrit en entier dessous. */}
+        {/* Pièce sombre au centre, sans lettre : la marque s'écrit en entier dessous. Préfixe accent-edge sur la nacre, sous 4,5:1 :
+            un logotype, exempté de contraste (WCAG 1.4.3), dans un dessin aria-hidden. */}
         <use href={`#${id}pz`} fill="var(--color-surface)" transform="translate(40 62) scale(1.2)" />
         <BrandText x={100} y={204} max={24} width={230} prefixFill="var(--color-accent-edge)" fill="var(--color-surface)" />
         <rect width="200" height="290" fill={url('pillow')} />

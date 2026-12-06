@@ -149,7 +149,8 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
   test('« Brillante » : un point nommé qui garde le glyphe ✨ en sr-only', () => {
     expect(html(<Card card={chat} />)).not.toContain('✨')
     const h = html(<Card card={chat} isShiny />)
-    expect(h).toMatch(/<span class="[^"]*" role="img" aria-label="Brillante" title="Brillante"><svg [^>]*class="lucide lucide-sparkles[^"]*" aria-hidden="true">.*?<\/svg><span class="sr-only">✨<\/span><\/span>/)
+    // Classes d'origine du ✨ gardées en tête (règle 1 : on ajoute, on ne retire pas).
+    expect(h).toMatch(/<span class="text-sm leading-none drop-shadow-\[0_1px_2px_rgb\(0_0_0\/0\.6\)\] [^"]*" role="img" aria-label="Brillante" title="Brillante"><svg [^>]*class="lucide lucide-sparkles[^"]*" aria-hidden="true">.*?<\/svg><span class="sr-only">✨<\/span><\/span>/)
   })
 
   test('vedette : 196 × 286, rendu complet du contrat (glow, h3, enfants dans l\'ordre)', () => {

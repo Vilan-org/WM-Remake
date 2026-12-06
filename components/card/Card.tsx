@@ -8,7 +8,7 @@ import { brand } from '@/lib/brand'
 import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
-import { SIZES } from './sizes'
+import { LINE, SIZES } from './sizes'
 
 export { SIZES }
 
@@ -53,18 +53,20 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
   const [broken, setBroken] = useState<string | null>(null)
   const r = rarityOf(card.rarity)
   const color = `var(--color-rarity-${r.css})`
+  // Encre du badge de rareté (R§6.4), dans la carte et la vignette.
+  const ink = { backgroundColor: color, color: 'rgb(13,17,23)' }
   const title = card.wikipedia_title
   const image = showsImage(card, hideSensitive) && card.image_url !== broken && card.image_url
   if (size === 'mini') {
     // Vignette : une seule image nommée (role=img), sans h3 ni classe glow- (un div[class*="glow-"] porte toujours un h3, R§6.8) ;
     // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats.
     return (
-      <div className={`${SIZES.mini.root} relative overflow-hidden rounded-[9px] border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
+      <div className={`${SIZES.mini.root} relative overflow-hidden border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
         <div className={`absolute inset-0 rarity-bg-${r.css}`} />
         <div className="absolute inset-x-0 top-0 h-[62%] bg-black/20">
           {image ? <Thumb src={image} alt="" onBroken={setBroken} /> : <Emblem mini />}
         </div>
-        <span className="absolute top-1 left-1 rounded px-1 text-[9px] leading-[14px] font-bold" style={{ backgroundColor: color, color: 'rgb(13,17,23)' }}>
+        <span className="absolute top-1 left-1 rounded px-1 text-[9px] leading-[14px] font-bold" style={ink}>
           {r.code}
         </span>
         <span
@@ -100,7 +102,7 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
       </div>
       <div
         className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-bold z-30"
-        style={{ backgroundColor: color, color: 'rgb(13,17,23)', boxShadow: `0 0 10px ${color}99` }}
+        style={{ ...ink, boxShadow: `0 0 10px ${color}99` }}
       >
         {r.code}
       </div>
@@ -129,9 +131,10 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
             <span className="rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">x{count}</span>
           )}
           {isShiny && (
-            // Point « Brillante » (M .pastille.or) : le glyphe ✨ reste dans le DOM, en sr-only, pour qui le lit dans le texte de la carte.
+            // Point « Brillante » (M .pastille.or) : le glyphe ✨ reste dans le DOM, en sr-only, pour qui le lit dans le texte de la carte ;
+            // les classes d'origine restent en tête (règle 1).
             <span
-              className="grid size-7 place-items-center rounded-full border border-white/30 bg-[var(--color-background)]/75 text-[var(--color-coin)] shadow-[0_2px_6px_rgb(0_0_0/0.45)]"
+              className="text-sm leading-none drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)] grid size-7 place-items-center rounded-full border border-white/30 bg-[var(--color-background)]/75 text-[var(--color-coin)] shadow-[0_2px_6px_rgb(0_0_0/0.45)]"
               role="img"
               aria-label="Brillante"
               title="Brillante"
@@ -189,7 +192,7 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
       {/* Ajouts du M6c, en fin (règle 1 : un frère ajouté, jamais entre des enfants du contrat). Liseré intérieur de la teinte foncée,
           sous le badge et le favori ; reflet des SR, UR et L sous le texte, au-dessus du fond seulement (l'encre garde son contraste). */}
       <div
-        className="card-line pointer-events-none absolute inset-[3px] rounded-[13px] border-[1.5px] z-[25]"
+        className={`card-line pointer-events-none absolute ${LINE} border-[1.5px] z-[25]`}
         aria-hidden="true"
         style={{ borderColor: `color-mix(in srgb, var(--color-rarity-${r.css}-dark) 42%, transparent)` }}
       />

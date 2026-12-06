@@ -216,3 +216,16 @@ describe('primitives « jeu »', () => {
     expect(contrast(resolve('--color-foreground'), resolve('--color-surface-light'))).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+// Dos de carte (CardBack) : mot-marque au premier plan et préfixe accent, sur le centre du graphite (point le plus clair) sous un trait du motif.
+describe('dos de carte', () => {
+  const back = readFileSync(new URL('../components/card/CardBack.tsx', import.meta.url), 'utf8')
+  const accent = resolve('--color-accent')
+  const [, mix] = back.match(/var\(--color-accent\) (\d+)%, var\(--color-surface\)/) ?? []
+  const [, stroke, a] = back.match(/stroke='(#[0-9a-f]{6})' stroke-opacity='([.\d]+)'/) ?? []
+  it('le trait du motif, en dur dans l\'image en data:, est l\'accent', () => expect(stroke).toBe(accent))
+  it.each(['--color-foreground', '--color-accent'])('%s ≥ 4,5:1', (c) => {
+    const bg = over(accent, Number(a), over(accent, Number(mix) / 100, resolve('--color-surface')))
+    expect(contrast(resolve(c), bg)).toBeGreaterThanOrEqual(4.5)
+  })
+})
