@@ -1,0 +1,127 @@
+/* Aura « brume » (M6c, V5) : calques de components/fx/Aura.tsx, valeurs de la maquette validée (M/aura.css), réécrites.
+   Toute règle sous .aura (et .ceremony, la scène de la révélation) : les noms génériques des calques ne fuient pas dans l'app.
+   Tailles en largeur de carte (--W). Seuls transform et opacity s'animent, et seulement sans demande de mouvement réduit ;
+   le grain ne bouge jamais. Textures cuites hors ligne (bruit procédural, aucune image source) : public/textures/. Gardé par lib/aura.test.ts. */
+
+/* ---------- Teintes et intensités par palier : chaque palier ajoute une couche, la couleur reste celle de la rareté ---------- */
+/* --h teinte de rareté, --h2 sa voisine plus saturée (bord du halo, fond), --b1/--b2 cœur et bord de la brume, --coeur clair chaud.
+   --ombres : la lumière collée à la carte. --halo, --brume, --ray : opacités ; --sh, --db, --dr : tailles en W. Les ombres, les temps
+   et --eclat sont ceux de PALIERS (lib/aura.ts). */
+:is(.aura, .ceremony)[data-rarete="c"] { --h: var(--color-rarity-c); --h2: #7fe0b4; --coeur: #f1fff8; --halo: .62; --sh: .9;
+  --ombres: 0 0 0 1.5px rgb(184 242 213 / .72), 0 0 26px 2px rgb(184 242 213 / .36), 0 12px 44px -8px rgb(127 224 180 / .36);
+  --t-carte: 0s; --d-carte: .55s; --t-impact: .22s; }
+:is(.aura, .ceremony)[data-rarete="pc"] { --h: var(--color-rarity-pc); --h2: #6fa3ec; --b1: #a7c8f6; --b2: #4f88ea; --coeur: #f0f6ff; --halo: .7; --sh: .94; --brume: .7; --db: 2.2;
+  --ombres: 0 0 0 1.5px rgb(177 207 242 / .76), 0 0 30px 3px rgb(177 207 242 / .4), 0 14px 50px -8px rgb(111 163 236 / .42);
+  --t-carte: 0s; --d-carte: .6s; --t-impact: .28s; }
+:is(.aura, .ceremony)[data-rarete="r"] { --h: var(--color-rarity-r); --h2: #9b78ee; --b1: #c4a2f5; --b2: #8456e6; --coeur: #f6efff; --halo: .78; --sh: .97; --brume: .7; --db: 2.6;
+  --ombres: 0 0 0 1.5px rgb(198 167 242 / .8), 0 0 34px 4px rgb(198 167 242 / .44), 0 16px 56px -6px rgb(155 120 238 / .48);
+  --t-carte: .15s; --d-carte: .75s; --t-impact: .45s; }
+:is(.aura, .ceremony)[data-rarete="sr"] { --h: var(--color-rarity-sr); --h2: #e0508e; --b1: #f38bb6; --b2: #d6407e; --coeur: #ffe6f0; --halo: .86; --sh: 1; --brume: .64; --db: 2.75; --ray: .46; --dr: 3.2;
+  --ombres: 0 0 0 1.5px #ffc2db, 0 0 38px 4px rgb(237 111 163 / .46), 0 16px 62px -6px rgb(224 80 142 / .52);
+  --eclat: .5; --t-carte: .2s; --d-carte: .9s; --t-impact: .55s; }
+:is(.aura, .ceremony)[data-rarete="ur"] { --h: var(--color-rarity-ur); --h2: #ef6a2c; --b1: #fbad55; --b2: #ea6524; --coeur: #ffe3a3; --halo: .94; --sh: 1; --brume: .6; --db: 2.9; --ray: .34; --dr: 3.6;
+  --ombres: 0 0 0 1.5px #ffd2a0, 0 0 42px 5px rgb(250 153 49 / .48), 0 18px 66px -6px rgb(239 106 44 / .56);
+  --eclat: .65; --t-carte: .35s; --d-carte: .95s; --t-impact: .72s; }
+:is(.aura, .ceremony)[data-rarete="l"] { --h: var(--color-rarity-l); --h2: #fa9931; --b1: #ffcb45; --b2: #f59e2a; --coeur: #fff6c8; --halo: 1; --sh: 1; --brume: .55; --db: 2.85; --ray: .28; --dr: 3.7;
+  --ombres: 0 0 0 1.5px #fff1a6, 0 0 46px 6px rgb(255 225 68 / 0.5), 0 18px 70px -6px rgb(250 153 49 / 0.6);
+  --eclat: .8; --t-carte: .5s; --d-carte: 1s; --t-impact: .88s; }
+
+/* ---------- Gabarit : la lumière derrière la carte, tous les calques centrés sur elle ---------- */
+/* Enveloppe d'une carte (vedette, vitrine) : à sa taille, W en est la largeur (unité du conteneur posé sur le décor). */
+.aura { position: relative; isolation: isolate; width: fit-content; --W: 100cqi;
+  --rayon: color-mix(in oklab, var(--b1, var(--h)) 72%, var(--coeur)); --tex-brume: url("/textures/brume.webp"); }
+/* Sans enfant (révélation : frère du contenant de la carte, hors de l'élément qui tourne) : elle couvre son parent positionné, derrière. */
+.aura:not(:has(> .scene + *)) { position: absolute; inset: 0; z-index: -1; width: auto; }
+.aura > .scene { position: absolute; inset: 0; z-index: -1; pointer-events: none; container-type: inline-size; }
+.aura > .scene > * { position: absolute; left: 50%; top: 50%; width: var(--dx); height: var(--dy, var(--dx));
+  margin: calc(var(--dy, var(--dx)) / -2) 0 0 calc(var(--dx) / -2); }
+
+/* Révélation : la carte à 336 px au bureau, 300 en fenêtre basse, 282 au téléphone (300 sur un grand téléphone). */
+.aura[data-variant="scene"] { --W: 336px; }
+@media (min-width: 768px) and (max-height: 820px) {
+  .aura[data-variant="scene"] { --W: 300px; }
+}
+/* Téléphone et pointeur grossier : brume et rayons resserrés, ni seconde couche de rayons ni rayons dans la brume. */
+@media (max-width: 767px), (pointer: coarse) {
+  .aura[data-variant="scene"] { --W: 282px; --db-max: 2; --dr-max: 3; }
+  .aura :is(.rais, .rayons.b) { display: none; }
+}
+@media (max-width: 767px) and (min-height: 820px), (pointer: coarse) and (min-height: 820px) {
+  .aura[data-variant="scene"] { --W: 300px; }
+}
+
+/* ---------- Calques ---------- */
+/* Le halo de la lumière collée, décliné par rareté. */
+.aura .halo { --dx: calc(var(--W) * 2.12 * var(--sh)); --dy: calc(var(--W) * 2.072 * var(--sh)); opacity: var(--halo);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--h) 55%, transparent), color-mix(in srgb, var(--h2) 18%, transparent) 55%, transparent); }
+/* Cœur chaud (UR, L) : déborde à peine de la carte, la lumière semble venir d'elle. */
+.aura .coeur { --dx: calc(var(--W) * 1.75); --dy: calc(var(--W) * 2.1); opacity: .5; mix-blend-mode: plus-lighter;
+  background: radial-gradient(closest-side in oklab, color-mix(in oklab, var(--coeur) 70%, transparent) 50%, color-mix(in oklab, var(--h) 30%, transparent) 72%, transparent); }
+/* Grain fixe en overlay : casse les marches des grands dégradés sombres sans se voir. */
+.aura .grain { --dx: calc(var(--W) * 4.2); --dy: calc(var(--W) * 3.4); opacity: .07; mix-blend-mode: overlay;
+  background: url("/textures/grain.webp") 0 0 / 200px 200px; mask: radial-gradient(closest-side, #000 45%, transparent); }
+/* Éclat bref à l'impact (SR et plus) puis onde douce (UR, L) ; invisibles au repos. */
+.aura .eclat { --dx: calc(var(--W) * 2.7); --dy: calc(var(--W) * 2.5); opacity: 0; mix-blend-mode: plus-lighter;
+  background: radial-gradient(closest-side in oklab, color-mix(in oklab, var(--coeur) 85%, transparent), color-mix(in oklab, var(--h) 55%, transparent) 34%, color-mix(in oklab, var(--h2) 14%, transparent) 66%, transparent); }
+.aura .onde { --dx: calc(var(--W) * 2.3); opacity: 0;
+  background: radial-gradient(closest-side, transparent 54%, color-mix(in oklab, var(--h) 42%, transparent) 69%, transparent 84%); }
+
+/* Brume : un nuage de la forme de la carte, qui déborde de 0,4 à 0,7 W selon la rareté, teint du cœur au bord, éteint à 80 %. */
+.aura .brume { --dx: calc(var(--W) * min(var(--db), var(--db-max, 9))); --dy: calc(var(--dx) * 1.12); opacity: var(--brume);
+  mask: radial-gradient(closest-side, #000 45%, rgb(0 0 0 / .55) 60%, rgb(0 0 0 / .2) 70%, transparent 80%); }
+.aura .nappe { position: absolute; inset: -6%; transform: var(--t0);
+  background: radial-gradient(closest-side in oklab, color-mix(in oklab, var(--coeur) 30%, var(--b1)), var(--b1) 30%, var(--b2) 70%);
+  mask: var(--tex-brume) center / 100% 100%; }
+.aura .nappe.n1 { --t0: translate(-2%, 1%) rotate(-3deg); --t1: translate(2.5%, -1.5%) rotate(4deg) scale(1.05); --dd: 47s; }
+.aura .nappe.n2 { --t0: rotate(140deg) scale(1.22, -1.22) translate(2%, 0); --t1: rotate(152deg) scale(1.3, -1.3) translate(-2%, 2%); --dd: 41s; opacity: .75; }
+/* Vedette et vitrine : l'aura adoucie de la vitrine de M, plus serrée et plus pâle. */
+.aura:not([data-variant="scene"]) { --sh: .7; --db-max: 2.2; }
+.aura:not([data-variant="scene"]) > .scene { opacity: .8; }
+
+/* Rayons : conique irrégulier au centre vidé (--conique, --flou, --fin posés par Aura.tsx). */
+.aura .rayons { --dx: calc(var(--W) * min(var(--dr), var(--dr-max, 9))); opacity: var(--ray); }
+.aura .rayons.b { --dx: calc(var(--W) * min(var(--dr), var(--dr-max, 9)) * .74); opacity: calc(var(--ray) * .6); }
+.aura .tourne { position: absolute; inset: 0; }
+.aura .tourne > i { position: absolute; inset: 0; border-radius: 50%; background: var(--conique); filter: blur(var(--flou, 8px));
+  mask: radial-gradient(closest-side, transparent 15%, #000 30%, rgb(0 0 0 / .45) 56%, transparent var(--fin, 82%)); }
+/* L : les mêmes rayons revus à travers la brume (rayons crépusculaires), sous un masque fixe. */
+.aura .rais { position: absolute; inset: 0; transform: rotate(70deg) scale(1.15); mask: var(--tex-brume) center / 100% 100%; }
+
+/* Éclats fins (R et plus), posés autour de la carte en W depuis son centre ; --o0 : allumé ou non au repos. */
+.aura .scint { --dx: 0px; }
+.aura .eti { position: absolute; left: calc(var(--x) * var(--W)); top: calc(var(--y) * var(--W)); width: var(--s); height: var(--s);
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); border-radius: 50%; opacity: var(--o0);
+  background: radial-gradient(closest-side, #fff 0, color-mix(in srgb, var(--coeur) 85%, transparent) 12%, color-mix(in srgb, var(--h) 32%, transparent) 34%, transparent 72%); }
+
+/* ---------- Mouvement : seulement transform et opacity, sur des calques déjà flous ; en mouvement réduit, l'aura est figée ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .aura :is(.nappe, .tourne) { will-change: transform; }
+  .aura .halo { animation: halo-in .9s calc(var(--t-impact) - .18s) var(--ease-out-expo) both; }
+  /* PC : le halo respire une fois. */
+  .souffle .aura .halo { animation: halo-in .9s calc(var(--t-impact) - .18s) var(--ease-out-expo) both, respire 2.6s calc(var(--t-impact) + .7s) ease-in-out 1; }
+  .aura .coeur { animation: fondu .7s var(--t-impact) ease-out both; }
+  .aura .brume { animation: brume-in 1.1s .05s var(--ease-out-expo) both; }
+  /* UR, L : la brume se rassemble sur le dos de la carte avant le retournement. */
+  .anticipe .aura .brume { animation: rassemble calc(var(--t-carte) + .6s) cubic-bezier(.3, .7, .2, 1) both; }
+  .aura .nappe { animation: derive var(--dd) ease-in-out infinite alternate; }
+  .aura .rayons { animation: rayons-in 1.2s calc(var(--t-impact) - .05s) var(--ease-out-expo) both; }
+  .aura .tourne { animation: tourne var(--tr) linear infinite; }
+  .aura .rayons.b .tourne { animation-direction: reverse; }
+  .aura .scint { animation: fondu 1.2s calc(var(--t-impact) + .25s) ease-out both; }
+  .aura .eti { animation: scintille var(--t) var(--dl) ease-in-out infinite; }
+  .aura .eclat { animation: eclat .85s var(--t-impact) cubic-bezier(.2, .7, .3, 1) both; }
+  .aura .onde { animation: onde 1s calc(var(--t-impact) + .04s) cubic-bezier(.2, .7, .3, 1) both; }
+
+  @keyframes fondu { from { opacity: 0; } }
+  @keyframes halo-in { from { opacity: 0; transform: scale(.6); } }
+  @keyframes respire { 50% { opacity: calc(var(--halo) * 1.3); } }
+  @keyframes brume-in { from { opacity: 0; transform: scale(.9); } }
+  /* La brume converge vers le dos de la carte, sans dépasser son opacité finale. */
+  @keyframes rassemble { from { opacity: 0; transform: scale(1.12); } 55% { opacity: calc(var(--brume) * .7); } }
+  @keyframes derive { from { transform: var(--t0); } to { transform: var(--t1); } }
+  @keyframes rayons-in { from { opacity: 0; transform: scale(.7); } }
+  @keyframes tourne { to { transform: rotate(1turn); } }
+  @keyframes scintille { 0%, 60% { opacity: 0; transform: scale(.4); } 74% { opacity: var(--i); transform: scale(1); } 100% { opacity: 0; transform: scale(.6); } }
+  @keyframes eclat { 0% { opacity: 0; transform: scale(.6); } 16% { opacity: var(--eclat); } 100% { opacity: 0; transform: scale(1.3); } }
+  @keyframes onde { 0% { opacity: 0; transform: scale(.45); } 8% { opacity: .75; } 100% { opacity: 0; transform: scale(1.75); } }
+}

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./aura.css";
 
 /* Sombre uniquement (D§2.2) : `dark:` suit la classe posée sur <html>, pas le réglage du système. */
 @custom-variant dark (&:where(.dark, .dark *));
