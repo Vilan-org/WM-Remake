@@ -46,7 +46,7 @@ test.describe('coquille', () => {
   test('bureau, /pulls : racine, barre latérale de 13 liens, main, logo, cloche, solde, pied dans main', async ({ page, login }) => {
     kept(await login())
     await page.goto('/pulls')
-    // e2e/shell.spec.ts:32-34 (R§6.3) : c'est main qui défile, pas body.
+    // e2e/shell.spec.ts:38-40 (R§6.3) : c'est main qui défile, pas body.
     await expect(page.locator('body > div.flex.h-dvh')).toHaveCount(1)
     await expect(page.locator('nav[aria-label="Navigation principale"].hidden.w-64.md\\:flex')).toBeVisible()
     await expect(page.locator('body > div.flex.h-dvh main.min-h-0.flex-1.overflow-y-auto')).toBeVisible()
@@ -55,11 +55,11 @@ test.describe('coquille', () => {
     const links = await page.locator('nav.hidden a').evaluateAll((as) =>
       as.map((a) => [a.getAttribute('href'), a.querySelector('svg')?.classList[1], a.textContent?.replace(/\s+/g, ' ').trim()].join(' ')))
     expect(links.sort()).toEqual(NAV.map(([href, icon, label]) => `${href} lucide-${icon} ${label}`).sort())
-    // e2e/shell.spec.ts:25, :31.
+    // e2e/shell.spec.ts:31, :37.
     const current = page.locator('nav.hidden a[aria-current="page"]')
     await expect(current).toHaveAttribute('href', '/pulls')
     await expect(current).toContainClass('bg-[var(--color-accent)]/10 text-[var(--color-accent)]')
-    // Logo : une seule occurrence dans le DOM (e2e/shell.spec.ts:36).
+    // Logo : une seule occurrence dans le DOM (e2e/shell.spec.ts:42).
     await expect(page.locator('a[href="/pulls"] > h1')).toHaveCount(1)
     // Cloche unique, classes préfixées (components/shell/Bell.test.tsx:10, e2e/a11y.spec.ts:201-202).
     const bell = page.locator('button[type="button"][aria-label="Notifications"]')
@@ -71,7 +71,7 @@ test.describe('coquille', () => {
     // Pied de page dans main, jamais dans un nav (e2e/credits.spec.ts:21-27).
     for (const href of ['/credits', '/terms', '/rules', '/privacy']) await expect(page.locator(`main footer a[href="${href}"]`)).toHaveCount(1)
     await expect(page.locator('nav a[href="/credits"]')).toHaveCount(0)
-    // « Fermer » nu : seulement dans la modale de carte (règle 3 ; e2e/shell.spec.ts:77).
+    // « Fermer » nu : seulement dans la modale de carte (règle 3 ; e2e/shell.spec.ts:117).
     await expect(page.locator('[aria-label="Fermer"]')).toHaveCount(0)
   })
 })
@@ -82,11 +82,11 @@ test.describe('coquille téléphone', () => {
   test('390 px : barre basse et cibles de 44 px ; 360 px : aucun défilement horizontal', async ({ page, login }) => {
     kept(await login())
     await page.goto('/pulls')
-    // e2e/shell.spec.ts:41-43.
+    // e2e/shell.spec.ts:81-83.
     await expect(page.locator('nav[aria-label="Navigation principale"].md\\:hidden.order-last')).toContainClass('pb-[calc(6px+env(safe-area-inset-bottom,0px))]')
     // Solde lu (texte final) : les cibles ont leur taille définitive (e2e/pulls.spec.ts:631).
     await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText(/wikibidou/)
-    // e2e/shell.spec.ts:47-50 (D§8.6), cibles visibles seulement.
+    // e2e/shell.spec.ts:88-91 (D§8.6), cibles visibles seulement.
     const targets = page.locator(`${SHELL_HEADER} a, ${SHELL_HEADER} button, nav.order-last a, nav.order-last button`).filter({ visible: true })
     const all = await targets.evaluateAll(sides)
     expect(all.length).toBeGreaterThan(0)

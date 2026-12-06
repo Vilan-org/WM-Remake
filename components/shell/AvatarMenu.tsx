@@ -30,6 +30,8 @@ export function AvatarMenu() {
   const [open, setOpen] = useState(false)
   // « Boutique » : ouverte après la fermeture du menu, une fois le focus rendu au bouton (l'ouvreur que mémorise sa Modal).
   const wantShop = useRef(false)
+  // Ici, toujours monté, et non dans la feuille : un échec arrivé feuille fermée y est dit à la réouverture, et une demande en vol y reste bloquée.
+  const out = useSignOut()
   const me = !failed && state?.nav ? state.nav : null
   return (
     <>
@@ -63,6 +65,7 @@ export function AvatarMenu() {
             }
           }}
           onShop={() => { wantShop.current = true }}
+          out={out}
         />,
         document.body,
       )}
@@ -71,15 +74,19 @@ export function AvatarMenu() {
 }
 
 // <dialog> natif ouvert par showModal() (repris de la feuille « Plus ») : role dialog, reste de la page inerte, Échap ferme.
-function Sheet({ onClosed, onShop }: { onClosed: () => void; onShop: () => void }) {
+function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => void; out: ReturnType<typeof useSignOut> }) {
   const { state, failed } = useShop()
   const sheet = useRef<HTMLDialogElement>(null)
   const title = useId()
-  const { pending, error, run: leave } = useSignOut()
+  const { pending, error, run: leave } = out
   useEffect(() => {
     const d = sheet.current
     if (d && !d.open) d.showModal()
   }, [])
+  // L'échec s'ajoute sous la dernière rangée : la feuille défile dès que la fenêtre fait moins de 780 px (téléphone, barres du navigateur).
+  useEffect(() => {
+    if (error) sheet.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
+  }, [error])
   const close = () => sheet.current?.close()
   // Clic sur le voile (cible = le dialog lui-même) ou sur un lien (navigation client, la coquille reste montée).
   const closeOnClick = (e: MouseEvent<HTMLDialogElement>) => {

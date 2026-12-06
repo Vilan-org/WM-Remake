@@ -142,21 +142,56 @@ test('mobile : la boutique ouverte depuis le menu d\'avatar puis fermée rend le
   await expect(more).toBeFocused()
 })
 
-test('mobile : « Se déconnecter » du menu en échec : le message est dans la feuille, le bouton redevient actif', async ({ page, login }) => {
-  await login(); await page.setViewportSize({ width: 390, height: 844 })
-  // Supabase Auth refuse la déconnexion (POST /auth/v1/logout en 500) : signOut() rejette, la page reste.
-  await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
+// Ancrage du défilement (Chromium) ou pas (Safari avant 2026, overflow-anchor: none) : alerte et bouton entiers à l'écran dans les deux cas.
+for (const anchor of ['auto', 'none'] as const) {
+  test(`mobile : « Se déconnecter » du menu en échec : message et bouton entiers à l'écran, feuille défilée en bas (overflow-anchor: ${anchor}), bouton de nouveau actif`, async ({ page, login }) => {
+    // Hauteur d'un téléphone dans son navigateur, barres affichées (Safari sur iPhone 14) : la feuille défile.
+    await login(); await page.setViewportSize({ width: 390, height: 664 })
+    // Supabase Auth refuse la déconnexion (POST /auth/v1/logout en 500) : signOut() rejette, la page reste.
+    await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
+    await page.goto('/pulls')
+    const more = page.getByRole('button', { name: 'Menu' })
+    await hydrated(more)
+    await more.click()
+    const sheet = page.getByRole('dialog', { name: 'Menu' })
+    // Défilée tout en bas, comme un joueur qui va chercher « Se déconnecter », sa dernière rangée.
+    const body = sheet.locator('div.overflow-y-auto')
+    expect(await body.evaluate((el, a) => {
+      el.style.overflowAnchor = a
+      el.scrollTop = el.scrollHeight
+      return el.scrollHeight > el.clientHeight
+    }, anchor)).toBe(true)
+    const leave = sheet.getByRole('button', { name: 'Se déconnecter' })
+    await leave.click()
+    await expect(sheet.getByRole('alert')).toHaveText('La déconnexion a échoué, réessaie.')
+    await expect(sheet.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(leave).toBeInViewport({ ratio: 1 })
+    await expect(leave).not.toHaveAttribute('aria-disabled')
+    await expect(page).toHaveURL('/pulls')
+  })
+}
+
+test('mobile : « Se déconnecter » en échec après la fermeture du menu : le message attend à la réouverture, à l\'écran', async ({ page, login }) => {
+  await login(); await page.setViewportSize({ width: 390, height: 664 })
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  await page.route('**/auth/v1/logout*', async (r) => { await gate; await r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }) })
   await page.goto('/pulls')
   const more = page.getByRole('button', { name: 'Menu' })
   await hydrated(more)
   await more.click()
   const sheet = page.getByRole('dialog', { name: 'Menu' })
-  const leave = sheet.getByRole('button', { name: 'Se déconnecter' })
-  await leave.click()
+  await sheet.getByRole('button', { name: 'Se déconnecter' }).click()
+  // Fermée pendant que la déconnexion est en vol, qui échoue ensuite.
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  const failed = page.waitForResponse('**/auth/v1/logout*')
+  release()
+  await failed
+  await more.click()
   await expect(sheet.getByRole('alert')).toHaveText('La déconnexion a échoué, réessaie.')
-  await expect(sheet.getByRole('alert')).toBeInViewport()
-  await expect(leave).not.toHaveAttribute('aria-disabled')
-  await expect(page).toHaveURL('/pulls')
+  await expect(sheet.getByRole('alert')).toBeInViewport({ ratio: 1 })
+  await expect(sheet.getByRole('button', { name: 'Se déconnecter' })).not.toHaveAttribute('aria-disabled')
 })
 
 test.describe('chaque page a son h1', () => {
