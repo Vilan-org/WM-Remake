@@ -84,6 +84,22 @@ do $$ declare a uuid := tests.make_user('Col5bA'); b uuid := tests.make_user('Co
   perform pg_temp.inv('nouvelles');
 end $$;
 
+-- Limite assumée (revue de la Task 5b, I1) : une copie reçue par échange ou par l'Entraide (wm.move_copies, en entier ou en partie) garde
+-- l'obtained_at de son premier propriétaire ; obtenue avant les visites, elle n'est ni comptée ni « Nouvelle ».
+do $$ declare a uuid := tests.make_user('Col5bRecoit'); b uuid := tests.make_user('Col5bDonne'); c uuid := tests.image_card('Collection 5b reçue');
+  f uuid; h uuid; begin
+  f := pg_temp.give(b, c);
+  h := pg_temp.give(b, c);
+  update public.user_cards set count = 2 where id = h;
+  perform wm.collection_seen(a);
+  perform wm.collection_seen(a);
+  perform wm.move_copies(b, a, array[f, h], array[1, 1]);
+  assert (select count(*) from public.user_cards where user_id = a) = 2 and (select count from public.user_cards where id = h) = 1, 'reçues';
+  assert pg_temp.n(a) = 0 and pg_temp.ids(wm.my_collection_new(a)) = '{}' and wm.my_collection_new(a) ->> 'total' = '0',
+    'reçues ni comptées ni nouvelles';
+  perform pg_temp.inv('reçues');
+end $$;
+
 -- Refus de wm.actor, sans écriture : joueur suspendu (403), profil absent (401).
 do $$ declare s uuid := tests.make_user('Col5bSusp'); d jsonb; begin
   insert into wm.sanctions (user_id, kind, reason, ends_at) values (s, 'suspension', 'test', now() + interval '1 hour');

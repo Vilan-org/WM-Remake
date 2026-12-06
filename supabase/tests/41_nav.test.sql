@@ -144,8 +144,9 @@ end $$;
 -- Coût (relu à chaque navigation par ShopProvider) : un joueur avec 2 000 copies, 300 offres reçues dont 200 closes, 200 batailles,
 -- 500 messages, 100 amitiés et 51 succès, face à 100 autres joueurs, leurs 1 000 batailles, 9 900 offres en cours et 20 000 copies récentes ;
 -- dernière visite de sa collection il y a 90 s (200 copies obtenues depuis) ; analyze. (a) moins de 20 ms ; (b) chaque sous-requête de
--- nav_state (même texte que le corps, vérifié dans prosrc ; uid et date de visite en littéraux) passe par son index.
-do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q record; begin
+-- nav_state (même texte que le corps, vérifié dans prosrc ; uid et date de visite en littéraux, puis en paramètres :
+-- plan générique) passe par son index.
+do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q record; s text; begin
   peers := array(select tests.make_user('NavCoutP' || i) from generate_series(1, 100) i);
   insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category)
   select 'Nav coût ' || i, 'https://fr.wikipedia.org/wiki/Nav_cout_' || i, (array['C', 'PC', 'R', 'SR', 'UR', 'L'])[1 + i % 6]::public.rarity,
@@ -221,11 +222,14 @@ do $$ declare u uuid := pg_temp.player('NavCout'); peers uuid[]; j json; q recor
     -- Copie fidèle du corps de nav_state (lecture du profil exceptée : select * into p).
     assert q.idx = array['profiles_pkey'] or strpos((select prosrc from pg_proc where oid = 'wm.nav_state'::regproc),
       replace(replace(q.src, '%1$L', 'p_uid'), '%2$s', 'p.collection_seen_at')) > 0, 'copie différente du corps : ' || q.src;
-    set local enable_seqscan = off;
-    execute 'explain (format json) ' || format(q.src, u, format('%L::timestamptz', (select collection_seen_at from public.profiles where id = u)))
-      into j;
-    reset enable_seqscan;
-    assert (select bool_and(strpos(j::text, '"' || i || '"') > 0) from unnest(q.idx) i), q.idx::text || ' : ' || j::text;
+    -- Valeurs en littéraux, puis plan générique (uid et date en paramètres : plpgsql peut le figer après cinq appels).
+    foreach s in array array[format(q.src, u, format('%L::timestamptz', (select collection_seen_at from public.profiles where id = u))),
+      replace(replace(q.src, '%1$L', '$1::uuid'), '%2$s', '$2::timestamptz')] loop
+      set local enable_seqscan = off;
+      execute 'explain (generic_plan, format json) ' || s into j;
+      reset enable_seqscan;
+      assert (select bool_and(strpos(j::text, '"' || i || '"') > 0) from unnest(q.idx) i), q.idx::text || ' : ' || j::text;
+    end loop;
   end loop;
   perform pg_temp.inv('coût');
 end $$;

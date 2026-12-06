@@ -2,6 +2,9 @@
 -- joueur collection_seen, compteur counts.collection de nav_state (redéfinie), vue « Nouvelles » (my_collection_new), succès de collection
 -- les plus proches (collection_progress, seuils lus dans achievement_rules). Index : user_cards_user_obtained_idx (1300), aucun neuf.
 -- Effet sur les règles du jeu : aucun. Idempotente.
+-- Limites (revue de la Task 5b) : une copie reçue par échange ou par l'Entraide (wm.move_copies) garde l'obtained_at de son premier
+-- propriétaire (M5b-13, classement de la semaine) ; obtenue avant la visite, elle ne compte ni au compteur ni dans « Nouvelles » (question
+-- à l'utilisateur : docs/suivi.md, « À décider »). Une copie dont la transaction a commencé avant la visite (obtained_at = now()) non plus.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
 -- Nulles et sans défaut : aucune réécriture de la table. seen : dernière visite (compteur) ; prev : la précédente (« Nouvelles »).
