@@ -68,7 +68,7 @@ describe('Tabs', () => {
 test('Amount : pièce, nombre à la française, « wikibidou » au singulier, « wikibidous » au pluriel (texte masqué)', () => {
   expect(text(renderToStaticMarkup(<Amount n={1} />))).toBe('1 wikibidou')
   expect(text(renderToStaticMarkup(<Amount n={2} />))).toBe('2 wikibidous')
-  expect(text(renderToStaticMarkup(<Amount n={12480} size="lg" />))).toBe('12 480 wikibidous')
+  expect(text(renderToStaticMarkup(<Amount n={12480} size="lg" />))).toBe('12\u202f480 wikibidous')
   expect(renderToStaticMarkup(<Amount n={2} />)).toMatch(/<svg [^>]*aria-hidden="true"/)
 })
 
@@ -97,7 +97,7 @@ describe('HelpDialog', () => {
   const trigger = (html: string) => html.slice(0, html.indexOf('</button>'))
   test.each([[undefined], ['Avant de répondre']])('titre %s : le déclencheur s\'appelle exactement « Comment ça marche ? » (U+202F)', (title) => {
     const html = renderToStaticMarkup(<HelpDialog title={title}>règles</HelpDialog>)
-    expect(text(trigger(html))).toBe('Comment ça marche ?')
+    expect(text(trigger(html))).toBe('Comment ça marche\u202f?')
     expect(trigger(html)).toMatch(/<svg [^>]*aria-hidden="true"/)
     expect(trigger(html)).toContain('aria-haspopup="dialog"')
   })

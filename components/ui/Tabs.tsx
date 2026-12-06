@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
+import { TONES } from '@/components/ui/Badge'
 import { tabKey } from '@/components/ui/tabs'
 import { formatInt } from '@/lib/format'
 
@@ -15,7 +16,7 @@ const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent
 // Compteur dans l'onglet (M .tab .n) ; l'espace devant sépare les mots du nom accessible (« Mes ventes 2 »), la flexbox ne la rend pas.
 function Count({ n, on }: { n: number | undefined; on: boolean }) {
   if (n === undefined) return null
-  const look = on ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent-light)]' : 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/80'
+  const look = on ? TONES.accent : TONES.neutral
   return <> <span className={`min-w-[22px] rounded-full px-1.5 text-center font-[family-name:var(--font-heading)] text-[11.5px] leading-5 font-bold tabular-nums ${look}`}>{formatInt(n)}</span></>
 }
 

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 
 // Teintes de M .badge, couples mesurés dans lib/contrast.test.ts : accent (En tête, Accepté), or (À réclamer), alerte (Surenchéri,
-// Refusé), neutre (Annulé), PRO (le violet de ProBadge).
-const TONES = {
+// Refusé), neutre (Annulé), PRO (le violet de ProBadge). Exportées : le compteur d'onglet (Tabs) et ProBadge reprennent ces teintes.
+export const TONES = {
   accent: 'bg-[var(--color-accent)]/15 text-[var(--color-accent-light)]',
   gold: 'bg-[var(--color-coin)]/15 text-[var(--color-coin)]',
   alert: 'bg-red-400/15 text-red-300',

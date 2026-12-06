@@ -6,7 +6,7 @@ import { iconBtn, line } from '@/components/ui/button'
 import { Modal } from '@/components/ui/Modal'
 
 // Nom du déclencheur, quel que soit le titre de la modale (V11 : espace fine insécable avant « ? »).
-const HELP = 'Comment ça marche ?'
+const HELP = 'Comment ça marche\u202f?'
 
 // Bouton « Comment ça marche ? » (M .help) et sa modale (C17) : /pulls (HowItWorks) et /battle y posent leurs règles. Au téléphone,
 // icône seule de 44 px, libellé gardé pour les lecteurs d'écran ; la modale y devient une feuille du bas (M, panneau « aide »).
@@ -34,7 +34,7 @@ export function HelpDialog({ children, title = HELP }: { children: ReactNode; ti
           placement="sheet"
           className="card-frame relative flex w-full max-w-[680px] max-h-[calc(100dvh-48px)] flex-col overflow-hidden animate-fade-in-up"
         >
-          <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] py-3 pr-2.5 pl-5">
+          <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] py-3 pr-2.5 pl-5 max-md:pt-1.5 max-md:pr-2 max-md:pb-2.5 max-md:pl-[18px]">
             <h2 id={id} className="inline-flex min-w-0 flex-1 items-center gap-2 text-xl font-bold">
               <CircleHelp className="size-[22px] shrink-0 text-[var(--color-accent)]" />
               {title}
@@ -50,7 +50,7 @@ export function HelpDialog({ children, title = HELP }: { children: ReactNode; ti
             </button>
           </div>
           {/* Seule partie qui défile ; focalisable pour défiler au clavier quand les règles dépassent (feuille du téléphone). */}
-          <div tabIndex={0} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 text-sm leading-relaxed text-[var(--color-foreground)]/80 focus-visible:-outline-offset-2">
+          <div tabIndex={0} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 max-md:px-4 max-md:pt-3.5 max-md:pb-[18px] text-sm leading-relaxed text-[var(--color-foreground)]/80 focus-visible:-outline-offset-2">
             {children}
           </div>
           <div className="flex shrink-0 justify-end border-t border-[var(--color-border)] px-5 py-3.5">
