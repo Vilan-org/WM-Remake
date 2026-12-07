@@ -3,6 +3,10 @@ import type { RarityCode } from '@/lib/rarity'
 // Objet Trade de wm.trade_json (P7, contract/spec/trades.ts) ; un pending échu arrive déjà en expired (P3).
 export type TradeStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired' | 'countered'
 
+// Plafonds par côté de wm.config trade_limits (1700_wm_trade_core.sql), vérifiés par wm.create_trade : l'aide et la composition les disent.
+export const MAX_CARDS = 100
+export const MAX_WB = 10_000
+
 export type TradeItem = {
   offered_by: string
   card_id: string

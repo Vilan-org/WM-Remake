@@ -11,10 +11,11 @@ import { Loading } from '@/components/ui/Loading'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
 import { formatInt } from '@/lib/format'
+import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { buildBody, invertTrade, sideCount, type Picks } from './compose'
-import type { Trade } from './types'
+import { MAX_CARDS, type Trade } from './types'
 
 const entry = navEntry('/trades')
 const field = 'min-h-11 min-w-0 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm placeholder:text-[var(--color-foreground)]/60'
@@ -29,8 +30,6 @@ type Collection = { collection: Copy[]; total: number; pendingTradeCardIds: stri
 // Un panneau : filtre appliqué, dernière page lue (base 0), copies des pages lues.
 type Side = { q: string; page: number; items: Copy[]; total: number; pending: string[] }
 type Which = 'offer' | 'ask'
-type Player = { id: string; username: string }
-type Friendship = { status: string; requester_id: string; addressee_id: string; requester: Player; addressee: Player }
 // Composer refusé : son texte et sa sortie.
 type Blocked = { text: string; href: string; label: string }
 
@@ -109,7 +108,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     const ga = ++gens.current.ask
     const qs = { offer: sides?.offer.q ?? '', ask: sides?.ask.q ?? '' }
     void Promise.all([
-      api<{ friendships: Friendship[] } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null),
+      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null),
       createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null),
       parentId
         ? api<{ trade: Trade } | null>(`/api/trades/${encodeURIComponent(parentId)}`).then((r) => r?.trade ?? null,
@@ -122,8 +121,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
       const fresh = { offer: go === gens.current.offer, ask: ga === gens.current.ask }
       for (const w of ['offer', 'ask'] as const) if (fresh[w]) busy.current[w] = false
       setLoading((l) => ({ offer: !fresh.offer && l.offer, ask: !fresh.ask && l.ask }))
-      const f = rows?.find((x) => x.status === 'accepted' && withId !== me && [x.requester_id, x.addressee_id].includes(withId))
-      const friend = f && (f.requester_id === withId ? f.requester : f.addressee)
+      const friend = rows && me ? acceptedFriends(rows, me).find((p) => p.id === withId) : undefined
       const stop = (b: Blocked) => {
         setBlocked(b)
         setFailed(false)
@@ -276,7 +274,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     const chosen = Object.keys(p).filter((c) => p[c] > 0)
     return (
       <section data-side={w} aria-labelledby={`${id}-${w}`} className="card-frame min-w-0 space-y-3 p-4">
-        <h2 id={`${id}-${w}`} className="text-lg font-bold">{`${title} (${formatInt(sideCount(p))}/100)`}</h2>
+        <h2 id={`${id}-${w}`} className="text-lg font-bold">{`${title} (${formatInt(sideCount(p))}/${formatInt(MAX_CARDS)})`}</h2>
         {/* Envoi sur Entrée (un seul champ : soumission implicite) ; le panneau revient en page 0, les choix restent. */}
         <form onSubmit={(e) => filter(e, w)}>
           <input type="search" name="q" aria-label={label} placeholder={`${label}…`} className={`${field} w-full`} />
@@ -356,7 +354,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
             {(['offer', 'ask'] as const).map((w) => (
               <label key={w} className="flex min-w-0 flex-col gap-1 text-sm font-medium">
                 {w === 'offer' ? 'Wikibidous offerts' : 'Wikibidous demandés'}
-                {/* Chiffres seuls, 5 au plus (R:600) ; le plafond de 10 000 est celui du serveur (400 en alerte). Vide = 0. */}
+                {/* Chiffres seuls, 5 au plus (R:600) ; le plafond (MAX_WB) est celui du serveur (400 en alerte). Vide = 0. */}
                 <input
                   inputMode="numeric"
                   maxLength={5}

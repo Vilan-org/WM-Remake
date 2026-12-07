@@ -55,12 +55,12 @@ describe('TradeCard (DOM du contrat, R§6.8)', () => {
     const h = html()
     const id = h.match(/<button [^>]*aria-describedby="([^"]+)"/)?.[1]
     expect(id).toBeTruthy()
-    expect(h).toContain(`<span id="${id}" class="sr-only">De Alice · En attente · il y a 2 h</span>`)
+    expect(h).toContain(`<span id="${id}" class="sr-only">De Alice · En attente · il y a 2\u00a0h</span>`)
   })
 
   test('date relative en time[datetime], datetime inchangé', () => {
     // React rend « dateTime » ; un nom d'attribut HTML ne tient pas compte de la casse (le navigateur lit datetime).
-    expect(html().replace('<time dateTime=', '<time datetime=')).toContain(`<time datetime="${AT}">il y a 2 h</time>`)
+    expect(html().replace('<time dateTime=', '<time datetime=')).toContain(`<time datetime="${AT}">il y a 2\u00a0h</time>`)
   })
 
   test('colonnes « Alice offre » et « En échange de », séparées par un seul svg.lucide-arrow-left-right', () => {
@@ -95,7 +95,7 @@ describe('TradeCard (DOM du contrat, R§6.8)', () => {
     expect(theirs).not.toContain('wikibidou')
     const both = text(html({ initiator_wikibidous: 0, recipient_wikibidous: 1234 })).split('En échange de')
     expect(both[0]).not.toContain('wikibidou')
-    expect(both[1]).toContain('1 234 wikibidous')
+    expect(both[1]).toContain('1\u202f234 wikibidous')
   })
 
   test('sens pour le joueur : « tu reçois » et « tu donnes » en attente, « tu as reçu » et « tu as donné » une fois accepté, rien sinon', () => {

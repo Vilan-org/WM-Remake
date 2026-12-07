@@ -11,6 +11,7 @@ import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatInt } from '@/lib/format'
+import { otherSide, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -19,8 +20,7 @@ const row = 'flex flex-wrap items-center justify-between gap-2 px-4 py-2'
 // Un pseudo de 24 caractères sans coupure passe à la ligne au lieu d'élargir la page (360 px).
 const who = 'min-w-0 font-medium wrap-anywhere'
 
-type Player = { id: string; username: string; avatar_url: string | null }
-type Friendship = { id: string; status: 'pending' | 'accepted'; requester_id: string; addressee_id: string; requester: Player; addressee: Player; created_at: string }
+type Friendship = Row<Player> & { id: string; status: 'pending' | 'accepted'; addressee_id: string; created_at: string }
 type Part = 'received' | 'sent' | 'friends'
 // Après une relecture, si le focus est tombé sur body : la ligne de ce rang dans sa section (la suivante a pris sa place), ou la première
 // de ces amitiés ; dans la ligne, le contrôle de même nom (« Refuser » → « Refuser »), sinon le premier ; à défaut, l'état vide.
@@ -187,7 +187,7 @@ export function FriendsClient() {
   const me = data?.me ?? ''
   const s = data && split(me, data.rows)
   // Chaque ligne montre l'autre joueur.
-  const other = (f: Friendship) => (f.requester_id === me ? f.addressee : f.requester)
+  const other = (f: Friendship) => otherSide(f, me)
 
   return (
     <div ref={root} data-ready={data || failed ? '' : undefined} className="space-y-6">

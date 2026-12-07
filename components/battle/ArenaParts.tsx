@@ -37,7 +37,7 @@ export function AttackCard({ who, card, against, cost }: { who: string; card: Fr
 export function LiveNote() {
   return (
     <p className={`flex items-center gap-2.5 ${hint}`}>
-      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-[var(--color-accent)] shadow-[0_0_0_4px_rgb(52_211_153/0.2)] motion-safe:animate-pulse" />
+      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-[var(--color-accent)] ring-4 ring-[var(--color-accent)]/20 motion-safe:animate-pulse" />
       La page se met à jour toute seule.
     </p>
   )

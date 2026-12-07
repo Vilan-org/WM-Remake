@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 import { FormError } from '@/components/auth/Field'
 import { ghost } from '@/components/ui/button'
 
@@ -19,12 +19,13 @@ export function Section({ id, title, ref, ready, children }: {
   )
 }
 
-// Lecture d'une section en échec : le message en alerte et « Réessayer ».
+// Lecture d'une section en échec : le message en alerte et « Réessayer », décrit par lui (deux « Réessayer » d'une page se distinguent).
 export function ReadError({ onRetry, children }: { onRetry: () => void; children: string }) {
+  const id = useId()
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <FormError>{children}</FormError>
-      <button type="button" onClick={onRetry} className={`${ghost} justify-center gap-2 self-start`}>Réessayer</button>
+      <FormError id={id}>{children}</FormError>
+      <button type="button" onClick={onRetry} aria-describedby={id} className={`${ghost} justify-center gap-2 self-start`}>Réessayer</button>
     </div>
   )
 }

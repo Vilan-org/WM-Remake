@@ -560,23 +560,28 @@ test('actions en ligne, clé gardée (M4-8) : 503 après le passage au serveur, 
   expect(keys[1]).toBe(keys[0])
 })
 
-test('colonne « Proposer à un ami » : « Échanger avec X » vers la composition, « Voir mes 2 amis » ; lecture en échec puis « Réessayer », le focus sur son titre', async ({ page, login }) => {
+test('colonne « Proposer à un ami » : « Échanger avec X » vers la composition, « Voir mes 2 amis » ; lecture en échec (500, 200 illisible) puis « Réessayer », le focus sur son titre', async ({ page, login }) => {
   const { me, other } = await friends(login, 1)
   const second = player()
   befriend(me, second)
-  await routeOnce(page, '**/api/friends', (r) => r.fulfill({ status: 500 }))
-  await open(page)
-  const column = page.getByRole('region', { name: 'Proposer à un ami' })
-  await expect(column.getByRole('alert')).toHaveText('Tes amis n\'ont pas pu être chargés.')
-  // La liste des échanges reste lue.
-  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
-  await column.getByRole('button', { name: 'Réessayer' }).click()
-  for (const f of [other, second]) {
-    await expect(column.getByRole('link', { name: `Échanger avec ${f.username}` })).toHaveAttribute('href', `/trades/new?with=${f.uid}`)
+  for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
+    await open(page)
+    const column = page.getByRole('region', { name: 'Proposer à un ami' })
+    const failed = 'Tes amis n\'ont pas pu être chargés.'
+    await expect(column.getByRole('alert'), label).toHaveText(failed)
+    // La liste des échanges reste lue ; « Réessayer » de la colonne est décrit par son message.
+    await expect(page.getByRole('tab'), label).toHaveText(NO_TRADES)
+    const retry = column.getByRole('button', { name: 'Réessayer' })
+    await expect(retry, label).toHaveAccessibleDescription(failed)
+    await retry.click()
+    for (const f of [other, second]) {
+      await expect(column.getByRole('link', { name: `Échanger avec ${f.username}` }), label).toHaveAttribute('href', `/trades/new?with=${f.uid}`)
+    }
+    await expect(column.getByRole('link', { name: 'Voir mes 2 amis' }), label).toHaveAttribute('href', '/friends')
+    await expect(column.getByRole('heading', { level: 2 }), label).toBeFocused()
+    expect(await onBody(page), label).toBe(false)
   }
-  await expect(column.getByRole('link', { name: 'Voir mes 2 amis' })).toHaveAttribute('href', '/friends')
-  await expect(column.getByRole('heading', { level: 2 })).toBeFocused()
-  expect(await onBody(page)).toBe(false)
 })
 
 test('aucun échange : vide de la maquette (« Proposer un échange », « Voir mes amis ») sans le lien de l\'en-tête ; sans ami, la colonne le dit ; aide « Comment ça marche ? »', async ({ page, login }) => {

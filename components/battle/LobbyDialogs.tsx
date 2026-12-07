@@ -11,9 +11,8 @@ import { Loading } from '@/components/ui/Loading'
 import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { formatAgo, formatInt } from '@/lib/format'
+import type { Player } from '@/lib/friends'
 import type { Battle, Quota, Rules } from './types'
-
-export type Player = { id: string; username: string; avatar_url: string | null }
 
 // Ce qui reste du quota du jour : « Il t'en reste n. », ou, atteint, le sablier et la raison de « Défier un ami » et de « Envoyer le
 // défi » inactifs (`id` : la cible de leur aria-describedby). Panneau « Défis du jour » et pied de la modale.

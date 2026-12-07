@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { TradeCard } from '@/components/trades/TradeCard'
-import { TradeRules } from '@/components/trades/TradeRules'
+import { NEED_FRIEND, TradeRules } from '@/components/trades/TradeRules'
 import type { Trade } from '@/components/trades/types'
 import { useTradeAction } from '@/components/trades/useTradeAction'
 import { Avatar } from '@/components/ui/Avatar'
@@ -20,7 +20,7 @@ import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
-import { acceptedFriends, type Friendship } from '@/lib/friends'
+import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -37,8 +37,6 @@ const EMPTY: Record<Tab, [string, string]> = {
 const OFFER = ':scope > .card-frame.p-4'
 // Amis montrés dans la colonne (M .amis-p) ; « Voir mes N amis » mène aux autres.
 const SHOWN = 5
-
-type Friend = { id: string; username: string; avatar_url: string | null }
 
 // Onglets d'après le joueur de la session du navigateur (P16). Un pending échu arrive en expired (P3) : il passe sous « Historique », qui
 // garde l'ordre de la réponse.
@@ -57,7 +55,7 @@ export function TradesClient() {
   const [tab, setTab] = useState<Tab>('received')
   const [data, setData] = useState<{ me: string; trades: Trade[] } | null>(null)
   const [failed, setFailed] = useState(false)
-  const [friends, setFriends] = useState<Friend[] | null>(null)
+  const [friends, setFriends] = useState<Player[] | null>(null)
   const [friendsFailed, setFriendsFailed] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
@@ -103,7 +101,7 @@ export function TradesClient() {
   const readFriends = () => {
     const g = ++friendsGen.current
     return Promise.all([
-      api<{ friendships: Friendship<Friend>[] } | null>('/api/friends').catch(() => null),
+      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
       createBrowserSupabase().auth.getSession().then(({ data: auth }) => auth.session?.user.id ?? null, () => null),
     ]).then(([r, uid]) => {
       if (g !== friendsGen.current) return
@@ -229,7 +227,7 @@ export function TradesClient() {
                           </>
                         )}
                       >
-                        {'Propose des cartes ou des wikibidous à un ami : il pourra accepter, refuser ou te faire une contre-offre.'}
+                        {'Propose des cartes ou des wikibidous à un ami\u00a0: il pourra accepter, refuser ou te faire une contre-offre.'}
                       </Empty>
                     </div>
                   ) : (
@@ -270,7 +268,7 @@ export function TradesClient() {
               </>
             ) : (
               <div className="space-y-1 text-sm">
-                <p className="text-[var(--color-foreground)]/70">Ajoute d&apos;abord quelqu&apos;un en ami pour lui proposer un échange.</p>
+                <p className="text-[var(--color-foreground)]/70">{NEED_FRIEND}</p>
                 <Link href="/friends" className={`${link} gap-1`}>
                   Voir mes amis
                   <ArrowRight aria-hidden="true" className="size-4 shrink-0" />

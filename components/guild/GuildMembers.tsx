@@ -9,10 +9,9 @@ import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatShortDate } from '@/lib/format'
-import { acceptedFriends, type Friendship } from '@/lib/friends'
+import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { isNoGuild, keepOnly, type Member, type MemberPage } from './types'
 
-type Player = { id: string; username: string }
 type Act = { kind: 'kick' | 'lead'; m: Member }
 
 export function ChefPill() {
