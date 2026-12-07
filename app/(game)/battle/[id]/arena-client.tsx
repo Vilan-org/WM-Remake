@@ -8,7 +8,7 @@ import { AttackCard, AttackChoice, hint, LiveNote, Result, stateTitle, TurnLog }
 import { BattleRules } from '@/components/battle/BattleRules'
 import { DeckSlots } from '@/components/battle/DeckSlots'
 import { QuizEyebrow, QuizForm, QuizSteps, type Verdict } from '@/components/battle/QuizForm'
-import { errorCost, forget, isOpen, readable, sides, toFace, type Battle, type BattleList, type PendingAttack, type Reply, type Rules, type Turn } from '@/components/battle/types'
+import { endReason, errorCost, forget, isOpen, readable, sides, toFace, type Battle, type BattleList, type PendingAttack, type Reply, type Rules, type Turn } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { Card } from '@/components/card/Card'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -284,6 +284,8 @@ export function ArenaClient() {
       void readMe()
     }
     void read()
+    // Les règles manquées au premier affichage (aide, coût d'une erreur, note de « Revanche ») sont relues avec la bataille.
+    if (!rules) void readRules()
   }
 
   const ready = (detail && me) || failed || missing || me === null
@@ -451,15 +453,9 @@ export function ArenaClient() {
       case 'completed': {
         const [p, o] = [g?.players[me], g?.players[theirs.id]]
         const won = b.winner_id === me
-        // La raison de l'issue : un KO, sinon le ratio de PV au bout des tours, sinon une partie arrêtée (abandon, inactivité).
-        const why = o && o.currentHp <= 0 ? `KO\u00a0: ${theirs.username} n'a plus de PV.`
-          : p && p.currentHp <= 0 ? 'KO\u00a0: tu n\'as plus de PV.'
-            : (g?.turnHistory.length ?? 0) >= 2 * (p?.cards.length ?? 3)
-              ? (won ? 'Aucun KO\u00a0: la victoire va au meilleur ratio de PV restants.' : `Aucun KO\u00a0: ${theirs.username} l'emporte au meilleur ratio de PV restants.`)
-              : 'Partie arrêtée avant son terme\u00a0: abandon ou inactivité.'
         return {
           main: p && o ? (
-            <Result won={won} why={why} theirs={theirs.username} me={p} them={o} reward={reward} guildPoints={g?.guildPoints ?? 0}
+            <Result won={won} why={endReason(b, me)} theirs={theirs.username} me={p} them={o} reward={reward} guildPoints={g?.guildPoints ?? 0}
               limit={rules?.limit ?? null} busy={busy} onRematch={revenge} />
           ) : (
             <h2 data-line="" data-first="" tabIndex={-1} className={stateTitle}>{won ? 'Victoire\u202f!' : 'Défaite'}</h2>

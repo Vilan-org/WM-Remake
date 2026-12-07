@@ -8,8 +8,8 @@ import { line, playSm } from '@/components/ui/button'
 import { formatInt, wikibidous } from '@/lib/format'
 import { toFace, type FrozenCard, type PlayerState } from './types'
 
-// Texte d'appoint de l'arène et du choix des cartes.
-export const hint = 'text-sm text-[var(--color-foreground)]/70'
+// Texte d'appoint de l'arène et du choix des cartes ; il cite souvent le pseudo adverse (texte libre, 24 caractères sans espace) : wrap-anywhere.
+export const hint = 'text-sm text-[var(--color-foreground)]/70 wrap-anywhere'
 // Ligne d'état d'un écran de l'arène, en titre de panneau (M .a-titre) : cible du focus (data-line).
 export const stateTitle = 'font-[family-name:var(--font-heading)] text-2xl leading-tight font-extrabold outline-none wrap-anywhere md:text-[28px]'
 
@@ -137,6 +137,8 @@ export function Result({ won, why, theirs, me, them, reward, guildPoints, limit,
 }) {
   const id = useId()
   const deck = won ? 'Ton deck' : `Le deck de ${theirs}`
+  // Points de guilde : ceux du gagnant seulement.
+  const guild = won && guildPoints > 0
   const pct = (p: PlayerState) => formatInt(p.maxHp ? Math.round((100 * Math.max(0, p.currentHp)) / p.maxHp) : 0)
   const ratio = (p: PlayerState, who: string, right?: boolean) => (
     <p className={`grid ${right ? 'justify-items-end text-right' : ''}`}>
@@ -165,10 +167,10 @@ export function Result({ won, why, theirs, me, them, reward, guildPoints, limit,
         <span aria-hidden="true" className="font-[family-name:var(--font-heading)] font-bold text-[var(--color-foreground)]/70">vs</span>
         {ratio(them, theirs, true)}
       </div>
-      {(reward !== null || guildPoints > 0) && (
+      {(reward !== null || guild) && (
         <div className="grid gap-3 sm:grid-cols-2">
           {reward !== null && <p className={gain}><b>{`+${formatInt(reward)}`}</b>{` ${wikibidous(reward)}`}</p>}
-          {won && guildPoints > 0 && <p className={gain}><b>{`+${formatInt(guildPoints)}`}</b>{' points pour ta guilde'}</p>}
+          {guild && <p className={gain}><b>{`+${formatInt(guildPoints)}`}</b>{' points pour ta guilde'}</p>}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -184,23 +186,21 @@ export function Result({ won, why, theirs, me, them, reward, guildPoints, limit,
 }
 
 // Déroulé de la partie (M .deroule) : une phrase par tour, numérotée par compteur CSS (.steps) hors du texte de la ligne ; le role=log
-// existe dès le premier écran de partie, pour que chaque tour ajouté soit annoncé.
+// existe dès le premier écran de partie, pour que chaque tour ajouté soit annoncé. Le panneau est le div[role=log] d'avant le M6c, qui
+// garde sa classe card-frame (règle P6a 1 ; son p-4 devient .panel).
 export function TurnLog({ lines, questions }: { lines: { n: number; text: string }[]; questions: number | null }) {
-  const id = useId()
   return (
-    <section aria-labelledby={id} className="card-frame panel">
+    <div role="log" aria-label="Déroulé de la bataille" className="card-frame panel">
       <div className="panel-h">
-        <h2 id={id}><Layers aria-hidden="true" />Déroulé</h2>
+        <h2><Layers aria-hidden="true" />Déroulé</h2>
         {questions !== null && <small>{`${formatInt(questions)} questions par attaque`}</small>}
       </div>
-      <div role="log" aria-label="Déroulé de la bataille">
-        <ol className="steps grid gap-2.5">
-          {lines.map((l) => (
-            <li key={l.n} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-2.5 text-sm leading-[1.45] wrap-anywhere">{l.text}</li>
-          ))}
-        </ol>
-      </div>
+      <ol className="steps grid gap-2.5">
+        {lines.map((l) => (
+          <li key={l.n} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-2.5 text-sm leading-[1.45] wrap-anywhere">{l.text}</li>
+        ))}
+      </ol>
       {!lines.length && <p className={hint}>Aucun tour joué pour l&apos;instant.</p>}
-    </section>
+    </div>
   )
 }

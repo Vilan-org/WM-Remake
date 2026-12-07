@@ -110,6 +110,26 @@ export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.cha
 // le total du tour), précédé de `sign` (« − » dans l'arène : « environ −n PV »). Lobby (duel mis en scène) et arène.
 export const errorCost = (atk: number, n: number, sign = ''): string => `${atk % n ? 'environ ' : ''}${sign}${formatInt(Math.round(atk / n))}\u00a0PV`
 
+// Raison de l'issue d'une bataille close, vue par `me` (M arene--fin, arene--defaite), selon la règle du serveur (C8, wm.battle_winner) :
+// KO, puis le meilleur ratio de PV restants (produit en croix d'entiers, comme lui), puis les PV bruts, puis le défenseur du dernier tour ;
+// close avant son dernier tour (deux attaques par carte) : abandon ou inactivité.
+export function endReason(b: Battle, me: string): string {
+  const them = sides(b, me)[1]
+  const g = b.game_state
+  const [p, o] = [g?.players[me], g?.players[them.id]]
+  const won = b.winner_id === me
+  if (o && o.currentHp <= 0) return `KO\u00a0: ${them.username} n'a plus de PV.`
+  if (p && p.currentHp <= 0) return 'KO\u00a0: tu n\'as plus de PV.'
+  if (!g || !p || !o || g.turnHistory.length < 2 * p.cards.length) return 'Partie arrêtée avant son terme\u00a0: abandon ou inactivité.'
+  if (p.currentHp * o.maxHp !== o.currentHp * p.maxHp) {
+    return won ? 'Aucun KO\u00a0: la victoire va au meilleur ratio de PV restants.' : `Aucun KO\u00a0: ${them.username} l'emporte au meilleur ratio de PV restants.`
+  }
+  if (p.currentHp !== o.currentHp) {
+    return won ? 'Aucun KO, ratios de PV égaux\u00a0: la victoire va au plus de PV restants.' : `Aucun KO, ratios de PV égaux\u00a0: ${them.username} l'emporte avec plus de PV restants.`
+  }
+  return `Aucun KO, PV à égalité\u00a0: la victoire va au défenseur du dernier tour, ${won ? 'toi' : them.username}.`
+}
+
 // À `me` de jouer dans une bataille active : répondre aux questions de l'attaque qui le vise, ou attaquer à son tour ; sinon null.
 // battleLine en tire son texte, le lobby sa bataille mise en scène et ses lignes en accent.
 export function myTurn(b: Battle, me: string): 'answer' | 'attack' | null {
@@ -121,7 +141,7 @@ export function myTurn(b: Battle, me: string): 'answer' | 'attack' | null {
 
 // Ligne d'état d'une bataille vue par `me` (lobby).
 export function battleLine(b: Battle, me: string): string {
-  const other = (b.challenger_id === me ? b.opponent : b.challenger).username
+  const other = sides(b, me)[1].username
   switch (b.status) {
     case 'pending':
       return b.opponent_id === me ? 'Défi reçu\u00a0: à toi de répondre' : `En attente de ${other}`

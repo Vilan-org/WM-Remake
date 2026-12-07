@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 import { Card } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
 import { PickBox } from '@/components/card/PickBox'
+import { SIZES } from '@/components/card/sizes'
 import { useOwnedCards } from '@/components/card/useOwnedCards'
 import { SORTS } from '@/components/collection/CollectionToolbar'
 import { field } from '@/components/profile/CardPicker'
@@ -103,22 +104,22 @@ export function DeckSlots({ against, busy, onSubmit }: { against: string; busy: 
       ) : (
         <p className={hint}>Aucune carte.</p>
       )}
-      <p id={`${id}-full`} hidden>Tu as tes 3 cartes&nbsp;: décoche-en une pour en changer.</p>
+      <p id={`${id}-full`} hidden>{'Tu as tes 3 cartes\u00a0: décoche-en une pour en changer.'}</p>
       {/* Pied collé en bas de la zone qui défile (M .tray) : les cartes retenues, les PV en direct, la validation. */}
       <div className="sticky bottom-0 z-[60] -mx-4 grid gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:-mx-6 md:px-6 max-sm:-mx-3 max-sm:px-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <ul aria-label="Cartes retenues" className="flex gap-2">
             {[0, 1, 2].map((n) => (
               <li key={n}>
-                {picked[n] ? <Card card={faceOf(picked[n])} size="mini" /> : <span aria-hidden="true" className="block h-[78px] w-14 rounded-[9px] border-2 border-dashed border-[var(--color-foreground)]/30" />}
+                {picked[n] ? <Card card={faceOf(picked[n])} size="mini" /> : <span aria-hidden="true" className={`block ${SIZES.mini.root} border-2 border-dashed border-[var(--color-foreground)]/30`} />}
                 {!picked[n] && <span className="sr-only">Libre</span>}
               </li>
             ))}
           </ul>
           <div className="grid min-w-0 gap-0.5">
             <p aria-live="polite" className="grid">
-              <span className="eyebrow">PV de ton deck<span className="sr-only">&nbsp;:</span></span>
-              <b className="flex items-center gap-1.5 font-[family-name:var(--font-heading)] text-[26px] leading-tight font-extrabold tabular-nums">
+              <span className="eyebrow">PV de ton deck<span className="sr-only">{'\u00a0:'}</span></span>
+              <b className="stat flex items-center gap-1.5 font-[family-name:var(--font-heading)]">
                 <Shield aria-hidden="true" className="size-5 text-blue-300" />{` ${formatInt(hp)}`}
               </b>
             </p>

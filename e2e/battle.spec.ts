@@ -1451,7 +1451,7 @@ for (const [label, reply] of FAILS) {
   })
 }
 
-test('360 px, en quiz, énoncé de 200 caractères : aucun défilement horizontal ; radios et boutons de 44 px au moins', async ({ page, login }) => {
+test('360 px, en quiz, énoncé de 200 caractères : aucun défilement horizontal ; radios et boutons de 44 px au moins ; en couleurs forcées, la tuile cochée garde un contour', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
@@ -1476,6 +1476,13 @@ test('360 px, en quiz, énoncé de 200 caractères : aucun défilement horizonta
     const box = (await target.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   }
+  // Couleurs forcées (fond et teintes effacés) : la tuile cochée se distingue par son contour.
+  await page.emulateMedia({ forcedColors: 'active' })
+  await labels.first().click()
+  await expect(radios(page).first()).toBeChecked()
+  await expect(labels.first()).toHaveCSS('outline-style', 'solid')
+  await expect(labels.first()).toHaveCSS('outline-width', '2px')
+  await expect(labels.nth(1)).toHaveCSS('outline-style', 'none')
 })
 
 test('« Revanche » (E13), au clavier : un nouveau défi au même ami, sans passer par le lobby → /battle/<id neuf>, le toast « Défi envoyé à <ami>. », une bataille de plus en base ; la note dit qu\'elle compte dans le quota du jour', async ({ page, login }) => {
@@ -1526,13 +1533,68 @@ test('« Revanche » refusée en 429 : l\'alerte « Limite quotidienne de défis
   expect(count(me, friend)).toBe('1')
 })
 
-test('360 px, en partie : les trois mini-cartes de chacun au face-à-face, entières à l\'écran et de même taille ; « Abandonner » en icône de 44 px ; aucun défilement horizontal', async ({ page, login }) => {
+test('« Revanche » à l\'issue incertaine (POST coupé) : l\'alerte UNSURE dans l\'arène, la page reste ; « Revanche » de nouveau → la même Idempotency-Key, et l\'arène neuve', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
-  const { id } = active(me, friend)
+  const id = won(me, friend)
+  await enter(page, id)
+  await routeOnce(page, '**/api/battles', (r) => r.abort(), (r) => r.request().method() === 'POST')
+  const first = page.waitForRequest(posts)
+  await press(revanche(page))
+  const key = await (await first).headerValue('idempotency-key')
+  expect(key).toBeTruthy()
+  await expect(arenaAlert(page)).toHaveText(UNSURE)
+  await expect(page).toHaveURL(new RegExp(`/battle/${id}$`))
+  const second = page.waitForRequest(posts)
+  await press(revanche(page))
+  expect(await (await second).headerValue('idempotency-key')).toBe(key)
+  await expect(page).not.toHaveURL(new RegExp(`/battle/${id}$`))
+  await expect(page).toHaveURL(BATTLE_URL)
+  expect(count(me, friend)).toBe('2')
+})
+
+test('règles illisibles (GET /api/battles en échec) : l\'arène se joue sans aide ni coût d\'une erreur', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const { id, ca } = active(me, friend)
+  const rules = page.waitForResponse((r) => reads(r.request()))
+  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
+  await enter(page, id)
+  expect((await rules).status()).toBe(500)
+  await settle(page)
+  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(/^\d[\d\s]* ATK$/)
+  await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toHaveCount(0)
+  await expect(attackButton(page)).toBeVisible()
+})
+
+test('arène et règles en échec à la première lecture : « Réessayer » relit les deux → le coût d\'une erreur et « Comment ça marche ? »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const { id, ca } = active(me, friend)
+  await routeOnce(page, '**/api/battles/*', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
+  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
+  await openFrozen(page, id)
+  await expect(arenaAlert(page)).toHaveText('Impossible de charger cette page.')
+  await page.getByRole('button', { name: 'Réessayer' }).click()
+  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(new RegExp(` ATK · chaque erreur de ${friend.username}\\s:\\s`))
+  await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toBeVisible()
+})
+
+test('360 px, en partie contre un pseudo de 24 caractères larges : les trois mini-cartes de chacun au face-à-face, entières à l\'écran et de même taille ; « Abandonner » en icône de 44 px ; aucun défilement horizontal, à l\'attaque (coût d\'une erreur sur la carte cochée et sur chaque ligne) ni à la fin (raison, part de PV)', async ({ page, login }) => {
+  const me = await viewer(login)
+  // Le pire cas permis (^[A-Za-z0-9_.-]{3,24}$) : un seul mot, de lettres larges.
+  const friend = player({ username: `${'W'.repeat(12)}${randomUUID().replaceAll('-', '').slice(0, 12)}` })
+  expect(friend.username).toHaveLength(24)
+  befriend(me, friend)
+  const { id, ca } = active(me, friend)
   await page.setViewportSize({ width: 360, height: 800 })
   await enter(page, id)
+  // Règles lues : le coût d'une erreur, qui cite le pseudo, est affiché.
+  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(new RegExp(` ATK · chaque erreur de ${friend.username}\\s:\\s`))
+  await expect(page.locator('main').getByText(new RegExp(`^Chaque erreur de ${friend.username}\\s:`)).filter({ visible: true })).toBeVisible()
   await noSideScroll(page)
   for (const u of [me, friend]) {
     const cards = deckOf(page, u).getByRole('listitem')
@@ -1547,6 +1609,15 @@ test('360 px, en partie : les trois mini-cartes de chacun au face-à-face, enti�
   await expect(quit(page)).toHaveAccessibleName('Abandonner')
   const q = (await quit(page).boundingBox())!
   expect(Math.min(q.width, q.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  sql(`begin;
+update public.battles set game_state = jsonb_set(game_state, array['players', :'b', 'currentHp'], '0') where id = :'id';
+select wm.lock_users(array[:'a', :'b']::uuid[]);
+select wm.battle_finish(:'id', :'a');
+commit;`, { a: me.uid, b: friend.uid, id })
+  await enter(page, id)
+  await expect(page.getByRole('heading', { level: 2, name: 'Victoire !', exact: true })).toBeVisible()
+  await expect(line(page, `KO : ${friend.username} n'a plus de PV.`)).toBeVisible()
+  await noSideScroll(page)
 })
 
 test('360 px, choix des cartes : deux cartes par rangée, chaque case (la tuile entière) de 44 px au moins ; recherche et tri sur une rangée ; le pied (PV du deck, « Valider mon deck ») à l\'écran ; aucun défilement horizontal', async ({ page, login }) => {

@@ -6,7 +6,7 @@ import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Clock, Hourglas
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
 import { ChallengeDialog, QuotaLeft, ReceivedDialog, type Player } from '@/components/battle/LobbyDialogs'
-import { battleLine, errorCost, forget, isOpen, myTurn, readable, type Battle, type BattleList, type Reply } from '@/components/battle/types'
+import { battleLine, errorCost, forget, isOpen, myTurn, readable, sides, type Battle, type BattleList, type Reply } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -464,7 +464,7 @@ function Battles({ battles, me, tab, questions, onReceived }: {
 // Une ligne (M .list .row) : avatar (l'initiale : l'objet Battle n'a pas d'avatar), « Contre X », il y a…, échéance d'un défi, état.
 // Le contrôle (lien ou bouton) est étiré sur toute la ligne ; l'avatar reste hors de son texte.
 function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onReceived: (b: Battle) => void }) {
-  const other = b.challenger_id === me ? b.opponent : b.challenger
+  const other = sides(b, me)[1]
   const state = battleLine(b, me)
   const end = ENDS[state as keyof typeof ENDS]
   const incoming = b.status === 'pending' && b.opponent_id === me
@@ -513,7 +513,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
 // Bataille où c'est à moi de jouer, mise en scène (M .duel) : badge, « Contre X », face-à-face, ce qui m'attend et l'action vers l'arène.
 function Duel({ battle: b, me, questions }: { battle: Battle; me: string; questions: number }) {
   const id = useId()
-  const other = (b.challenger_id === me ? b.opponent : b.challenger).username
+  const other = sides(b, me)[1].username
   const state = battleLine(b, me)
   const g = b.game_state
   const pa = g?.phase === 'quiz' ? g.pendingAttack : null

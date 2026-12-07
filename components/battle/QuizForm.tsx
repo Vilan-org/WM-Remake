@@ -3,6 +3,7 @@
 import { BookOpen, CircleCheck, CircleX, Swords } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
+import { TONES } from '@/components/ui/Badge'
 import { playSm, playSmOff } from '@/components/ui/button'
 import { formatInt, frenchSpaces } from '@/lib/format'
 import { toFace, type FrozenCard, type PendingAttack, type Turn } from './types'
@@ -16,7 +17,8 @@ const inline = 'font-medium text-[var(--color-accent-light)] underline underline
 // Tuile d'option (M .opt) : la radio couvre la tuile, la lettre (compteur CSS .opts) et le texte ; juste, fausse ou éteinte au retour.
 const OPT = 'opt relative flex min-h-[72px] items-center gap-3.5 rounded-2xl border px-4 py-3 text-base font-semibold wrap-anywhere transition-colors max-sm:min-h-14'
 const TONE = {
-  idle: 'border-[var(--color-border)] bg-[var(--color-surface-light)]/60 hover:bg-[var(--color-surface-light)] has-checked:border-[var(--color-accent)] has-checked:bg-[var(--color-accent)]/10',
+  // Couleurs forcées (fond et teinte effacés) : la tuile cochée garde un contour épais à la couleur système Highlight.
+  idle: 'border-[var(--color-border)] bg-[var(--color-surface-light)]/60 hover:bg-[var(--color-surface-light)] has-checked:border-[var(--color-accent)] has-checked:bg-[var(--color-accent)]/10 forced-colors:has-checked:outline-2 forced-colors:has-checked:outline-[color:Highlight]',
   right: 'right border-green-400/70 bg-green-400/10',
   wrong: 'wrong border-red-400/70 bg-red-400/10',
   off: 'border-[var(--color-border)] bg-[var(--color-surface-light)]/40 text-[var(--color-foreground)]/70',
@@ -40,8 +42,8 @@ export function QuizSteps({ k, n, verdict }: { k: number; n: number; verdict: Ve
       {Array.from({ length: n }, (_, i) => {
         const tone = i + 1 < k ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70'
           : i + 1 !== k ? 'text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)]'
-            : !verdict ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent-light)] shadow-[inset_0_0_0_1px_var(--color-accent)]'
-              : verdict.correct ? 'bg-green-400/15 text-green-300' : 'bg-red-400/15 text-red-300'
+            : !verdict ? `${TONES.accent} shadow-[inset_0_0_0_1px_var(--color-accent)]`
+              : verdict.correct ? 'bg-green-400/15 text-green-300' : TONES.alert
         return <span key={i} className={`rounded-full px-2.5 py-1 font-[family-name:var(--font-heading)] text-xs font-bold ${tone}`}>{`Q${i + 1}`}</span>
       })}
     </span>

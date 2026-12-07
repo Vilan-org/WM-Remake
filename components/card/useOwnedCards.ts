@@ -22,6 +22,8 @@ export function useOwnedCards(initial: Record<string, string>, focus: Focus) {
   const filter = useRef(initial)
   // Rang du premier enfant attendu de « Charger la suite » : sur la dernière page, le bouton disparaît sous le focus, qui va à lui.
   const refocus = useRef<number | null>(null)
+  // L'objet `focus` est neuf à chaque rendu de l'appelant : l'effet dépend de ses champs (des refs et une chaîne, stables).
+  const { list: parent, target, fallback } = focus
 
   const read = (page: number) => {
     const g = ++gen.current
@@ -42,9 +44,9 @@ export function useOwnedCards(initial: Record<string, string>, focus: Focus) {
     refocus.current = null
     const a = document.activeElement
     if (a !== document.body && !a?.matches('[role="dialog"]')) return
-    const next = [...(focus.list.current?.children ?? [])].slice(i).map((li) => li.querySelector<HTMLElement>(focus.target)).find(Boolean)
-    ;(next ?? focus.fallback.current)?.focus()
-  }, [list, loading, focus])
+    const next = [...(parent.current?.children ?? [])].slice(i).map((li) => li.querySelector<HTMLElement>(target)).find(Boolean)
+    ;(next ?? fallback.current)?.focus()
+  }, [list, loading, parent, target, fallback])
 
   return {
     list, failed, loading, error, setError, read,

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allows, battleLine, errorCost, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState } from './types'
+import { allows, battleLine, endReason, errorCost, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState, type Turn } from './types'
 
 const [A, B] = ['a', 'b']
 const battle = (status: Battle['status'], game_state: GameState | null = null, winner_id: string | null = null): Battle => ({
@@ -26,6 +26,25 @@ test('errorCost : ATK ÷ questions en PV, « environ » quand la division ne tom
   expect(errorCost(8361, 3)).toBe('2\u202f787\u00a0PV')
   expect(errorCost(8362, 3)).toBe('environ 2\u202f787\u00a0PV')
   expect(errorCost(8362, 3, '−')).toBe('environ −2\u202f787\u00a0PV')
+})
+
+test('endReason : KO, puis le ratio de PV (produit en croix), puis les PV bruts, puis le défenseur du dernier tour ; close avant son terme', () => {
+  const deck = (currentHp: number, maxHp: number): PlayerState => ({ cardIds: [], usedCardIds: [], currentHp, maxHp, cards: Array(3).fill(null) })
+  const turn = { defenderId: B } as Turn
+  const end = (a: [number, number], b: [number, number], winner: string, turns = 6) =>
+    battle('completed', state({ players: { [A]: deck(...a), [B]: deck(...b) }, turnHistory: Array(turns).fill(turn) }), winner)
+  const both = (x: Battle) => [endReason(x, A), endReason(x, B)]
+  expect(both(end([10, 30], [0, 40], A))).toEqual(['KO\u00a0: Bob n\'a plus de PV.', 'KO\u00a0: tu n\'as plus de PV.'])
+  expect(both(end([10, 30], [20, 40], A, 4))).toEqual(Array(2).fill('Partie arrêtée avant son terme\u00a0: abandon ou inactivité.'))
+  // 2/3 contre 20/40 (1/2) : le ratio tranche.
+  expect(both(end([20, 30], [20, 40], A))).toEqual(['Aucun KO\u00a0: la victoire va au meilleur ratio de PV restants.',
+    'Aucun KO\u00a0: Alice l\'emporte au meilleur ratio de PV restants.'])
+  // 10/20 et 20/40 : ratios égaux (10 × 40 = 20 × 20), Bob a plus de PV.
+  expect(both(end([10, 20], [20, 40], B))).toEqual(['Aucun KO, ratios de PV égaux\u00a0: Bob l\'emporte avec plus de PV restants.',
+    'Aucun KO, ratios de PV égaux\u00a0: la victoire va au plus de PV restants.'])
+  // Tout égal : le défenseur du dernier tour (Bob).
+  expect(both(end([20, 40], [20, 40], B))).toEqual(['Aucun KO, PV à égalité\u00a0: la victoire va au défenseur du dernier tour, Bob.',
+    'Aucun KO, PV à égalité\u00a0: la victoire va au défenseur du dernier tour, toi.'])
 })
 
 test('isOpen : tout statut sauf completed et cancelled', () => {
