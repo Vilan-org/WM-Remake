@@ -166,8 +166,39 @@ test('commandes de la maquette (E19) : « Suivante », « Encore N cartes » en 
   await expect(page.getByRole('list', { name: 'Les 5 cartes du paquet' }).locator('[class*="glow-"]')).toHaveCount(0)
 })
 
+// À l'arrivée, toute la cérémonie tient dans main, comme M : l'en-tête de la page sort de la vue (h1 « Paquets » gardé, sr-only) et son
+// aide se retire jusqu'au retour au repos ; le focus initial sur le grand bouton ne fait pas défiler main.
+async function fitsOnArrival(page: Page) {
+  await openPack(page)
+  const next = page.getByRole('button', { name: 'Carte suivante' })
+  await expect(next).toBeFocused()
+  const help = page.getByRole('button', { name: 'Comment ça marche ?' })
+  await expect(page.locator('main h1')).toHaveText('Paquets')
+  await expect(help).toBeHidden()
+  for (const l of [counter(page, 1), page.locator('section.ceremony p.cer-rarity'), page.locator('section.ceremony p.cer-views'), next, page.getByText('Encore 4 cartes', { exact: true })]) {
+    await expect(l).toBeInViewport({ ratio: 1 })
+  }
+  await expect(page.getByRole('list', { name: 'Les 5 cartes du paquet' })).toBeInViewport({ ratio: 1 })
+  expect(await page.locator('main').evaluate((el) => el.scrollTop)).toBe(0)
+  for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await page.getByRole('button', { name: 'Retour aux paquets' }).click()
+  await expect(help).toBeVisible()
+}
+
+test('la cérémonie tient dans main à 1280 × 720, sans défiler, en-tête de la page hors de la vue', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await fitsOnArrival(page)
+})
+
 test.describe('commandes au téléphone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('la cérémonie tient dans main à 390 × 844, sans défiler, en-tête de la page hors de la vue', async ({ page, login }) => {
+    await login({ humanVerified: true })
+    await page.goto('/pulls')
+    await fitsOnArrival(page)
+  })
   test('rangée et « Carte précédente » à 44 px, sans défilement en largeur à 390 puis 360 px', async ({ page, login }) => {
     await login({ humanVerified: true })
     await page.goto('/pulls')
@@ -418,6 +449,11 @@ test.describe('Pro du jour au téléphone', () => {
     await page.goto('/pulls')
     await page.getByRole('region', { name: 'Paquet PRO du jour' }).getByRole('button', { name: 'Récupérer' }).click()
     await expect(counter(page, 1, 15)).toBeVisible()
+    // « Récupérer », plus bas, a fait défiler main : la cérémonie s'ouvre pourtant en haut. Écran trop bas pour toute la cérémonie : le focus
+    // initial (grand bouton sous le pli) ne fait pas défiler main, le compteur reste en vue.
+    await expect(page.getByRole('button', { name: 'Carte suivante' })).toBeFocused()
+    await expect(counter(page, 1, 15)).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('main').evaluate((el) => el.scrollTop)).toBe(0)
     const row = page.getByRole('list', { name: 'Les 15 cartes du paquet' })
     expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
     await noSideScroll(page)
@@ -430,6 +466,9 @@ test.describe('Pro du jour au téléphone', () => {
     const ring = 6
     expect(b.x - ring).toBeGreaterThanOrEqual(r.x)
     expect(b.x + b.width + ring).toBeLessThanOrEqual(r.x + r.width)
+    // La rangée a défilé seule : main est resté en haut.
+    await expect(counter(page, 15, 15)).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('main').evaluate((el) => el.scrollTop)).toBe(0)
     await noSideScroll(page)
   })
 })

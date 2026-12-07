@@ -16,6 +16,10 @@ export const rarityOf = (code: RarityCode) => RARITY.find((r) => r.code === code
 // par Node sans alias), « Comment ça marche ? » et /credits : ce fichier reste sans import.
 export const MIN_VIEWS = { L: 20_000, UR: 5_000, SR: 1_000, R: 250, PC: 50 } as const
 
+// Seuil affiché d'une rareté : C est sous celui de PC, les autres sont dès le leur (révélation, « Comment ça marche ? », /credits).
+export const threshold = (code: RarityCode) =>
+  code === 'C' ? { below: true, views: MIN_VIEWS.PC } : { below: false, views: MIN_VIEWS[code] }
+
 // Seuil inclus dans la rareté supérieure : 250 vues → R.
 export const rarityForViews = (views: number): RarityCode =>
   RARITY.find((r) => r.code !== 'C' && views >= MIN_VIEWS[r.code])?.code ?? 'C'

@@ -112,7 +112,7 @@ const FOND = (r: string) => {
   if (!h2) throw new Error(`--h2 de ${r} absent de app/aura.css`)
   return over(h2, 0.07, resolve('--color-background'))
 }
-const ROW = over('#151917', 0.8, resolve('--color-background'))
+const ROW = over(resolve('--color-surface'), 0.8, resolve('--color-background'))
 const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
   ['compteur « Carte » et libellés, /70 sur la page', fg(0.7, '--color-background'), '--color-background', 4.5],
   ['« paquets disponibles », /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface', 4.5],
@@ -131,6 +131,9 @@ const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
   // Cérémonie (E19) : textes sur son fond au plus clair, pour chaque rareté.
   ...RARITIES.flatMap((r) => [
     [`compteur « Carte N / n », /70 sur le fond ${r}`, over(resolve('--color-foreground'), 0.7, FOND(r)), FOND(r), 4.5],
+    // Numéro du compteur en accent (22 px, 20 au téléphone, extra-gras : grand texte) ; « Brillante » en Badge gold à côté du nom.
+    [`numéro du compteur, accent sur le fond ${r}`, '--color-accent', FOND(r), 3],
+    [`« Brillante », pièce sur pièce à 15 % sur le fond ${r}`, '--color-coin', over(resolve('--color-coin'), 0.15, FOND(r)), 4.5],
     [`ligne des seuils, /80 sur le fond ${r}`, over(resolve('--color-foreground'), 0.8, FOND(r)), FOND(r), 4.5],
     [`« Encore N cartes », /70 sur le fond ${r}`, over(resolve('--color-foreground'), 0.7, FOND(r)), FOND(r), 4.5],
     // Nom de rareté en grand texte (30 px, 24 au téléphone, gras) : 3:1.

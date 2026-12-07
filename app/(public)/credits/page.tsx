@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { formatInt } from '@/lib/format'
-import { MIN_VIEWS, RARITY } from '@/lib/rarity'
+import { RARITY, threshold } from '@/lib/rarity'
 
 export const metadata: Metadata = { title: 'Crédits' }
 
@@ -31,9 +31,9 @@ export default function CreditsPage() {
         <h2 className="text-lg font-bold">Statistiques des cartes</h2>
         <p>La rareté dépend des vues humaines de l&apos;article sur Wikipédia pendant le mois civil précédent :</p>
         <ul className="list-disc space-y-1 pl-5">
-          {RARITY.map(({ code }) => (
+          {RARITY.map(({ code }) => ({ code, ...threshold(code) })).map(({ code, below, views }) => (
             <li key={code}>
-              {code === 'C' ? `C : moins de ${formatInt(MIN_VIEWS.PC)}` : `${code} : ${formatInt(MIN_VIEWS[code])} vues ou plus`}
+              {below ? `${code} : moins de ${formatInt(views)}` : `${code} : ${formatInt(views)} vues ou plus`}
             </li>
           ))}
         </ul>

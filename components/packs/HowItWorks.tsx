@@ -4,7 +4,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { Loading } from '@/components/ui/Loading'
 import { every, formatInt } from '@/lib/format'
-import { MIN_VIEWS, RARITY } from '@/lib/rarity'
+import { RARITY, threshold } from '@/lib/rarity'
 
 // Modale « Comment ça marche ? » de /pulls (R§2.2) : règles des paquets et seuils de rareté.
 export function HowItWorks() {
@@ -32,7 +32,7 @@ export function HowItWorks() {
         <h3 className="text-base font-bold text-[var(--color-foreground)]">La rareté</h3>
         <p>Elle dépend du nombre de vues par mois de l&apos;article sur Wikipédia, robots exclus.</p>
         <ul className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)]">
-          {RARITY.map((r) => (
+          {RARITY.map((r) => ({ ...r, ...threshold(r.code) })).map((r) => (
             <li key={r.code} className="flex items-center justify-between gap-3 px-3 py-2">
               <span className="tabular-nums text-[var(--color-foreground)]">
                 <span
@@ -41,7 +41,7 @@ export function HowItWorks() {
                 >
                   {r.code}
                 </span>{' '}
-                {r.code === 'C' ? `< ${formatInt(MIN_VIEWS.PC)}` : `≥ ${formatInt(MIN_VIEWS[r.code])}`}
+                {`${r.below ? '<' : '≥'} ${formatInt(r.views)}`}
                 <span className="text-[var(--color-foreground)]/60"> vues</span>
               </span>
               <span className="text-[var(--color-foreground)]/70">{r.label}</span>

@@ -329,7 +329,8 @@
 }
 
 /* Révélation « jeu » (M6c, E7, E19) : scène, en-tête et commandes au dessin de M (M/aura.css:5-42, :188-215) ; teintes, fond et
-   lumière de la scène dans app/aura.css. Bureau, fenêtre basse (portable 1280 × 720) et téléphone, comme M. */
+   lumière de la scène dans app/aura.css. Bureau, fenêtre basse (portable 1280 × 720) et téléphone, comme M : à 1280 × 720 et
+   390 × 844, toute la cérémonie tient dans main sans défiler (e2e/pulls.spec.ts) ; plus bas, le grand bouton passe sous le pli. */
 @layer components {
   .ceremony {
     position: relative;
@@ -397,7 +398,7 @@
      la carte montrée, relevée de 8 px et cerclée à 3 px, n'est pas rognée par le défilement. */
   /* scroll-padding : la carte montrée, ramenée au bord par scrollIntoView, garde sa marge et son cerclage visibles. */
   .pack-row {
-    @apply flex min-w-0 items-end gap-3 overflow-x-auto rounded-[18px] border border-[var(--color-border)] bg-[rgb(21_25_23/0.8)] px-3.5 pt-3.5 pb-3;
+    @apply flex min-w-0 items-end gap-3 overflow-x-auto rounded-[18px] border border-[var(--color-border)] bg-[var(--color-surface)]/80 px-3.5 pt-3.5 pb-3;
     scroll-padding-inline: 14px;
   }
   .pack-row li {
@@ -524,6 +525,15 @@
       line-height: 1.25;
     }
   }
+}
+
+/* Pendant la révélation, l'en-tête de la page sort de la vue, comme le h1 sr-only de M : le h1 « Paquets » reste lu (contrat), ses
+   actions (l'aide) se retirent jusqu'au retour au repos, rien de focalisable sans être vu. Hors calque, pour l'emporter sur leurs utilitaires. */
+main :has(> section.ceremony) > :has(> h1) {
+  @apply sr-only;
+}
+main :has(> section.ceremony) > :has(> h1) > :not(h1) {
+  display: none;
 }
 
 /* Hors calque, pour l'emporter sur l'utilitaire animate-card-flip : le contenant du contrat garde sa classe, pas son animation ;

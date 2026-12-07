@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
-import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
 import { CardBack } from '@/components/card/CardBack'
 import { Aura } from '@/components/fx/Aura'
@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/Badge'
 import { play } from '@/components/ui/button'
 import { TIMING, ceremonyClass } from '@/lib/aura'
 import { formatInt } from '@/lib/format'
-import { MIN_VIEWS, rarityOf, type RarityCode } from '@/lib/rarity'
+import { rarityOf, threshold, type RarityCode } from '@/lib/rarity'
 import { playFlip, playLegendary } from '@/lib/sounds'
 
 // Carte d'un paquet (wm.draw_cards) : rarity, titre et stats sont déjà ceux du snapshot de la copie.
@@ -67,6 +67,7 @@ function Reveal({ cards, onDone }: Props) {
   const prevBtn = useRef<HTMLButtonElement>(null)
   const nextBtn = useRef<HTMLButtonElement>(null)
   const row = useRef<HTMLOListElement>(null)
+  const scene = useRef<HTMLElement>(null)
   const recapTitle = useRef<HTMLHeadingElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const card = cards[index]
@@ -75,6 +76,7 @@ function Reveal({ cards, onDone }: Props) {
   const left = cards.length - seen
   const last = index === cards.length - 1
   const tier = TIER[code]
+  const seuil = threshold(code)
   const cinematic = !reduced && fresh && code === 'L'
 
   // Son à l'impact de la cérémonie (--t-impact de app/aura.css), tout de suite sans mouvement ; `elapsed` : ms déjà passées depuis l'apparition.
@@ -102,10 +104,22 @@ function Reveal({ cards, onDone }: Props) {
     if (el instanceof HTMLButtonElement && el.disabled) nextBtn.current?.focus()
   }, [index])
 
-  // Paquet Pro du jour : la rangée défile seule et garde la carte montrée visible ; la page ne défile jamais en largeur.
+  // Paquet ouvert plus bas dans la page (Pro du jour, paquets offerts) : la cérémonie s'ouvre en haut de main, son en-tête en vue ;
+  // avant l'affichage, sans saut visible.
+  useLayoutEffect(() => {
+    scene.current?.scrollIntoView({ block: 'start' })
+  }, [])
+
+  // Paquet Pro du jour : la rangée défile seule et garde la carte montrée entière, cerclage compris (marge : scroll-padding-inline de
+  // .pack-row, plus sa bordure) ; jamais main ni la page, que scrollIntoView ferait aussi défiler (son option container n'est pas Baseline).
   useEffect(() => {
     const el = row.current
-    if (el && el.scrollWidth > el.clientWidth) el.children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const li = el?.children[index]
+    if (!el || !li || el.scrollWidth <= el.clientWidth) return
+    const pad = parseFloat(getComputedStyle(el).scrollPaddingInlineStart) + el.clientLeft
+    const view = el.getBoundingClientRect(), cur = li.getBoundingClientRect()
+    if (cur.left < view.left + pad) el.scrollLeft -= view.left + pad - cur.left
+    else if (cur.right > view.right - pad) el.scrollLeft += cur.right - view.right + pad
   }, [index])
 
   // Ré-exécuté au retour sur la page gardée par Activity : le son et le focus initiaux, une seule fois.
@@ -113,8 +127,9 @@ function Reveal({ cards, onDone }: Props) {
     setAnnounce(true)
     if (played.current) return
     played.current = true
-    // Grand bouton, jamais désactivé : « Suivante », ou « Continuer » dans un paquet d'une carte.
-    nextBtn.current?.focus()
+    // Grand bouton, jamais désactivé : « Suivante », ou « Continuer » dans un paquet d'une carte. preventScroll : sur un écran trop bas
+    // pour toute la cérémonie, le compteur et la carte restent en vue à l'arrivée (Chrome ferait défiler main jusqu'au bouton).
+    nextBtn.current?.focus({ preventScroll: true })
     sound(cards[0], true, 250)
   })
   useEffect(() => {
@@ -178,11 +193,13 @@ function Reveal({ cards, onDone }: Props) {
 
   return (
     // Cérémonie au dessin de M (E7, E19) : isolate, la lumière (z-index -1) passe sous tout son contenu ; clip, l'aura ne fait jamais
-    // défiler la page en largeur ; -mx : le fond de la scène va d'un bord à l'autre de main.
+    // défiler la page en largeur ; -mt, -mx : le fond de la scène part du haut de main et va d'un bord à l'autre, ces marges annulent le
+    // p-4 md:p-6 de app/(game)/pulls/page.tsx (à changer ensemble) ; l'en-tête de la page sort de la vue (app/globals.css).
     <section
+      ref={scene}
       data-rarete={css}
       data-motion={reduced ? 'reduced' : 'full'}
-      className={`ceremony ${ceremonyClass(css)} -mx-4 md:-mx-6`}
+      className={`ceremony ${ceremonyClass(css)} -mx-4 -mt-4 md:-mx-6 md:-mt-6`}
     >
       <p className="cer-count">
         Carte <b>{index + 1}</b> / {cards.length}
@@ -197,7 +214,7 @@ function Reveal({ cards, onDone }: Props) {
         )}
       </p>
       {/* Seuil de la rareté (M SEUIL) ; les vues de la carte s'y ajoutent à la Task 18. */}
-      <p className="cer-views">{`une ${code} ${code === 'C' ? 'sous' : 'dès'} ${formatInt(code === 'C' ? MIN_VIEWS.PC : MIN_VIEWS[code])}`}</p>
+      <p className="cer-views">{`une ${code} ${seuil.below ? 'sous' : 'dès'} ${formatInt(seuil.views)}`}</p>
       {/* Gestes sur ce cadre fixe, pas sur la carte : pendant son pivot, la carte vue de profil n'offre aucune prise au pointeur. */}
       <div
         className="cer-stage relative inline-flex max-w-[min(100vw-2rem,28rem)] justify-center touch-none"
@@ -286,7 +303,7 @@ function RoundButton({ ref, label, disabled, onClick, children }: { ref: Ref<HTM
       disabled={disabled}
       onClick={onClick}
       // Fond graphite voilé et 44 px au téléphone (M .round), ajoutés en fin (règle 1).
-      className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-full border border-[var(--color-foreground)]/40 transition-colors hover:enabled:bg-[var(--color-surface-light)] disabled:opacity-20 bg-[rgb(13_13_13/0.6)] max-md:size-11"
+      className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-full border border-[var(--color-foreground)]/40 transition-colors hover:enabled:bg-[var(--color-surface-light)] disabled:opacity-20 bg-[var(--color-background)]/60 max-md:size-11"
     >
       {children}
     </button>

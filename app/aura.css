@@ -113,9 +113,9 @@
   .lumiere .cer-stage::after { top: -150px; height: 180px; }
 }
 /* Reflet de la L : le voile de la carte (legendary-shimmer-sheen) balayé par voile-l en transform ; figé aux 55 % sans mouvement. */
-.ceremony .legendary-shimmer-sheen { translate: none; }
+.retourne .legendary-shimmer-sheen { translate: none; }
 @media (prefers-reduced-motion: reduce) {
-  .ceremony .legendary-shimmer-sheen { transform: translateX(55%); }
+  .retourne .legendary-shimmer-sheen { transform: translateX(55%); }
 }
 
 /* ---------- Mouvement : seulement transform et opacity, sur des calques déjà flous ; en mouvement réduit, l'aura est figée ---------- */
@@ -136,7 +136,7 @@
   .aura .eti { animation: scintille var(--t) var(--dl) ease-in-out infinite; }
   .aura .eclat { animation: eclat .85s var(--t-impact) cubic-bezier(.2, .7, .3, 1) both; }
   .aura .onde { animation: onde 1s calc(var(--t-impact) + .04s) cubic-bezier(.2, .7, .3, 1) both; }
-  .lumiere .legendary-shimmer-sheen { animation: voile-l 7s calc(var(--t-impact) + .5s) cubic-bezier(.45, 0, .55, 1) infinite both; }
+  .retourne .legendary-shimmer-sheen { animation: voile-l 7s calc(var(--t-impact) + .5s) cubic-bezier(.45, 0, .55, 1) infinite both; }
 
   @keyframes fondu { from { opacity: 0; } }
   @keyframes halo-in { from { opacity: 0; transform: scale(.6); } }
