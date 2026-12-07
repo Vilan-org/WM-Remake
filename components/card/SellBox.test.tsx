@@ -13,7 +13,7 @@ const copy: OwnedItem = { id: 'uc-1', card_id: 'c-1', card, snapshot_rarity: 'R'
 
 // Sans DOM (R18) : balisage initial seulement ; la vente, l'anti-bot et le résumé sont couverts en e2e (marketplace.spec.ts).
 describe('SellBox (M3-24)', () => {
-  const h = renderToStaticMarkup(<SellBox copy={copy} onListed={() => {}} />).replaceAll('&#x27;', "'")
+  const h = renderToStaticMarkup(<SellBox copy={copy} onListed={() => {}} onCancel={() => {}} />).replaceAll('&#x27;', "'")
 
   test('card-frame, « Mise de départ » à 10 (nombre, min 1)', () => {
     expect(h).toMatch(/^<[a-z]+ class="card-frame[ "]/)

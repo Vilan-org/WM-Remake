@@ -14,9 +14,10 @@ import { countText } from '@/components/shell/NavCount'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
+import { Empty } from '@/components/ui/Empty'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
-import { line, play } from '@/components/ui/button'
+import { ghost, line, play } from '@/components/ui/button'
 import { api, apiOnce } from '@/lib/api'
 import type { RarityCode } from '@/lib/rarity'
 import { CollectionQuery, Rarity } from '@/lib/schemas'
@@ -119,7 +120,7 @@ function CollectionBody() {
   // Vente à l'issue inconnue : rang de la copie dans la grille de cette adresse, pour que le focus aille à sa voisine si la relecture la retire.
   const maybeSold = useRef<{ id: string; query: string; rank: number } | null>(null)
   const grid = useRef<HTMLDivElement>(null)
-  const empty = useRef<HTMLDivElement>(null)
+  const empty = useRef<HTMLParagraphElement>(null)
   const retry = useRef<HTMLButtonElement>(null)
 
   const items = data?.collection ?? []
@@ -317,7 +318,7 @@ function CollectionBody() {
                 refocus.current = 0
                 setReload((r) => r + 1)
               }}
-              className="min-h-11 rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)]"
+              className={ghost}
             >
               Réessayer
             </button>
@@ -326,7 +327,7 @@ function CollectionBody() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="min-h-11 rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)]"
+                className={ghost}
               >
                 Effacer les filtres
               </button>
@@ -336,38 +337,40 @@ function CollectionBody() {
       ) : !data ? (
         <Loading label="Chargement de la collection" />
       ) : items.length === 0 ? (
-        <div ref={empty} tabIndex={-1} className="card-frame mx-auto flex w-full flex-col items-center gap-3 px-4 py-10 text-center outline-none md:py-14">
+        <div className="card-frame mx-auto w-full">
           {filtered ? (
-            <>
-              <p className="font-semibold">{isNew ? 'Aucune nouvelle carte depuis ta dernière visite.' : 'Aucune carte ne correspond à ces filtres.'}</p>
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="min-h-11 rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)]"
-              >
-                Effacer les filtres
-              </button>
-            </>
+            <Empty
+              ref={empty}
+              title={isNew ? 'Aucune nouvelle carte depuis ta dernière visite.' : 'Aucune carte ne correspond à ces filtres.'}
+              action={<button type="button" onClick={clearFilters} className={ghost}>Effacer les filtres</button>}
+            />
           ) : (
-            <>
-              {/* Éventail de trois dos (M .fan), décoratif. */}
-              <ul aria-hidden="true" className="mb-2 flex h-32 items-end justify-center">
-                {['-rotate-12', '-translate-y-3', 'rotate-12'].map((t, i) => (
-                  <li key={t} className={`mx-3 origin-[50%_120%] scale-125 drop-shadow-[0_10px_14px_rgb(0_0_0/0.6)] sm:mx-4 sm:scale-150 ${t} ${i === 1 ? 'z-10' : ''}`}>
-                    <CardBack size="mini" />
-                  </li>
-                ))}
-              </ul>
-              <p className="font-[family-name:var(--font-heading)] text-2xl font-extrabold">Ta collection est vide</p>
-              <p className="text-sm text-[var(--color-foreground)]/70">Chaque paquet ouvert y range ses cartes.</p>
-              <div className="mt-2 flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center">
-                <Link href="/pulls" className={play}>Ouvrir des paquets</Link>
-                <Link href="/global-collection" className={line}>
-                  <Globe aria-hidden="true" className="size-4" />
-                  Voir toutes les cartes
-                </Link>
-              </div>
-            </>
+            <Empty
+              ref={empty}
+              large
+              title="Ta collection est vide"
+              // Éventail de trois dos (M .fan), décoratif.
+              art={(
+                <ul aria-hidden="true" className="mb-2 flex h-32 items-end justify-center">
+                  {['-rotate-12', '-translate-y-3', 'rotate-12'].map((t, i) => (
+                    <li key={t} className={`mx-3 origin-[50%_120%] scale-125 drop-shadow-[0_10px_14px_rgb(0_0_0/0.6)] sm:mx-4 sm:scale-150 ${t} ${i === 1 ? 'z-10' : ''}`}>
+                      <CardBack size="mini" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              action={(
+                <>
+                  <Link href="/pulls" className={play}>Ouvrir des paquets</Link>
+                  <Link href="/global-collection" className={line}>
+                    <Globe aria-hidden="true" className="size-4" />
+                    Voir toutes les cartes
+                  </Link>
+                </>
+              )}
+            >
+              Chaque paquet ouvert y range ses cartes.
+            </Empty>
           )}
         </div>
       ) : (
@@ -393,9 +396,7 @@ function CollectionBody() {
                   />
                   {/* Arrivée depuis la visite d'avant (M .tile-new), dans l'enveloppe de la tuile, jamais une de plus. */}
                   {arrivedSince(since, item.obtained_at) && (
-                    <span className="pointer-events-none absolute -top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-full bg-[var(--color-accent)] px-2.5 py-0.5 font-[family-name:var(--font-heading)] text-[10.5px] font-extrabold whitespace-nowrap text-[var(--color-accent-foreground)] shadow-[0_0_0_3px_var(--color-background)]">
-                      Nouvelle
-                    </span>
+                    <span className="ribbon tile-new">Nouvelle</span>
                   )}
                   {selecting && lock && (
                     // M .pick-lock : ni vente ni défausse tant que l'échange attend (la case reste, aria-disabled, pour qui la cherche).

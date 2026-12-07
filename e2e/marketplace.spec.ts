@@ -799,9 +799,22 @@ test('vente en cours : « Mettre aux enchères » inactif, la boîte reste ouver
   await toggle.focus()
   await page.keyboard.press('Enter')
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  // « Annuler » et « Défausser » aussi inactifs : ni l'un ni l'autre ne replie la boîte avant l'issue.
+  const cancel = dialog.getByRole('button', { name: 'Annuler' })
+  const discard = dialog.getByRole('button', { name: /^Défausser/ })
+  await expect(cancel).toHaveAttribute('aria-disabled', 'true')
+  await expect(discard).toHaveAttribute('aria-disabled', 'true')
+  // force : Playwright attend qu'un élément aria-disabled redevienne actif ; le clic doit ici buter sur la garde.
+  await cancel.click({ force: true })
+  await discard.click({ force: true })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(dialog.getByRole('group', { name: /^Défausser/ })).toHaveCount(0)
+  await toggle.focus()
   release()
   await expect(dialog.getByRole('alert')).toHaveText(BUSY)
   await expect(toggle).not.toHaveAttribute('aria-disabled')
+  await expect(cancel).not.toHaveAttribute('aria-disabled')
+  await expect(discard).toHaveAttribute('aria-disabled', 'false')
   await expect(toggle).toBeFocused()
 })
 

@@ -3,6 +3,7 @@
 import { CheckCheck, Tag, Trash2, X } from 'lucide-react'
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createTag } from '@/components/card/TagPicker'
+import { Gain } from '@/components/ui/Badge'
 import { danger as dangerBase, ghost as ghostBase } from '@/components/ui/button'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
@@ -184,7 +185,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
         <button type="button" aria-disabled={off} onClick={() => open('discard')} className={`${ghost} justify-center`}>
           <Trash2 aria-hidden="true" className="size-4" />
           Défausser
-          {!none && <span aria-hidden="true" className="rounded-full bg-amber-300/15 px-1.5 text-xs font-bold text-[var(--color-coin)]">+{formatInt(ids.length)}{'\u202f'}W</span>}
+          {!none && <Gain n={ids.length} />}
         </button>
       </div>
       {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
@@ -247,7 +248,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
             <button type="button" aria-disabled={busy} onClick={() => void discard()} className={danger}>
               Défausser
               <WCoin />
-              <span aria-hidden="true" className="rounded-full bg-black/25 px-1.5 text-xs">+{formatInt(ids.length)}{'\u202f'}W</span>
+              <Gain n={ids.length} onDanger />
             </button>
           </div>
         </Dialog>

@@ -186,6 +186,20 @@ describe('page de la collection', () => {
     expect(contrast('#ffffff', '#9f0712')).toBeGreaterThanOrEqual(4.5)
     expect(contrast(over('#ffffff', 0.8, surface), over('#c10007', 0.8, surface))).toBeGreaterThanOrEqual(4.5)
   })
+  // Task 10 : « Nouvelles » (pill, sur la page), gain « +n W » (Gain), panneau de confirmation de la défausse dans la modale.
+  const page = resolve('--color-background')
+  const accentOn = (a: number) => over(resolve('--color-accent'), a, page)
+  const confirm = over('#ff6467', 0.07, resolve('--color-surface'))
+  it.each([
+    ['« Nouvelles » au repos, texte sur émeraude à 10 %', '--color-foreground', accentOn(0.1)],
+    ['« Nouvelles » survolée, texte sur émeraude à 20 %', '--color-foreground', accentOn(0.2)],
+    ['« Nouvelles » pressée (pressedTone), émeraude clair sur émeraude à 15 %', '--color-accent-light', accentOn(0.15)],
+    ['« +n W » de la barre, pièce sur pièce à 15 % sur surface claire', '--color-coin', over(resolve('--color-coin'), 0.15, resolve('--color-surface-light'))],
+    ['« +n W » sur « Défausser », blanc sur voile noir à 25 % sur red-700', '#ffffff', over('#000000', 0.25, '#c10007')],
+    ['« +n W » sur « Défausser » survolé, blanc sur voile noir à 25 % sur red-800', '#ffffff', over('#000000', 0.25, '#9f0712')],
+    ['titre de la confirmation, texte sur red-400 à 7 % sur le panneau', '--color-foreground', confirm],
+    ['« Tu gagneras… », /80 sur red-400 à 7 % sur le panneau', over(resolve('--color-foreground'), 0.8, confirm), confirm],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
 
 // /settings et /global-collection : textes dans les panneaux card-frame des sections et de l'en-tête du catalogue.

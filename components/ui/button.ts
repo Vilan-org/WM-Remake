@@ -30,12 +30,18 @@ export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
 export const proLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-violet-400/55 text-violet-300 hover:bg-violet-500/15')
 // ghost en petit texte, toujours 44 px de haut.
 export const ghostSm = outlined('px-3 text-xs font-medium')
-// « Réclamer » : accent doux de 44 px ; inactif en aria-disabled pendant sa requête.
-export const claim = 'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-3 font-[family-name:var(--font-heading)] text-[13px] font-bold whitespace-nowrap text-[var(--color-accent-light)] transition-colors hover:bg-[var(--color-accent)]/20 aria-disabled:cursor-progress aria-disabled:opacity-80'
+// Accent doux de 44 px, en 13 px : contour à 40 %, fond à 10 %, 20 % au survol. Partagé par claim et pill.
+const soft = (inner: string) => `inline-flex min-h-11 items-center gap-1.5 border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 ${inner} text-[13px] whitespace-nowrap transition-colors hover:bg-[var(--color-accent)]/20`
+// « Réclamer » : accent doux ; inactif en aria-disabled pendant sa requête.
+export const claim = soft('rounded-xl px-3 font-[family-name:var(--font-heading)] font-bold text-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80')
 // Bouton d'icône seule, 44 × 44 : aria-label obligatoire.
 export const iconBtn = 'inline-flex size-11 items-center justify-center rounded-xl hover:bg-[var(--color-surface-light)]'
-// État aria-pressed="true" d'une bascule (line ou iconBtn) : accent à 15 %, icône remplie.
-export const pressed = 'aria-pressed:border-[var(--color-accent)]/50 aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)] aria-pressed:[&_svg]:fill-current'
+// État aria-pressed="true" d'une bascule : accent à 15 % (pressedTone) ; line ou iconBtn remplissent en plus leur icône.
+const pressedTone = 'aria-pressed:border-[var(--color-accent)]/50 aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
+export const pressed = `${pressedTone} aria-pressed:[&_svg]:fill-current`
+// Pastille bascule (M .pill.news, « Nouvelles ») : accent doux en rond, texte de la page au repos ; pressée, pressedTone (une horloge
+// remplie perdrait ses aiguilles).
+export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${pressedTone}`
 // Lien accent dans une phrase, en ligne (exempt des 44 px) ; toujours souligné : sa couleur seule ne le distingue pas du texte (WCAG 1.4.1).
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
 // Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.

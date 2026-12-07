@@ -3,10 +3,12 @@
 import { Bookmark, BookmarkCheck, Gavel, Shield, Swords, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { MarketPanel } from '@/components/market/MarketPanel'
+import { Gain } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
+import { tabKey } from '@/components/ui/tabs'
 import { danger, ghost, iconBtn } from '@/components/ui/button'
 import { api, apiOnce, unsure, UNSURE, userMessage } from '@/lib/api'
 import { formatInt } from '@/lib/format'
@@ -73,6 +75,7 @@ type Props = {
 }
 
 type Meta = Pick<CatalogCard, 'summary' | 'q_score' | 'pageviews'>
+const TABS = ['details', 'market'] as const
 
 // Modale de carte (R§6.5). Copie possédée : étiquettes, favori, mise aux enchères et défausse ; catalogue : liste de souhaits.
 export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onUnsure }: Props) {
@@ -84,7 +87,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
   const face = { ...(owned ? faceOf(owned) : card), ...(hidden && { hide_image: true }) }
   const r = rarityOf(face.rarity)
   const id = useId()
-  const [tab, setTab] = useState<'details' | 'market'>('details')
+  const [tab, setTab] = useState<(typeof TABS)[number]>('details')
   const [starred, setStarred] = useState(owned?.starred ?? false)
   const [tags, setTags] = useState(owned?.tags ?? [])
   const [meta, setMeta] = useState<Meta>({ summary: card.summary, q_score: card.q_score, pageviews: card.pageviews })
@@ -230,13 +233,6 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     setBusy(false)
   }
 
-  const tabKey = (e: KeyboardEvent) => {
-    const next = { ArrowLeft: tab === 'details' ? 'market' : 'details', ArrowRight: tab === 'details' ? 'market' : 'details', Home: 'details', End: 'market' }[e.key] as typeof tab | undefined
-    if (!next) return
-    e.preventDefault()
-    setTab(next)
-    document.getElementById(`${id}-tab-${next}`)?.focus()
-  }
   const tabProps = (t: typeof tab) => ({
     id: `${id}-tab-${t}`,
     type: 'button' as const,
@@ -245,7 +241,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     'aria-controls': `${id}-panel`,
     tabIndex: tab === t ? 0 : -1,
     onClick: () => setTab(t),
-    onKeyDown: tabKey,
+    onKeyDown: (e: KeyboardEvent) => tabKey(e, TABS, tab, id, setTab),
     className: `inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors ${tab === t ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)]' : 'hover:bg-[var(--color-surface)]'}`,
   })
 
@@ -333,9 +329,9 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                 <div className="space-y-1 text-xs text-[var(--color-foreground)]/60">
                   {/* Q-Score avec un point comme l'original (R19) : les extensions le lisent. Les trois en rangée (M .ct-meta). */}
                   <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-semibold text-[var(--color-foreground)]/80 tabular-nums">
-                    {meta.q_score != null && <p>Q-Score&nbsp;: {Number(meta.q_score).toFixed(2)}</p>}
-                    {owned && <p>Exemplaires&nbsp;: {formatInt(owned.count ?? 1)}</p>}
-                    {meta.pageviews != null && <p>Vues (30j)&nbsp;: {formatInt(meta.pageviews)}</p>}
+                    {meta.q_score != null && <p>{`Q-Score\u00a0: ${Number(meta.q_score).toFixed(2)}`}</p>}
+                    {owned && <p>{`Exemplaires\u00a0: ${formatInt(owned.count ?? 1)}`}</p>}
+                    {meta.pageviews != null && <p>{`Vues (30j)\u00a0: ${formatInt(meta.pageviews)}`}</p>}
                   </div>
                   <p className="pt-1">
                     <a
@@ -347,7 +343,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                       Voir l&apos;article sur Wikipédia →
                     </a>
                   </p>
-                  <p>Texte de l&apos;article&nbsp;: CC BY-SA 4.0 — crédits sur la page Wikipédia.</p>
+                  <p>{'Texte de l\'article\u00a0: CC BY-SA 4.0 — crédits sur la page Wikipédia.'}</p>
                   {imageShown && credit?.card_id === card.id && <ImageCredit credit={credit} />}
                 </div>
                 {canReport && (
@@ -372,7 +368,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
             <SellBox
               copy={owned}
               onListed={() => onListed?.()}
-              // « Annuler » disparaît avec la boîte : le focus revient à son bouton.
+              // « Annuler » disparaît avec la boîte (jamais pendant la vente : SellBox le garde) : le focus revient à son bouton.
               onCancel={() => {
                 setSelling(false)
                 sellRef.current?.focus()
@@ -413,7 +409,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                 <button type="button" aria-disabled={busy} onClick={() => void discard()} className={`${danger} justify-center gap-1.5 max-sm:flex-1`}>
                   Défausser
                   <WCoin />
-                  <span aria-hidden="true" className="rounded-full bg-black/25 px-1.5 text-xs">+1{'\u202f'}W</span>
+                  <Gain n={1} onDanger />
                 </button>
               </div>
             </div>
@@ -435,8 +431,13 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                 type="button"
                 // Revenu d'une confirmation (Annuler, refus) : il reprend le focus du bouton qui disparaît.
                 autoFocus={back}
-                aria-disabled={busy}
-                onClick={() => { if (!busy) setConfirming(true) }}
+                // Vente en cours : sa boîte reste ouverte jusqu'à son issue. Sinon la confirmation la replie : un seul « Annuler » à la fois.
+                aria-disabled={busy || listing}
+                onClick={() => {
+                  if (busy || listing) return
+                  setSelling(false)
+                  setConfirming(true)
+                }}
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               >
                 Défausser

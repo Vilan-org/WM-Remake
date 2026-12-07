@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
+import type { MineLists } from '@/components/market/types'
 import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
@@ -19,7 +20,7 @@ const UNSURE = 'La mise aux enchères n\'a pas été confirmée\u00a0: la carte 
 
 type Sale = { base: number; duration: number }
 // GET /api/marketplace/mine (wm.market_mine) : ventes en cours et plafond du joueur (gratuit ou Pro).
-type Mine = { sellingCount: number; maxConcurrentAuctions: number }
+type Mine = Pick<MineLists, 'sellingCount' | 'maxConcurrentAuctions'>
 
 // Le serveur rejoue par (joueur, clé) sans lire le corps : une clé par corps entier et par taille de la pile (escrow_put garde l'id de la pile).
 // Hors du composant : après une issue inconnue, la relance à l'identique rejoue la réponse même si la boîte ou la modale a été fermée.
@@ -29,7 +30,7 @@ type Props = {
   copy: OwnedItem
   onListed: () => void
   // « Annuler » : la modale replie la boîte et rend le focus à « Mettre aux enchères ».
-  onCancel?: () => void
+  onCancel: () => void
   // Issue inconnue : la copie est peut-être partie au séquestre, la grille se relit (comme la défausse).
   onUnsure?: () => void
   // Requête en cours : la modale garde la boîte ouverte, pour que son issue reste affichée.
@@ -172,8 +173,9 @@ export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={onCancel} className={`${ghost} justify-center`}>Annuler</button>
-        {/* aria-disabled et la garde de send() pendant la requête, jamais disabled (le focus tomberait sur body, D§7.0). */}
+        {/* aria-disabled et une garde pendant la requête, jamais disabled (le focus tomberait sur body, D§7.0) : la boîte reste ouverte
+            jusqu'à l'issue de la vente (navigation, vérification anti-bot, refus). */}
+        <button type="button" aria-disabled={busy || undefined} onClick={() => { if (!busy) onCancel() }} className={`${ghost} justify-center`}>Annuler</button>
         <button type="submit" aria-disabled={busy || undefined} className={`${primary} flex-1 justify-center sm:flex-none`}>
           Lancer l&apos;enchère
         </button>

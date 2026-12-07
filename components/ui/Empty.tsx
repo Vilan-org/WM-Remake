@@ -1,13 +1,22 @@
 import type { ReactNode, Ref } from 'react'
 
 // État vide (M .empty) : une phrase en titre, un texte, une action. Le titre est un p focalisable (tabIndex -1) : la page y pose
-// le focus quand la dernière ligne disparaît (règle 11 : jamais sur body) ; ref le lui donne.
-export function Empty({ title, children, action, ref }: { title: string; children?: ReactNode; action?: ReactNode; ref?: Ref<HTMLParagraphElement> }) {
+// le focus quand la dernière ligne disparaît (règle 11 : jamais sur body) ; ref le lui donne. art : un visuel décoratif au-dessus
+// du titre (M .empty-ic, .fan) ; large : l'état vide d'une page entière (M .col-empty), actions empilées sur toute la largeur au téléphone.
+export function Empty({ title, children, action, ref, art, large }: {
+  title: string
+  children?: ReactNode
+  action?: ReactNode
+  ref?: Ref<HTMLParagraphElement>
+  art?: ReactNode
+  large?: boolean
+}) {
   return (
-    <div className="grid justify-items-center gap-2.5 px-5 py-10 text-center">
-      <p ref={ref} tabIndex={-1} className="font-[family-name:var(--font-heading)] text-lg leading-tight font-bold outline-none">{title}</p>
-      {children && <div className="max-w-[380px] text-sm text-[var(--color-foreground)]/70">{children}</div>}
-      {action && <div className="mt-1.5 flex flex-wrap justify-center gap-2.5">{action}</div>}
+    <div className={`grid justify-items-center text-center ${large ? 'gap-3 px-4 py-8 sm:px-6 sm:pt-12 sm:pb-14' : 'gap-2.5 px-5 py-10'}`}>
+      {art}
+      <p ref={ref} tabIndex={-1} className={`font-[family-name:var(--font-heading)] leading-tight font-bold outline-none ${large ? 'text-[21px] sm:text-2xl' : 'text-lg'}`}>{title}</p>
+      {children && <div className={`text-[var(--color-foreground)]/70 ${large ? 'max-w-[430px] text-sm sm:text-[15px]' : 'max-w-[380px] text-sm'}`}>{children}</div>}
+      {action && <div className={large ? 'mt-3.5 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:justify-center sm:gap-3.5' : 'mt-1.5 flex flex-wrap justify-center gap-2.5'}>{action}</div>}
     </div>
   )
 }

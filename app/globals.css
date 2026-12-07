@@ -673,10 +673,15 @@ body:has([data-selbar]) #wm-toasts {
   .recap-cards li {
     @apply relative flex flex-col items-center;
   }
-  /* Au-dessus des calques de la carte (jusqu'à z-40 : la racine de Card n'isole pas ses enfants). */
-  .recap .ribbon {
+  /* Au-dessus des calques de la carte (jusqu'à z-40 : la racine de Card n'isole pas ses enfants) : récapitulatif et tuile de la
+     Collection (M .tile-new, 10,5 px, inerte au clic : la carte dessous s'ouvre). */
+  .recap .ribbon,
+  .ribbon.tile-new {
     z-index: 50;
     @apply -top-2.5 px-2.5 py-0.5 text-[11.5px];
+  }
+  .ribbon.tile-new {
+    @apply pointer-events-none text-[10.5px];
   }
   .recap-cards small {
     @apply mt-2.5 text-xs font-semibold text-[var(--color-foreground)]/60;

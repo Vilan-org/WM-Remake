@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { formatInt } from '@/lib/format'
 import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 
 // Teintes de M .badge, couples mesurés dans lib/contrast.test.ts : accent (En tête, Accepté), plein (M .badge.new : « 3 nouvelles »,
@@ -20,6 +21,12 @@ export function Badge({ tone, children }: { tone: keyof typeof TONES; children: 
       {children}
     </span>
   )
+}
+
+// Gain d'une défausse en pastille (« +n W »), hors du nom de son bouton : la teinte or sur un bouton bordé (barre de sélection) ;
+// sur le bouton rouge (danger), un voile sombre sous son texte blanc (lib/contrast.test.ts).
+export function Gain({ n, onDanger }: { n: number; onDanger?: boolean }) {
+  return <span aria-hidden="true" className={`rounded-full px-1.5 text-xs font-bold ${onDanger ? 'bg-black/25' : TONES.gold}`}>+{formatInt(n)}{'\u202f'}W</span>
 }
 
 // Code de rareté en pastille (M .rar, .chip .code) : l'encre du badge de la carte (R§6.4) sur la teinte du palier. Aide et récapitulatif.

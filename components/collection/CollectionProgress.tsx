@@ -4,7 +4,7 @@ import { Clock, Layers, Library, Sparkles, Star, Trophy, type LucideIcon } from 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Card } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
-import { ghost } from '@/components/ui/button'
+import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
 import { formatAgo, formatInt, frenchSpaces } from '@/lib/format'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
@@ -44,7 +44,9 @@ export function CollectionProgress({ version, since }: Props) {
     Promise.all([api<Progress | null>('/api/my-collection/progress'), api<{ collection?: OwnedItem[] } | null>('/api/my-collection?sort=obtained_at&limit=5&page=0')])
       .then(([p, l]) => {
         if (!live) return
+        // Chaque copie avec sa date d'obtention : « Dernières obtenues · il y a … » la met en forme.
         const ok = typeof p?.cards === 'number' && typeof p.distinct === 'number' && Array.isArray(p.next) && Array.isArray(l?.collection)
+          && l.collection.every((c) => !Number.isNaN(Date.parse(c.obtained_at ?? '')))
         if (ok) setData({ progress: p, last: l.collection! })
         setFailed(!ok)
       }, () => { if (live) setFailed(true) })
@@ -69,18 +71,15 @@ export function CollectionProgress({ version, since }: Props) {
     >
       <h2 id={`${id}-t`} className="sr-only">Ta progression</h2>
       {failed ? (
-        <div className="flex flex-wrap items-center gap-3 md:col-span-full">
-          <p role="alert" className="text-sm">Progression indisponible.</p>
-          <button
-            type="button"
-            onClick={() => {
+        <div className="md:col-span-full">
+          <ReadError
+            onRetry={() => {
               refocus.current = true
               setRetry((r) => r + 1)
             }}
-            className={`${ghost} justify-center`}
           >
-            Réessayer
-          </button>
+            Progression indisponible.
+          </ReadError>
         </div>
       ) : p ? (
         <>
@@ -147,7 +146,7 @@ function Ring({ a }: { a: Next }) {
       <small aria-hidden="true" className="font-[family-name:var(--font-heading)] text-[11px] font-bold text-[var(--color-foreground)]/80 tabular-nums md:text-xs">
         {formatInt(a.value)} / {formatInt(a.threshold)}
       </small>
-      <span className="sr-only">{name}&nbsp;: {formatInt(a.value)} sur {formatInt(a.threshold)}</span>
+      <span className="sr-only">{`${name}\u00a0: ${formatInt(a.value)} sur ${formatInt(a.threshold)}`}</span>
     </li>
   )
 }

@@ -1,5 +1,6 @@
 import { CheckSquare, Clock } from 'lucide-react'
 import { RarityChips } from '@/components/ui/RarityChips'
+import { pill } from '@/components/ui/button'
 import { formatInt } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
@@ -30,9 +31,6 @@ type Props = {
 }
 
 const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
-
-// Pastille de M (.pill.news) : la forme des pastilles de rareté, en accent ; pressée, accent plein (M .pill[aria-pressed]).
-const pill = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-4 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-colors hover:bg-[var(--color-accent)]/20 aria-pressed:border-[var(--color-accent)] aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
 
 // Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, mode sélection ; puis « Nouvelles », raretés et page.
 export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting, news, newsCount, onNews, pages }: Props) {

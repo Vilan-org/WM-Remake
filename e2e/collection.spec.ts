@@ -1,4 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test'
+import { formatInt } from '../lib/format.ts'
 import { befriend, expect, hydrated, imageCopy, makePlayer, proposeTrade, routeOnce, sql, test } from './fixtures'
 
 // 60 copies des cartes n° 0001 à 0060 du catalogue de test (L 1–6, UR 7–30, SR 31–60), la plus récente = le plus grand numéro.
@@ -27,7 +28,6 @@ async function discardFrom(dialog: Locator) {
   await dialog.getByRole('button', { name: /^Défausser/ }).click()
 }
 const progress = (page: Page) => page.getByRole('region', { name: 'Ta progression' })
-const fr = (n: number) => new Intl.NumberFormat('fr-FR').format(n)
 
 test('grille et pagination', async ({ page, login }) => {
   const { uid } = await login()
@@ -330,7 +330,11 @@ test('erreur effacée par un succès : Retour sur l\'adresse qui avait échoué'
 test('adresse périmée : valeurs refusées par l\'API ignorées, seules les cinq clés partent', async ({ page, login }) => {
   const { uid } = await login()
   give60(uid)
-  const sent = page.waitForRequest((r) => isCollectionApi(new URL(r.url())))
+  // Toute lecture de la route hors du bandeau (limit compris, même s'il fuyait de l'adresse) : un écart se lit dans le toEqual.
+  const sent = page.waitForRequest((r) => {
+    const u = new URL(r.url())
+    return u.pathname === '/api/my-collection' && u.search !== '?sort=obtained_at&limit=5&page=0'
+  })
   await page.goto('/collection?sort=foo&page=abc&tag_id=nope&rarity=X&limit=5&x=1')
   expect(Object.fromEntries(new URL((await sent).url()).searchParams)).toEqual({ limit: '50', page: '0', sort: 'rarity' })
   await expect(tiles(page)).toHaveCount(50)
@@ -566,9 +570,9 @@ test('bandeau : totaux, six anneaux vers le prochain succès, cinq dernières ob
   const rings = band.locator('li:has(> span.dial)')
   await expect(rings).toHaveCount(6)
   for (const [i, n] of p.next.entries()) {
-    await expect(rings.nth(i).locator('span.dial')).toHaveAttribute('style', new RegExp(`--p: ?${n.value / n.threshold}(;|$)`))
-    await expect(rings.nth(i).locator('[aria-hidden="true"]').last()).toHaveText(`${fr(n.value)} / ${fr(n.threshold)}`)
-    await expect(rings.nth(i).locator('.sr-only')).toHaveText(new RegExp(`\\s${fr(n.value)} sur ${fr(n.threshold)}$`.replaceAll('\u202f', '\\s')))
+    await expect(rings.nth(i).locator('span.dial')).toHaveAttribute('style', new RegExp(`--p: ?${String(n.value / n.threshold).replace('.', '\\.')}(;|$)`))
+    await expect(rings.nth(i).locator('[aria-hidden="true"]').last()).toHaveText(`${formatInt(n.value)} / ${formatInt(n.threshold)}`)
+    await expect(rings.nth(i).locator('.sr-only')).toHaveText(new RegExp(`\\s${formatInt(n.value)} sur ${formatInt(n.threshold)}$`.replaceAll('\u202f', '\\s')))
   }
   await expect(band).toContainText('Dernières obtenues')
   // Mini-cartes seules (racine role=img, enfant du li) : le logo d'une carte sans image est aussi une image.
@@ -611,6 +615,15 @@ test('« Nouvelles » : compte lu avant la visite, vue exclusive des copies arri
   // Arrivées depuis la visite d'avant : marquées « Nouvelle » dans la tuile, jamais dans une enveloppe de plus.
   await expect(tile(page, 60)).toContainText('Nouvelle')
   await expect(tile(page, 41)).not.toContainText('Nouvelle')
+  // Ruban au-dessus des calques de la carte (liseré à 3 px du bord) : premier élément sous le bas du ruban, une fois touchable pour la
+  // mesure (pointer-events: none, que elementFromPoint ignore).
+  const ribbon = tile(page, 60).locator('.ribbon')
+  await ribbon.scrollIntoViewIfNeeded()
+  expect(await ribbon.evaluate((el) => {
+    ;(el as HTMLElement).style.pointerEvents = 'auto'
+    const b = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(b.x + b.width / 2, b.bottom - 2))
+  })).toBe(true)
 
   // Vue exclusive : rareté et recherche remises à zéro, lecture de /new.
   await page.getByRole('button', { name: 'L', exact: true }).click()
@@ -663,6 +676,7 @@ test('défausse en masse refusée par un 429 : toast de l\'app, sélection gard�
   await page.getByRole('button', { name: 'Défausser', exact: true }).click()
   await page.getByRole('dialog', { name: 'Défausser 3 cartes ?' }).getByRole('button', { name: 'Défausser', exact: true }).click()
   await expect(page.locator('#wm-toasts')).toContainText(slow)
+  await expect(page.locator('#wm-toasts')).toContainText('Rien n\'a été défaussé')
   await expect(page.getByText('3 cartes sélectionnées')).toBeVisible()
   await expect(grid(page).getByRole('checkbox', { checked: true })).toHaveCount(3)
   await expect(balance(page)).toHaveText('100 wikibidous')
@@ -677,7 +691,13 @@ test('défausse confirmée dans la modale : un seul « Défausser » à la fois,
   await opener(page, 6).click()
   const dialog = page.getByRole('dialog', { name: title(6) })
   const discard = dialog.getByRole('button', { name: /^Défausser/ })
+  // Boîte de vente ouverte : la confirmation la replie, un seul « Annuler » à la fois.
+  const sell = dialog.getByRole('button', { name: 'Mettre aux enchères' })
+  await sell.click()
+  await expect(dialog.getByRole('button', { name: 'Lancer l\'enchère' })).toBeVisible()
   await discard.click()
+  await expect(dialog.getByRole('button', { name: 'Lancer l\'enchère' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Annuler' })).toHaveCount(1)
   const confirm = dialog.getByRole('group', { name: `Défausser ${title(6)} ?` })
   await expect(confirm).toContainText('Tu gagneras 1 wikibidou. Action irréversible.')
   await expect(discard).toHaveCount(1)
@@ -687,7 +707,7 @@ test('défausse confirmée dans la modale : un seul « Défausser » à la fois,
   await cancel.click()
   await expect(confirm).toHaveCount(0)
   await expect(discard).toBeFocused()
-  await expect(dialog.getByRole('button', { name: 'Mettre aux enchères' })).toBeVisible()
+  await expect(sell).toHaveAttribute('aria-expanded', 'false')
   expect(posts).toBe(0)
   await expect(balance(page)).toHaveText('100 wikibidous')
   expect(sql(`select count(*) from public.user_cards where user_id = :'uid'`, { uid })).toBe('60')
