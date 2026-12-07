@@ -28,4 +28,15 @@ describe('SellBox (M3-24)', () => {
     expect(pressed).toEqual(['10 min:false', '30 min:false', '1 h:true', '3 h:false', '6 h:false', '12 h:false'])
     expect(h).toMatch(/<button type="submit"[^>]*>Lancer l'enchère<\/button>/)
   })
+
+  test('fin prévue de la durée choisie (1 h), anti-snipe en texte générique, « Annuler » avant « Lancer l\'enchère »', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 7, 10, 0) })
+    try {
+      const t = renderToStaticMarkup(<SellBox copy={copy} onListed={() => {}} onCancel={() => {}} />).replaceAll('&#x27;', "'")
+      expect(t.replace(/<[^>]+>/g, ' ')).toContain('Fin prévue vers 11:00. Une mise dans les dernières secondes repousse la fin.')
+      expect(t).toMatch(/<button type="button"[^>]*>Annuler<\/button><button type="submit"[^>]*>Lancer l'enchère<\/button>/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -70,14 +70,14 @@ values (:'uid', :'id', :'title', 'C', 1000, 1000)`, { id, uid, title })
     sql(`update public.cards set hide_image = true where id = :'id'`, { id })
     asked.length = 0
     dialog = await openCopy(page, title)
-    await expect(dialog.getByText(/^Image :/)).toHaveCount(0)
+    await expect(dialog.getByText(/^Image\s:/)).toHaveCount(0)
     expect(asked).toEqual([])
 
     // Image sensible, préférence du joueur « masquer » (wm.user_prefs) : ni lecture, ni ligne ; préférence levée : la ligne revient.
     sql(`update public.cards set hide_image = false, nsfw_image = true where id = :'id';
 insert into wm.user_prefs (user_id, hide_sensitive) values (:'uid', true) on conflict (user_id) do update set hide_sensitive = true`, { id, uid })
     dialog = await openCopy(page, title)
-    await expect(dialog.getByText(/^Image :/)).toHaveCount(0)
+    await expect(dialog.getByText(/^Image\s:/)).toHaveCount(0)
     expect(asked).toEqual([])
     sql(`update wm.user_prefs set hide_sensitive = false where user_id = :'uid'`, { uid })
     dialog = await openCopy(page, title)
@@ -88,7 +88,7 @@ insert into wm.user_prefs (user_id, hide_sensitive) values (:'uid', true) on con
     // Carte sans image (son média reste) : pas de ligne non plus.
     sql(`update public.cards set nsfw_image = false, image_url = null where id = :'id'`, { id })
     dialog = await openCopy(page, title)
-    await expect(dialog.getByText(/^Image :/)).toHaveCount(0)
+    await expect(dialog.getByText(/^Image\s:/)).toHaveCount(0)
     expect(asked).toEqual([])
   } finally {
     sql(`delete from public.user_cards where card_id = :'id';
@@ -125,7 +125,7 @@ values (:'uid', :'id', :'title', 'C', 1000, 1000)`, { ...c, id, uid })
 
     // WCAG 1.4.10 : le crédit tient dans sa colonne (sans coupure, son premier mot la dépasse de 17 px à 320 px).
     dialog = await openCopy(page, copies[1].title)
-    const credit = dialog.getByText(/^Image : Anthony_Réveillère/)
+    const credit = dialog.getByText(/^Image\s: Anthony_Réveillère/)
     await expect(credit).toBeVisible()
     expect(await credit.evaluate((p) => p.scrollWidth - p.clientWidth)).toBe(0)
   } finally {

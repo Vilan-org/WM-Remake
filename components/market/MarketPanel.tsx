@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useShop } from '@/components/shop/ShopProvider'
+import { RarityTag } from '@/components/ui/Badge'
 import { link } from '@/components/ui/button'
 import { api, ApiError, userMessage } from '@/lib/api'
 import { formatDateTime, formatInt, wikibidous } from '@/lib/format'
@@ -43,12 +44,18 @@ export function MarketPanel({ cardId }: { cardId: string }) {
       {summary === null ? null : typeof summary === 'string' ? (
         <p className={muted}>{summary}</p>
       ) : lines.length ? (
-        <div className="space-y-1 text-sm font-medium">
+        // Tableau par rareté (M .mk-rows) : une ligne par rareté vendue, sa pastille puis la phrase d'origine, gardée d'un bloc.
+        <ul aria-label="Prix moyen par rareté" className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl bg-[var(--color-surface-light)] text-sm font-medium">
           {lines.map((r) => {
             const { average, count } = summary[r.code]!
-            return <p key={r.code}>{`Marché · ${r.label} : ${formatInt(average)} ${wikibidous(average)} (${formatInt(count)} vente${count > 1 ? 's' : ''})`}</p>
+            return (
+              <li key={r.code} className="flex items-center gap-3 px-3 py-2 tabular-nums">
+                <span aria-hidden="true"><RarityTag code={r.code} /></span>
+                <p>{`Marché · ${r.label}\u00a0: ${formatInt(average)} ${wikibidous(average)} (${formatInt(count)} vente${count > 1 ? 's' : ''})`}</p>
+              </li>
+            )
           })}
-        </div>
+        </ul>
       ) : (
         <p className={muted}>Aucune vente récente.</p>
       )}

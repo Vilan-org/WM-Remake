@@ -109,6 +109,15 @@
   }
 }
 
+/* Barre d'actions de la sélection collée en bas (Collection, M .selecting .toasts) : les toasts passent au-dessus d'elle. Hors calque,
+   comme l'id qu'il vise : les utilitaires de la région (components/ui/toast.ts) cèdent. :has() : Baseline depuis 2023-12. */
+body:has([data-selbar]) #wm-toasts {
+  bottom: calc(230px + env(safe-area-inset-bottom, 0px));
+  @media (width >= 48rem) {
+    bottom: 7rem;
+  }
+}
+
 /* Classes du contrat DOM (R§6.4, R§6.8) : ne pas renommer. */
 @layer components {
   .card-frame {
@@ -227,6 +236,19 @@
   }
   .stat {
     @apply text-[26px] leading-[1.05] font-extrabold tabular-nums;
+  }
+  /* Anneau de progression (M .dial, bandeau de la Collection) : arc conique de --p (0 à 1) dans la teinte --rc, cœur à la couleur du
+     panneau, contenu (code de rareté ou icône) au-dessus. */
+  .dial {
+    @apply relative grid size-10 shrink-0 place-items-center rounded-full md:size-[52px];
+    background: conic-gradient(var(--rc) calc(var(--p) * 1turn), rgb(255 255 255 / 0.09) 0);
+    box-shadow: 0 0 14px -2px color-mix(in oklab, var(--rc) 45%, transparent);
+  }
+  .dial::before {
+    @apply absolute inset-1 rounded-full bg-[var(--color-surface)] content-[''] md:inset-[5px];
+  }
+  .dial > * {
+    @apply relative;
   }
 
   /* Intitulé d'une famille de la navigation (M .nav-group, E1) : petites capitales espacées, nommant son groupe (aria-labelledby). */

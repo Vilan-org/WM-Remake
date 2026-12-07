@@ -14,8 +14,11 @@ export function useNavCount(href: string): Count | null {
   const def = NAV_COUNTS[href]
   const n = def && state?.nav ? def.n(state.nav) : 0
   if (failed || !def || !(n > 0)) return null
-  return { text: def.exact || n < 10 ? formatInt(n) : '9+', said: def.label(n), gold: !!def.gold }
+  return { text: countText(href, n), said: def.label(n), gold: !!def.gold }
 }
+
+// Texte d'un compte : « 9+ » dès 10, sauf compte exact. Aussi celui de « Nouvelles · n » de la Collection.
+export const countText = (href: string, n: number): string => (NAV_COUNTS[href]?.exact || n < 10 ? formatInt(n) : '9+')
 
 // Badge frère du lien (aria-hidden) et son texte lu (sr-only, cible de l'aria-describedby du lien : id de useId, jamais fixe).
 // side : pastille M .badge à droite du lien, avant le point du lien actif (peer) ; bar : M .bbar .nb, plein, au coin de la pastille de l'onglet.

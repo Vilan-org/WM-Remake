@@ -1,19 +1,23 @@
 'use client'
 
-import { BookOpen } from 'lucide-react'
+import { Globe, Lock } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card } from '@/components/card/Card'
+import { CardBack } from '@/components/card/CardBack'
 import { CardModal, faceOf, type CardChange, type OwnedItem } from '@/components/card/CardModal'
+import { arrivedSince, CollectionProgress } from '@/components/collection/CollectionProgress'
 import { CollectionToolbar, type TagCount } from '@/components/collection/CollectionToolbar'
 import { SelectionBar } from '@/components/collection/SelectionBar'
+import { countText } from '@/components/shell/NavCount'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
-import { api } from '@/lib/api'
+import { line, play } from '@/components/ui/button'
+import { api, apiOnce } from '@/lib/api'
 import type { RarityCode } from '@/lib/rarity'
 import { CollectionQuery, Rarity } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -22,12 +26,13 @@ const entry = navEntry('/collection')
 const LIMIT = 50
 const SEARCH_DELAY_MS = 300
 
-type CollectionPage = { collection: OwnedItem[]; total: number }
+// pendingTradeCardIds : card_id (et copies) offerts dans un échange en attente ; /new a la même forme.
+type CollectionPage = { collection: OwnedItem[]; total: number; pendingTradeCardIds?: string[] }
 
 // Une valeur que /api/my-collection refuserait (400) est ignorée : une adresse périmée affiche quand même la grille.
 const valid = (key: 'page' | 'sort' | 'tag_id', v: string | null): v is string => v !== null && CollectionQuery.shape[key].safeParse(v).success
 
-// L'état de la page vit dans l'adresse (?page, q, sort, rarity, tag_id) : Retour et rechargement le gardent.
+// L'état de la page vit dans l'adresse (?page, q, sort, rarity, tag_id, new) : Retour et rechargement le gardent.
 // pushState s'intègre au routeur (useSearchParams suit). Changer un filtre ramène à la première page.
 function go(patch: Record<string, string | string[] | null>, replace = false) {
   const next = new URLSearchParams(window.location.search)
@@ -58,25 +63,36 @@ export function CollectionClient() {
 }
 
 function CollectionBody() {
+  const uid = useId()
   const { reload: readBalance, setBalance: freshBalance } = useShop()
   const params = useSearchParams()
   const rawPage = params.get('page')
   const rawSort = params.get('sort')
   const rawTag = params.get('tag_id')
   const page = valid('page', rawPage) ? Number(rawPage) : 0
-  const q = params.get('q') ?? ''
+  // Vue « Nouvelles » (new=1) : exclusive, recherche, raretés et étiquette n'y comptent pas (GET /api/my-collection/new n'en lit aucune).
+  const isNew = params.get('new') === '1'
+  const q = isNew ? '' : params.get('q') ?? ''
   const sort = valid('sort', rawSort) ? rawSort : 'rarity'
-  const rarity = params.getAll('rarity').filter((r) => Rarity.safeParse(r).success) as RarityCode[]
-  const tagId = valid('tag_id', rawTag) ? rawTag : ''
+  const rarity = isNew ? [] : params.getAll('rarity').filter((r) => Rarity.safeParse(r).success) as RarityCode[]
+  const tagId = !isNew && valid('tag_id', rawTag) ? rawTag : ''
   // Seules ces cinq clés et la limite du client partent à l'API : ni clé inconnue, ni limit venue de l'adresse.
   const sp = new URLSearchParams({ limit: String(LIMIT), page: String(page), sort })
   if (q) sp.set('q', q)
   for (const r of rarity) sp.append('rarity', r)
   if (tagId) sp.set('tag_id', tagId)
-  const query = sp.toString()
+  const query = isNew ? `/new?limit=${LIMIT}&page=${page}` : `?${sp}`
 
   const [reload, setReload] = useState(0)
-  const key = `${query}#${reload}`
+  // Visites enregistrées (POST /seen, réussi ou non) ; since : new_since de la dernière (undefined : inconnue, aucune marque « Nouvelle »).
+  const [visits, setVisits] = useState(0)
+  const [since, setSince] = useState<number | null | undefined>(undefined)
+  // « Nouvelles · n » : counts.collection lu juste avant la visite (null : lecture en échec, pas de compte).
+  const [newsCount, setNewsCount] = useState<string | null>(null)
+  const seenKeys = useRef(new Map<string, string>())
+  // « Nouvelles » liste les arrivées depuis l'avant-dernière visite : lue après la visite de cet affichage, relue après la suivante.
+  const waiting = isNew && !visits
+  const key = `${query}#${reload}${isNew ? `#${visits}` : ''}`
   const [data, setData] = useState<(CollectionPage & { key: string }) | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [tags, setTags] = useState<TagCount[]>([])
@@ -85,7 +101,7 @@ function CollectionBody() {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   // Filtres, tri ou recherche changés : la sélection se vide. Elle ne survit qu'aux changements de page (lots de plus de 50).
-  const filterKey = JSON.stringify([q, sort, rarity, tagId])
+  const filterKey = JSON.stringify([q, sort, rarity, tagId, isNew])
   const [selectedFor, setSelectedFor] = useState(filterKey)
   if (selectedFor !== filterKey) {
     setSelectedFor(filterKey)
@@ -113,8 +129,9 @@ function CollectionBody() {
   const totalPages = Math.ceil((data?.total ?? 0) / LIMIT)
 
   useEffect(() => {
+    if (waiting) return
     let live = true
-    api<CollectionPage>(`/api/my-collection?${query}`)
+    api<CollectionPage>(`/api/my-collection${query}`)
       .then((r) => { if (live) setData({ ...r, key }) })
       .catch(() => { if (live) setFailedKey(key) })
     // Nouvelle requête : l'échec d'avant s'efface, une adresse qui avait échoué ne remontre pas l'erreur pendant sa relecture.
@@ -122,7 +139,7 @@ function CollectionBody() {
       live = false
       setFailedKey(null)
     }
-  }, [key, query])
+  }, [key, query, waiting])
 
   // Étiquettes du joueur et nombre de copies de chacune (PostgREST, comptage embarqué), pour « Toutes les étiquettes ».
   // Génération : une réponse tardive n'écrase pas des nombres plus frais.
@@ -140,8 +157,24 @@ function CollectionBody() {
     loadTags()
   }
 
-  // À chaque affichage (Activity compris) : étiquettes relues (le solde, par CollectionClient). Retour/Avancer : le champ reprend la recherche de l'adresse.
-  const onShow = useEffectEvent(loadTags)
+  // Visite (V3, Task 5b) : comptes de la coquille relus d'abord (n de « Nouvelles »), puis POST /seen, puis relus (le badge Collection retombe).
+  // Un échec de la visite (restriction, maintenance) est ignoré, sans toast : le compteur ne retombe simplement pas.
+  const visit = () => readBalance()
+    .then((shop) => {
+      setNewsCount(shop ? countText('/collection', shop.nav.counts.collection) : null)
+      return apiOnce<{ new_since?: unknown } | null>(seenKeys.current, 'seen', '/api/my-collection/seen', { method: 'POST' })
+    })
+    .then((r) => {
+      if (r && (r.new_since === null || typeof r.new_since === 'string')) setSince(r.new_since === null ? null : Date.parse(r.new_since))
+      void readBalance()
+    }, () => {})
+    .finally(() => setVisits((v) => v + 1))
+
+  // À chaque affichage (Activity compris) : visite, étiquettes relues. Retour/Avancer : le champ reprend la recherche de l'adresse.
+  const onShow = useEffectEvent(() => {
+    void visit()
+    loadTags()
+  })
   useEffect(() => {
     onShow()
     const onPop = () => {
@@ -175,7 +208,7 @@ function CollectionBody() {
   function onText(value: string) {
     setText(value)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => go({ q: value.trim() || null }, true), SEARCH_DELAY_MS)
+    timer.current = setTimeout(() => go({ q: value.trim() || null, new: null }, true), SEARCH_DELAY_MS)
   }
 
   const patchItem = (id: string, change: Partial<OwnedItem>) =>
@@ -235,43 +268,40 @@ function CollectionBody() {
     refocus.current = 0
     clearTimeout(timer.current)
     setText('')
-    go({ q: null, rarity: null, tag_id: null })
+    go({ q: null, rarity: null, tag_id: null, new: null })
   }
 
-  const filtered = !!(q || rarity.length || tagId)
+  const filtered = !!(q || rarity.length || tagId || isNew)
+  // Verrou d'échange au niveau de la carte (wm.card_locked) : toutes les copies d'une carte offerte dans un échange en attente.
+  const locked = (item: OwnedItem) => !!data?.pendingTradeCardIds?.includes(item.card_id)
 
   return (
     <>
+      <CollectionProgress version={reload} since={since} />
+
       <CollectionToolbar
         text={text}
         onText={onText}
         tagId={tagId}
-        onTag={(v) => go({ tag_id: v || null })}
+        onTag={(v) => go({ tag_id: v || null, new: null })}
         tags={tags}
         tagsFailed={tagsFailed}
         sort={sort}
-        onSort={(v) => go({ sort: v === 'rarity' ? null : v })}
+        onSort={(v) => go({ sort: v === 'rarity' ? null : v, new: null })}
         rarity={rarity}
-        onRarity={(v) => go({ rarity: v })}
+        onRarity={(v) => go({ rarity: v, new: null })}
         selecting={selecting}
         onSelecting={setSelectingMode}
+        news={isNew}
+        newsCount={newsCount}
+        // Vue exclusive : la presser efface recherche, raretés et étiquette ; pressée, elle ramène la collection entière.
+        onNews={() => {
+          clearTimeout(timer.current)
+          setText('')
+          go(isNew ? { new: null } : { new: '1', q: null, rarity: null, tag_id: null })
+        }}
+        pages={data && !stale ? { page, total: totalPages } : null}
       />
-
-      {selecting && (
-        <SelectionBar
-          ids={selected}
-          loading={stale}
-          onSelectAll={() => setSelected((s) => [...new Set([...s, ...items.map((x) => x.id)])])}
-          tags={tags}
-          tagsFailed={tagsFailed}
-          onTagged={refresh}
-          onDiscarded={(keep) => {
-            setSelected(keep)
-            refresh()
-            readBalance()
-          }}
-        />
-      )}
 
       {notice && <p role="alert" className="text-sm font-medium text-red-400">{notice}</p>}
 
@@ -306,10 +336,10 @@ function CollectionBody() {
       ) : !data ? (
         <Loading label="Chargement de la collection" />
       ) : items.length === 0 ? (
-        <div ref={empty} tabIndex={-1} className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-8 text-center outline-none">
+        <div ref={empty} tabIndex={-1} className="card-frame mx-auto flex w-full flex-col items-center gap-3 px-4 py-10 text-center outline-none md:py-14">
           {filtered ? (
             <>
-              <p className="font-semibold">Aucune carte ne correspond à ces filtres.</p>
+              <p className="font-semibold">{isNew ? 'Aucune nouvelle carte depuis ta dernière visite.' : 'Aucune carte ne correspond à ces filtres.'}</p>
               <button
                 type="button"
                 onClick={clearFilters}
@@ -320,15 +350,23 @@ function CollectionBody() {
             </>
           ) : (
             <>
-              <BookOpen className="size-8 text-[var(--color-accent)]" aria-hidden="true" />
-              <p className="text-lg font-semibold">Ta collection est vide</p>
+              {/* Éventail de trois dos (M .fan), décoratif. */}
+              <ul aria-hidden="true" className="mb-2 flex h-32 items-end justify-center">
+                {['-rotate-12', '-translate-y-3', 'rotate-12'].map((t, i) => (
+                  <li key={t} className={`mx-3 origin-[50%_120%] scale-125 drop-shadow-[0_10px_14px_rgb(0_0_0/0.6)] sm:mx-4 sm:scale-150 ${t} ${i === 1 ? 'z-10' : ''}`}>
+                    <CardBack size="mini" />
+                  </li>
+                ))}
+              </ul>
+              <p className="font-[family-name:var(--font-heading)] text-2xl font-extrabold">Ta collection est vide</p>
               <p className="text-sm text-[var(--color-foreground)]/70">Chaque paquet ouvert y range ses cartes.</p>
-              <Link
-                href="/pulls"
-                className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)]"
-              >
-                Ouvrir des paquets
-              </Link>
+              <div className="mt-2 flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center">
+                <Link href="/pulls" className={play}>Ouvrir des paquets</Link>
+                <Link href="/global-collection" className={line}>
+                  <Globe aria-hidden="true" className="size-4" />
+                  Voir toutes les cartes
+                </Link>
+              </div>
             </>
           )}
         </div>
@@ -338,6 +376,7 @@ function CollectionBody() {
             {items.map((item) => {
               const face = faceOf(item)
               const checked = selected.includes(item.id)
+              const lock = locked(item)
               return (
                 <div key={item.id} className="relative isolate group">
                   <Card
@@ -352,17 +391,35 @@ function CollectionBody() {
                     // Un objet par ouverture : une défausse tardive ne referme que la modale qui l'a lancée (voir onDiscarded).
                     onClick={selecting ? undefined : () => setOpen({ ...item })}
                   />
+                  {/* Arrivée depuis la visite d'avant (M .tile-new), dans l'enveloppe de la tuile, jamais une de plus. */}
+                  {arrivedSince(since, item.obtained_at) && (
+                    <span className="pointer-events-none absolute -top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-full bg-[var(--color-accent)] px-2.5 py-0.5 font-[family-name:var(--font-heading)] text-[10.5px] font-extrabold whitespace-nowrap text-[var(--color-accent-foreground)] shadow-[0_0_0_3px_var(--color-background)]">
+                      Nouvelle
+                    </span>
+                  )}
+                  {selecting && lock && (
+                    // M .pick-lock : ni vente ni défausse tant que l'échange attend (la case reste, aria-disabled, pour qui la cherche).
+                    <span
+                      id={`${uid}-lock-${item.id}`}
+                      className="pointer-events-none absolute -top-2 -right-2 z-[60] inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.5px] border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-2.5 text-xs font-semibold whitespace-nowrap shadow-[0_0_0_3px_var(--color-background)]"
+                    >
+                      <Lock aria-hidden="true" className="size-3.5" />
+                      En échange
+                      <span className="sr-only">, ni vente ni défausse tant que l&apos;échange attend</span>
+                    </span>
+                  )}
                   {selecting && (
                     // Toute la tuile coche la case ; l'anneau émeraude marque les cartes retenues.
-                    <label className={`absolute inset-0 z-50 cursor-pointer rounded-2xl ${checked ? 'ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-background)]' : ''}`}>
+                    <label className={`absolute inset-0 z-50 rounded-2xl ${lock ? 'cursor-not-allowed bg-[var(--color-background)]/55' : 'cursor-pointer'} ${checked ? 'ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-background)]' : ''}`}>
                       <span className="absolute top-2 left-1/2 inline-flex -translate-x-1/2 rounded-lg bg-black/65 p-1.5">
                         <input
                           type="checkbox"
                           checked={checked}
-                          // Grille périmée pendant une relecture : ses copies ne se sélectionnent pas.
-                          aria-disabled={stale}
-                          onChange={() => { if (!stale) setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id])) }}
+                          // Grille périmée pendant une relecture, ou copie en échange : elle ne se sélectionne pas.
+                          aria-disabled={stale || lock}
+                          onChange={() => { if (!stale && !lock) setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id])) }}
                           aria-label={face.wikipedia_title}
+                          aria-describedby={lock ? `${uid}-lock-${item.id}` : undefined}
                           className="size-5 cursor-pointer accent-[var(--color-accent)]"
                         />
                       </span>
@@ -381,6 +438,23 @@ function CollectionBody() {
             }}
           />
         </>
+      )}
+
+      {selecting && (
+        <SelectionBar
+          ids={selected}
+          loading={stale}
+          // Les copies en échange restent hors de la sélection (M .sel-all : « sauf les cartes en échange »).
+          onSelectAll={() => setSelected((s) => [...new Set([...s, ...items.filter((x) => !locked(x)).map((x) => x.id)])])}
+          tags={tags}
+          tagsFailed={tagsFailed}
+          onTagged={refresh}
+          onDiscarded={(keep) => {
+            setSelected(keep)
+            refresh()
+            readBalance()
+          }}
+        />
       )}
 
       {open && (

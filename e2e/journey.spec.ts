@@ -50,6 +50,8 @@ test('parcours M1 : inscription → code → paquet → collection → étiquett
   await expect(tiles).toHaveCount(1)
 
   await tiles.first().locator('h3 button').click()
+  // « Défausser », puis le « Défausser » du panneau de confirmation qui le remplace dans la modale.
+  await dialog.getByRole('button', { name: /^Défausser/ }).click()
   await dialog.getByRole('button', { name: /^Défausser/ }).click()
   await expect(dialog).toBeHidden()
   await expect(balance).toHaveText('1 wikibidou')

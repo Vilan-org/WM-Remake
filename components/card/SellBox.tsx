@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
+import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, wikibidous } from '@/lib/format'
+import { formatInt, formatTime, wikibidous } from '@/lib/format'
 import { rarityOf } from '@/lib/rarity'
 import { faceOf, type OwnedItem } from './CardModal'
 
@@ -14,9 +15,11 @@ import { faceOf, type OwnedItem } from './CardModal'
 const DURATIONS = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], [360, '6 h'], [720, '12 h']] as const
 
 // Réponse perdue ou 5xx : la vente a pu partir ; relancée telle quelle, elle garde sa clé et le serveur rejoue sa réponse (apiOnce).
-const UNSURE = 'La mise aux enchères n\'a pas été confirmée : la carte est peut-être déjà en vente. Relance-la telle quelle pour le savoir.'
+const UNSURE = 'La mise aux enchères n\'a pas été confirmée\u00a0: la carte est peut-être déjà en vente. Relance-la telle quelle pour le savoir.'
 
 type Sale = { base: number; duration: number }
+// GET /api/marketplace/mine (wm.market_mine) : ventes en cours et plafond du joueur (gratuit ou Pro).
+type Mine = { sellingCount: number; maxConcurrentAuctions: number }
 
 // Le serveur rejoue par (joueur, clé) sans lire le corps : une clé par corps entier et par taille de la pile (escrow_put garde l'id de la pile).
 // Hors du composant : après une issue inconnue, la relance à l'identique rejoue la réponse même si la boîte ou la modale a été fermée.
@@ -25,6 +28,8 @@ const keys = new Map<string, string>()
 type Props = {
   copy: OwnedItem
   onListed: () => void
+  // « Annuler » : la modale replie la boîte et rend le focus à « Mettre aux enchères ».
+  onCancel?: () => void
   // Issue inconnue : la copie est peut-être partie au séquestre, la grille se relit (comme la défausse).
   onUnsure?: () => void
   // Requête en cours : la modale garde la boîte ouverte, pour que son issue reste affichée.
@@ -32,13 +37,16 @@ type Props = {
 }
 
 // Boîte de vente de la modale (M3-24) : un formulaire, donc Entrée envoie ; vérification anti-bot comme /pulls (pulls-client.tsx:103-142).
-export function SellBox({ copy, onListed, onUnsure, onBusy }: Props) {
+export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
   const router = useRouter()
   const face = faceOf(copy)
   const label = rarityOf(face.rarity).label
   const [base, setBase] = useState('10')
   const [duration, setDuration] = useState(60)
+  // Ouverture de la boîte : la fin prévue en part (« vers »), le rendu reste pur.
+  const [openedAt] = useState(Date.now)
   const [market, setMarket] = useState<string | null>(null)
+  const [mine, setMine] = useState<Mine | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Vente à relancer une fois la vérification anti-bot passée.
@@ -57,12 +65,22 @@ export function SellBox({ copy, onListed, onUnsure, onBusy }: Props) {
     api<{ summary: Summary }>(`/api/marketplace/cards/${copy.card_id}/sales?scope=summary`).then(
       (r) => {
         const s = r.summary[face.rarity]
-        if (live) setMarket(`Marché · ${label} : ${s ? `${formatInt(s.average)} ${wikibidous(s.average)}` : 'aucune vente récente'}`)
+        if (live) setMarket(`Marché · ${label}\u00a0: ${s ? `${formatInt(s.average)} ${wikibidous(s.average)}` : 'aucune vente récente'}`)
       },
       (e) => { if (live) setMarket(userMessage(e, 'Le résumé du marché n\'a pas pu être lu.')) },
     )
     return () => { live = false }
   }, [copy.card_id, face.rarity, label])
+
+  // Rappel des ventes en cours ; une lecture en échec ou illisible n'affiche rien (la vente refusée au plafond le dira).
+  useEffect(() => {
+    let live = true
+    api<Mine | null>('/api/marketplace/mine').then(
+      (r) => { if (live && typeof r?.sellingCount === 'number' && typeof r.maxConcurrentAuctions === 'number') setMine(r) },
+      () => {},
+    )
+    return () => { live = false }
+  }, [])
 
   async function send({ base, duration }: Sale, token?: string) {
     if (inflight.current) return
@@ -139,16 +157,27 @@ export function SellBox({ copy, onListed, onUnsure, onBusy }: Props) {
             </button>
           ))}
         </div>
+        {/* Heure de fin à l'ouverture de la boîte, d'où « vers » ; durée de l'anti-snipe chiffrée à la Task 18 (O3). */}
+        <p className="mt-2 text-xs text-[var(--color-foreground)]/70">
+          Fin prévue vers {formatTime(new Date(openedAt + duration * 60_000).toISOString())}. Une mise dans les dernières secondes repousse la fin.
+        </p>
       </fieldset>
       {market && <p className="rounded-xl bg-[var(--color-surface-light)] px-3 py-2 text-sm font-medium">{market}</p>}
-      {/* aria-disabled et la garde de send() pendant la requête, jamais disabled (le focus tomberait sur body, D§7.0). */}
-      <button
-        type="submit"
-        aria-disabled={busy || undefined}
-        className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[var(--color-accent)] px-5 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80"
-      >
-        Lancer l&apos;enchère
-      </button>
+      {mine && (
+        <div className="flex items-center gap-3 text-xs font-semibold tabular-nums">
+          <span aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-surface-light)]">
+            <span className="block h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${Math.min(100, (mine.sellingCount / Math.max(1, mine.maxConcurrentAuctions)) * 100)}%` }} />
+          </span>
+          {formatInt(mine.sellingCount)} / {formatInt(mine.maxConcurrentAuctions)} ventes en cours
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={onCancel} className={`${ghost} justify-center`}>Annuler</button>
+        {/* aria-disabled et la garde de send() pendant la requête, jamais disabled (le focus tomberait sur body, D§7.0). */}
+        <button type="submit" aria-disabled={busy || undefined} className={`${primary} flex-1 justify-center sm:flex-none`}>
+          Lancer l&apos;enchère
+        </button>
+      </div>
       {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
       {verify && <Turnstile onToken={(t) => { if (t) void send(verify, t) }} />}
     </form>

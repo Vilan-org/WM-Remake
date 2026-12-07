@@ -10,7 +10,7 @@ export function ImageCredit({ credit }: { credit: Credit }) {
   const { file, image_author, image_license, license_url } = credit
   return (
     <p className="wrap-anywhere">
-      {'Image : '}
+      {'Image\u00a0: '}
       <a href={`https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file)}`} target="_blank" rel="noopener noreferrer" className={link}>
         {image_author || 'voir la page du fichier'}
       </a>

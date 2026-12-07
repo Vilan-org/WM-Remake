@@ -1,5 +1,6 @@
-import { CheckSquare } from 'lucide-react'
+import { CheckSquare, Clock } from 'lucide-react'
 import { RarityChips } from '@/components/ui/RarityChips'
+import { formatInt } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
 export type TagCount = { id: string; name: string; color: string | null; count: number }
@@ -20,12 +21,21 @@ type Props = {
   onRarity: (rarity: RarityCode[]) => void
   selecting: boolean
   onSelecting: (on: boolean) => void
+  // « Nouvelles · n » : n lu avant la visite (null : compte inconnu, la pastille n'en montre aucun) ; pressée, vue exclusive des arrivées.
+  news: boolean
+  newsCount: string | null
+  onNews: () => void
+  // Pagination du haut en texte (J17) : « Page x sur y », rien sur une seule page.
+  pages: { page: number; total: number } | null
 }
 
 const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
 
-// Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, raretés et mode sélection.
-export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting }: Props) {
+// Pastille de M (.pill.news) : la forme des pastilles de rareté, en accent ; pressée, accent plein (M .pill[aria-pressed]).
+const pill = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-4 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-colors hover:bg-[var(--color-accent)]/20 aria-pressed:border-[var(--color-accent)] aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
+
+// Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, mode sélection ; puis « Nouvelles », raretés et page.
+export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting, news, newsCount, onNews, pages }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -57,7 +67,18 @@ export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed
           Sélectionner
         </button>
       </div>
-      <RarityChips value={rarity} onChange={onRarity} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" aria-pressed={news} onClick={onNews} className={pill}>
+          <Clock aria-hidden="true" className="size-4 text-[var(--color-accent-light)]" />
+          {newsCount === null ? 'Nouvelles' : `Nouvelles · ${newsCount}`}
+        </button>
+        <RarityChips value={rarity} onChange={onRarity} />
+        {pages && pages.total > 1 && (
+          <p className="ml-auto text-sm text-[var(--color-foreground)]/80 tabular-nums">
+            Page <b className="font-bold text-[var(--color-foreground)]">{formatInt(pages.page + 1)}</b> sur {formatInt(pages.total)}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

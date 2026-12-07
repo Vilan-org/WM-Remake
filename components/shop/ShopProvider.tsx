@@ -12,7 +12,8 @@ import type { ShopState } from '@/lib/shop'
 type Shop = {
   state: ShopState | null
   failed: boolean
-  reload: () => Promise<void>
+  // Relit l'état ; rend la lecture (null en échec), pour qui doit lire les comptes avant d'agir (« Nouvelles » de la Collection).
+  reload: () => Promise<ShopState | null>
   setBalance: (b: number) => void
   openShop: () => void
 }
@@ -64,7 +65,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     }
     return next
   }, [])
-  const reload = useCallback(async () => { await read() }, [read])
+  const reload = useCallback(() => read(), [read])
   const setBalance = useCallback((b: number) => {
     const s = current.current
     // Rien à corriger tant qu'aucune lecture n'a réussi : on relit.

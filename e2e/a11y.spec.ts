@@ -334,6 +334,16 @@ test('axe /collection, modale de carte ouverte', async ({ page, login }) => {
   await expectNoSeriousViolations(page)
 })
 
+test('axe /collection, confirmation de la défausse dans la modale de carte', async ({ page, login }) => {
+  await collection(page, login)
+  await page.locator('div.relative.isolate.group h3 button').first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: /^Défausser/ }).click()
+  await expect(dialog.getByRole('group', { name: /^Défausser/ })).toBeVisible()
+  await settled(page)
+  await expectNoSeriousViolations(page)
+})
+
 test('axe /collection, liste d\'étiquettes ouverte', async ({ page, login }) => {
   await collection(page, login)
   await page.locator('div.relative.isolate.group h3 button').first().click()
