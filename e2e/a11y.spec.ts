@@ -527,27 +527,40 @@ from generate_series(1, 10) i`, { me: me.uid, f: friend.uid })
   }
 })
 
-test('axe /battle : une bataille par onglet (en attente, retirée), puis l\'aide ouverte', async ({ page, login }) => {
+test('axe /battle : en attente, défi reçu et duel sous « En cours », retirée sous « Terminées » ; la modale « Défier un ami », le défi reçu, l\'aide', async ({ page, login }) => {
   const me = await login()
-  const [a, b] = [makePlayer(), makePlayer()]
+  const [a, b, c, d] = [makePlayer(), makePlayer(), makePlayer(), makePlayer()]
   try {
-    befriend(me, a)
-    befriend(me, b)
+    for (const f of [a, b, c, d]) befriend(me, f)
     sql(`select wm.battle_create(:'me', :'a') \\g /dev/null
 select wm.battle_create(:'me', :'b') ->> 'id' as id \\gset
-select from wm.battle_action(:'me', :'id', 'withdraw_invite')`, { me: me.uid, a: a.uid, b: b.uid })
+select from wm.battle_action(:'me', :'id', 'withdraw_invite') \\g /dev/null
+select wm.battle_create(:'c', :'me')`, { me: me.uid, a: a.uid, b: b.uid, c: c.uid })
+    // Le duel mis en scène : d attaque, je défends.
+    duel(d, me, 'quiz')
     await page.goto('/battle')
     await page.locator(READY['/battle']).waitFor()
-    for (const name of ['En cours', 'Terminées']) {
+    // En cours : la ligne vers a et « Répondre » du duel (le défi de c ouvre son dialogue) ; Terminées : la bataille retirée.
+    for (const [name, links] of [['En cours', 2], ['Terminées', 1]] as const) {
       await page.getByRole('tab', { name }).click()
-      await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(1)
+      await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(links)
       await expectNoSeriousViolations(page)
     }
+    await page.getByRole('tab', { name: 'En cours' }).click()
+    await expect(page.getByRole('article', { name: `Contre ${d.username}` })).toBeVisible()
+    await page.getByRole('button', { name: 'Défier un ami' }).click()
+    await expect(page.getByRole('dialog', { name: 'Défier un ami' }).getByRole('radio')).toHaveCount(1)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('tabpanel').getByRole('button', { name: `Contre ${c.username}` }).click()
+    await expect(page.getByRole('dialog', { name: `Défi de ${c.username}` })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
     await expect(page.getByRole('dialog', { name: 'Comment ça marche ?' })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
-    sql(`delete from auth.users where id in (:'me', :'a', :'b')`, { me: me.uid, a: a.uid, b: b.uid })
+    sql(`delete from auth.users where id in (:'me', :'a', :'b', :'c', :'d')`, { me: me.uid, a: a.uid, b: b.uid, c: c.uid, d: d.uid })
   }
 })
 

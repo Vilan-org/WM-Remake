@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { DeckSlots } from '@/components/battle/DeckSlots'
 import { QuizForm, type Verdict } from '@/components/battle/QuizForm'
-import { allows, isOpen, toFace, type AnswerResult, type Battle, type BattleDetail, type PendingAttack, type Turn } from '@/components/battle/types'
+import { allows, isOpen, readable, toFace, type Battle, type PendingAttack, type Reply, type Turn } from '@/components/battle/types'
 import { Card } from '@/components/card/Card'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
@@ -26,16 +26,12 @@ const ARENA_UNSURE = `${UNSURE} La bataille se met à jour.`
 const hint = 'text-sm text-[var(--color-foreground)]/70'
 const stateLine = 'font-semibold outline-none wrap-anywhere'
 type Action = 'accept' | 'decline' | 'withdraw_invite' | 'forfeit' | 'submit_deck' | 'submit_attack' | 'submit_single_answer'
-type Reply = BattleDetail & Partial<AnswerResult>
 type Question = PendingAttack['questions'][number]
 type Source = { title: string; url: string }
 // Retour de la dernière réponse, pris à l'envoi (question, h3, source) : affiché devant l'état relu jusqu'à « Continuer ».
 type Answered = { question: Question; k: number; n: number; source: Source | null; verdict: Verdict }
 // Cible du focus : le h2 de l'arène, la ligne d'état de l'écran, son premier contrôle utile, le retour d'une réponse.
 type Target = 'head' | 'line' | 'first' | 'verdict'
-
-const readable = (r: unknown): r is Reply =>
-  typeof (r as Reply | null)?.battle?.id === 'string' && typeof (r as Reply | null)?.battle?.status === 'string'
 
 // Écran affiché à `me` : sa clé change quand ce qu'il a sous les yeux change (pas le compte des réponses vu par l'attaquant).
 function screenOf(b: Battle, me: string): string {

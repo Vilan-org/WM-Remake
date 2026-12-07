@@ -26,6 +26,8 @@ export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// line en rouge (M .btn-danger : « Refuser » un défi) : red-300 sur red-400 à 8 % (lib/contrast.test.ts) ; le rouge plein reste à danger.
+export const dangerLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-red-400/50 bg-red-400/8 text-red-300 hover:bg-red-400/16')
 // line en violet (M .pro-line : « Voir l'abonnement » du Paquet PRO du jour), violet-300 sur le panneau (lib/contrast.test.ts).
 export const proLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-violet-400/55 text-violet-300 hover:bg-violet-500/15')
 // ghost en petit texte, toujours 44 px de haut.

@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makeGuild, makePlayer, routeOnce, sql, test } from './fixtures'
+import { formatInt } from '../lib/format.ts'
+import { befriend, cookieFor, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (batailles, decks, amitiés, grand livre et
 // notifications suivent en cascade).
 const trash: string[] = []
-// Cible de 44 px à 0,01 près : la mise en page tombe parfois juste sous le pixel (43,99998 px, CI run 41034418031), comme profile.spec.ts.
-const MIN_TARGET = 44 - 0.01
 test.afterEach(() => void sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: trash.splice(0).join(',') }))
 
 type User = { uid: string; username: string }
@@ -48,42 +47,77 @@ async function open(page: Page) {
 const settle = (page: Page) => page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
 const reads = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/battles'
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/battles'
+const shopReads = (r: Request) => new URL(r.url()).pathname === '/api/shop'
 // Cache Components garde les pages quittées dans le DOM (display: none) : seul le visible compte.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
-const region = (page: Page, name: string) => page.getByRole('region', { name })
-const friendRow = (page: Page, u: User) => region(page, 'Défier un ami').getByRole('listitem').filter({ hasText: u.username })
 const tab = (page: Page, name: string) => page.getByRole('tab', { name })
+// Lignes de l'onglet choisi qui mènent à l'arène (le défi reçu, lui, ouvre son dialogue : row()).
 const battles = (page: Page) => page.getByRole('tabpanel').getByRole('link')
+const row = (page: Page, u: User) => page.getByRole('tabpanel').getByRole('button', { name: `Contre ${u.username}` })
 const toasts = (page: Page) => page.locator('#wm-toasts')
 const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const LIMIT = 'Limite quotidienne de défis atteinte'
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 
-test('sans ami : h1 et titre, « Aucun ami à défier. » et le lien « Amis », « 0 / 3 défis aujourd\'hui » ; GET /api/battles porte le fuseau du navigateur', async ({ page, login }) => {
+// Modale « Défier un ami » (panneau « Défis du jour ») : l'ami en radio, « Voir la bataille » à la place d'un ami déjà en bataille.
+const defier = (page: Page) => page.getByRole('button', { name: 'Défier un ami' })
+const modal = (page: Page) => page.getByRole('dialog', { name: 'Défier un ami' })
+const radio = (page: Page, u: User) => modal(page).getByRole('radio', { name: u.username, exact: true })
+const envoyer = (page: Page) => modal(page).getByRole('button', { name: 'Envoyer le défi' })
+// Étapes d'un bloc « Ensuite » ou « Si tu acceptes » (section nommée par son titre).
+const steps = (page: Page, name: string) => page.getByRole('region', { name }).getByRole('listitem')
+async function openModal(page: Page) {
+  await defier(page).click()
+  await expect(modal(page)).toBeVisible()
+}
+// Défi par la modale (Task 11a) : ouvrir « Défier un ami », cocher l'ami, « Envoyer le défi » (au clavier : focus et Entrée).
+async function challengeVia(page: Page, u: User) {
+  await openModal(page)
+  await radio(page, u).check()
+  await press(envoyer(page))
+}
+// Règles lues par la page, surchargées dans la seule réponse de cette page (jamais wm.config : les workers partagent la base).
+async function rulesAs(page: Page, rules: Record<string, number>) {
+  await page.route('**/api/battles', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const res = await r.fetch()
+    const body = await res.json()
+    await r.fulfill({ response: res, json: { ...body, rules: { ...body.rules, ...rules } } })
+  })
+}
+
+test('sans ami : h1 et titre, « 0 / 3 défis aujourd\'hui » ; la modale dit « Aucun ami à défier. » avec le lien « Amis », sans « Envoyer le défi » ; GET /api/battles porte le fuseau du navigateur', async ({ page, login }) => {
   await viewer(login)
   const read = page.waitForRequest(reads)
   await open(page)
   expect(await (await read).headerValue('x-wiki-calendar-tz')).toBe(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone))
   await expect(h1(page)).toHaveText('Bataille')
   await expect(page).toHaveTitle(/^Bataille — /)
-  const section = region(page, 'Défier un ami')
-  await expect(section).toContainText('Aucun ami à défier.')
-  await expect(section).toContainText('Ajoute des amis depuis la page Amis.')
-  await expect(section.getByRole('link', { name: 'Amis', exact: true })).toHaveAttribute('href', '/friends')
   await expect(page.getByText('0 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
   await expect(page.getByText(/^Nouveaux défis à/)).toHaveCount(0)
   await expect(page.getByRole('tabpanel')).toHaveText('Aucune bataille en cours.')
+  await openModal(page)
+  await expect(modal(page)).toContainText('Aucun ami à défier.')
+  await expect(modal(page)).toContainText('Ajoute des amis depuis la page Amis.')
+  await expect(modal(page).getByRole('link', { name: 'Amis', exact: true })).toHaveAttribute('href', '/friends')
+  await expect(envoyer(page)).toHaveCount(0)
+  await expect(modal(page).getByRole('heading', { name: 'Ensuite' })).toHaveCount(0)
 })
 
-test('un ami, au clavier : « Défier » → /battle/<id>, le toast, une bataille en base ; relue à l\'affichage (lien « Amis » puis goBack) : « 1 / 3 défis aujourd\'hui », « Voir la bataille », « Contre <ami> » en attente', async ({ page, login }) => {
+test('un ami, au clavier : « Défier un ami » → la modale, l\'ami coché, « Ensuite » à son nom ; « Envoyer le défi » → /battle/<id>, le toast, une bataille en base ; relue à l\'affichage (lien « Amis » puis goBack) : « 1 / 3 défis aujourd\'hui », « Voir la bataille » dans la modale, « Contre <ami> » en attente', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   await open(page)
-  await expect(friendRow(page, friend).getByRole('link', { name: friend.username })).toHaveAttribute('href', `/profile/${encodeURIComponent(friend.username)}`)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).focus()
-  await page.keyboard.press('Enter')
+  await press(defier(page))
+  await expect(modal(page).getByRole('heading', { level: 2, name: 'Défier un ami' })).toBeVisible()
+  await expect(modal(page)).toContainText('Défi 1 / 3 aujourd\'hui')
+  await expect(modal(page).getByRole('radiogroup', { name: 'Choisis un ami' })).toBeVisible()
+  // Seul ami libre : déjà choisi, comme la maquette.
+  await expect(radio(page, friend)).toBeChecked()
+  await expect(steps(page, 'Ensuite').first()).toHaveText(`${friend.username} a 24 h pour accepter, sinon le défi expire.`)
+  await press(envoyer(page))
   await expect(page).toHaveURL(BATTLE_URL)
   // Navigation client vers l'arène : le toast survit (un rechargement complet l'emporterait).
   await expect(page.getByText(`En attente de la réponse de ${friend.username}.`, { exact: true })).toBeVisible()
@@ -95,6 +129,8 @@ test('un ami, au clavier : « Défier » → /battle/<id>, le toast, une bataill
   // PF1 : l'arène et son « Retour aux batailles » arrivent avec la Task 13 ; la relecture à l'affichage passe par le lien « Amis ».
   await page.goBack()
   await expect(page).toHaveURL('/battle')
+  // La modale fermée en quittant la page (Activity) : on ne la retrouve pas ouverte.
+  await expect(modal(page)).toHaveCount(0)
   const nav = page.locator('nav a[href="/friends"]').first()
   await hydrated(nav)
   // Marqueur du document : un rechargement complet l'efface, et la page gardée par Activity avec lui.
@@ -107,39 +143,102 @@ test('un ami, au clavier : « Défier » → /battle/<id>, le toast, une bataill
   expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
   await reread
   await expect(page.getByText('1 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
-  await expect(friendRow(page, friend).getByRole('link', { name: 'Voir la bataille' })).toHaveAttribute('href', `/battle/${id}`)
-  await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toHaveCount(0)
   await expect(tab(page, 'En cours')).toHaveAttribute('aria-selected', 'true')
   await expect(battles(page)).toHaveCount(1)
   await expect(battles(page)).toHaveAttribute('href', `/battle/${id}`)
   await expect(battles(page)).toContainText(`Contre ${friend.username}`)
   await expect(battles(page)).toContainText(`En attente de ${friend.username}`)
+  await expect(battles(page).locator('time').first()).toHaveText('à l\'instant')
+  await openModal(page)
+  await expect(modal(page).getByRole('link', { name: 'Voir la bataille' })).toHaveAttribute('href', `/battle/${id}`)
+  await expect(modal(page).getByRole('link', { name: 'Voir la bataille' })).toHaveAccessibleName(`${friend.username} Voir la bataille`)
+  await expect(radio(page, friend)).toHaveCount(0)
+  // Aucun ami libre : ni « Ensuite » ni « Envoyer le défi ».
+  await expect(envoyer(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(modal(page)).toHaveCount(0)
+  await expect(defier(page)).toBeFocused()
 })
 
-test('quota atteint (3 défis du jour posés par sql) : « Défier » en aria-disabled et décrit, « Nouveaux défis à <heure> » ; un clic n\'envoie aucun POST', async ({ page, login }) => {
+test('modale à deux amis, l\'un déjà en bataille : un seul radio (l\'autre), « Voir la bataille » pour le premier ; cocher change le nom de « Ensuite » ; « Fermer le défi » rend le focus à « Défier un ami »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [busy, free, other] = [player(), player(), player()]
+  for (const f of [busy, free, other]) befriend(me, f)
+  const id = challenge(busy, me)
+  await open(page)
+  await openModal(page)
+  await expect(modal(page).getByRole('radio')).toHaveCount(2)
+  await expect(radio(page, busy)).toHaveCount(0)
+  const see = modal(page).getByRole('link', { name: 'Voir la bataille' })
+  await expect(see).toHaveAttribute('href', `/battle/${id}`)
+  await expect(see).toHaveAccessibleName(`${busy.username} Voir la bataille`)
+  await radio(page, other).check()
+  await expect(steps(page, 'Ensuite').first()).toHaveText(`${other.username} a 24 h pour accepter, sinon le défi expire.`)
+  await radio(page, free).check()
+  await expect(steps(page, 'Ensuite').first()).toHaveText(`${free.username} a 24 h pour accepter, sinon le défi expire.`)
+  await modal(page).getByRole('button', { name: 'Fermer le défi' }).click()
+  await expect(modal(page)).toHaveCount(0)
+  await expect(defier(page)).toBeFocused()
+  // « Annuler » ferme aussi, sans rien envoyer.
+  await openModal(page)
+  await modal(page).getByRole('button', { name: 'Annuler' }).click()
+  await expect(modal(page)).toHaveCount(0)
+  expect(count(me, free)).toBe('0')
+})
+
+test('« Ensuite » et « Si tu acceptes » : chiffres lus des règles (invite_ttl_h 48, 5 questions par la réponse de la page), jamais en dur ; celui qui défie attaque d\'abord', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [friend, from] = [player(), player()]
+  befriend(me, friend)
+  befriend(me, from)
+  challenge(from, me)
+  await rulesAs(page, { invite_ttl_h: 48, questions: 5 })
+  await open(page)
+  await openModal(page)
+  await radio(page, friend).check()
+  await expect(modal(page).getByRole('heading', { level: 3, name: 'Ensuite' })).toBeVisible()
+  await expect(steps(page, 'Ensuite')).toHaveText([
+    `${friend.username} a 48 h pour accepter, sinon le défi expire.`,
+    'Vous choisissez chacun 3 cartes différentes. Tes PV sont la somme de leurs DEF.',
+    'Les quiz se préparent, puis vous attaquez à tour de rôle (toi d\'abord), une carte pas encore utilisée par tour.',
+    'Ton adversaire répond à 5 questions sur l\'article de ta carte : chaque erreur lui coûte ATK ÷ 5 PV.',
+  ])
+  await page.keyboard.press('Escape')
+  await row(page, from).click()
+  const dialog = page.getByRole('dialog', { name: `Défi de ${from.username}` })
+  await expect(dialog.getByRole('heading', { level: 3, name: 'Si tu acceptes' })).toBeVisible()
+  await expect(steps(page, 'Si tu acceptes')).toHaveText([
+    'Vous choisissez chacun 3 cartes différentes. Tes PV sont la somme de leurs DEF.',
+    `Les quiz se préparent, puis vous attaquez à tour de rôle (${from.username} d'abord), une carte pas encore utilisée par tour.`,
+    'Ton adversaire répond à 5 questions sur l\'article de ta carte : chaque erreur lui coûte ATK ÷ 5 PV.',
+  ])
+})
+
+test('quota atteint (3 défis du jour posés par sql) : « Défier un ami » en aria-disabled et décrit, « Nouveaux défis à <heure> », « Voir l\'abonnement » ; un clic n\'ouvre rien et n\'envoie aucun POST', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
-  // Un défi retiré compte (M5a-12) ; la ligne de l'ami garde « Défier ».
+  // Un défi retiré compte (M5a-12).
   for (let i = 0; i < 3; i++) act(me, challenge(me, friend), 'withdraw_invite')
   await open(page)
   await expect(page.getByText('3 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
   await expect(page.getByText(/^Nouveaux défis à \d{2}:\d{2}$/)).toBeVisible()
-  const button = friendRow(page, friend).getByRole('button', { name: 'Défier' })
+  const button = defier(page)
   await expect(button).toHaveAttribute('aria-disabled', 'true')
   await expect(button).toHaveAccessibleDescription(/Tu as utilisé tes 3 défis du jour\.$/)
-  // Quota gratuit épuisé : le lien vers l'abonnement suit la phrase (hors d'elle, qui décrit « Défier »).
+  // Quota gratuit : le lien vers l'abonnement (hors de la phrase, qui décrit « Défier un ami »).
   await expect(page.getByRole('button', { name: 'Voir l\'abonnement' })).toBeVisible()
   const sent = page.waitForRequest(posts, { timeout: 1_500 }).then(() => true, () => false)
   // Playwright tient aria-disabled pour inactif et attendrait : le clic est forcé, comme celui d'un joueur.
   await button.click({ force: true })
   await page.keyboard.press('Enter')
   expect(await sent, 'POST /api/battles envoyé malgré le quota atteint').toBe(false)
+  await expect(modal(page)).toHaveCount(0)
   await expect(page).toHaveURL('/battle')
   expect(count(me, friend)).toBe('3')
 })
 
-test('refus 429 forcé : l\'alerte « Limite quotidienne de défis atteinte » dans « Défier un ami », aucune bataille, la page reste', async ({ page, login }) => {
+test('refus 429 forcé : l\'alerte « Limite quotidienne de défis atteinte » dans la modale, aucune bataille, la page reste', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
@@ -147,12 +246,12 @@ test('refus 429 forcé : l\'alerte « Limite quotidienne de défis atteinte » d
   await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 429, json: { status: 429, error: LIMIT, message: LIMIT } }),
     (r) => r.request().method() === 'POST')
   const reread = page.waitForResponse((r) => reads(r.request()) && r.status() === 200)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
-  await expect(region(page, 'Défier un ami').getByRole('alert')).toHaveText(LIMIT)
+  await challengeVia(page, friend)
+  await expect(modal(page).getByRole('alert')).toHaveText(LIMIT)
   // Le quota relu n'est pas atteint (en vrai : la borne de 2 × limite sur 24 h) : l'alerte reste jusqu'au défi suivant.
   await reread
   await settle(page)
-  await expect(region(page, 'Défier un ami').getByRole('alert')).toHaveText(LIMIT)
+  await expect(modal(page).getByRole('alert')).toHaveText(LIMIT)
   await expect(page).toHaveURL('/battle')
   expect(count(me, friend)).toBe('0')
 })
@@ -167,8 +266,8 @@ test('refus 429 de la borne glissante (quota du jour sous la limite) : passé re
   await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 429,
     json: { status: 429, error: LIMIT, message: LIMIT, retry_after: new Date(until).toISOString() } }), (r) => r.request().method() === 'POST')
   const reread = page.waitForResponse((r) => reads(r.request()) && r.status() === 200)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
-  const alert = region(page, 'Défier un ami').getByRole('alert')
+  await challengeVia(page, friend)
+  const alert = modal(page).getByRole('alert')
   await expect(alert).toHaveText(LIMIT)
   await reread
   // retry_after passé (l'heure du serveur, estimée par l'en-tête Date à la seconde près, retarde d'une seconde au plus).
@@ -202,7 +301,8 @@ test('session illisible (getSession nul) : les batailles en échec ; session rev
   await press(failed.locator('xpath=..').getByRole('button', { name: 'Réessayer' }))
   await expect(tab(page, 'En cours')).toHaveAttribute('aria-selected', 'true')
   await expect(tab(page, 'En cours')).toBeFocused()
-  await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toBeVisible()
+  await openModal(page)
+  await expect(radio(page, friend)).toBeVisible()
 })
 
 test('refus du quota par le serveur (atteint ailleurs après la lecture) : l\'alerte reste tant que le quota relu est atteint ; passé Pro, le poll le relit sous la limite → l\'alerte tombe', async ({ page, login }) => {
@@ -211,19 +311,22 @@ test('refus du quota par le serveur (atteint ailleurs après la lecture) : l\'al
   befriend(me, friend)
   await page.clock.install()
   await open(page)
-  // Trois défis posés ailleurs (un autre onglet) après la lecture : la page montre encore 0 / 3 et « Défier » actif.
+  // Trois défis posés ailleurs (un autre onglet) après la lecture : la page montre encore 0 / 3 et « Défier un ami » actif.
   for (let i = 0; i < 3; i++) act(me, challenge(me, friend), 'withdraw_invite')
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
-  const alert = region(page, 'Défier un ami').getByRole('alert')
+  await challengeVia(page, friend)
+  const alert = modal(page).getByRole('alert')
   await expect(alert).toHaveText(LIMIT)
   await expect(page.getByText('3 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
-  await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(envoyer(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(envoyer(page)).toHaveAccessibleDescription(/Tu as utilisé tes 3 défis du jour\.$/)
+  await expect(defier(page)).toHaveAttribute('aria-disabled', 'true')
   await settle(page)
   await expect(alert).toHaveText(LIMIT)
   sql(`update public.profiles set is_pro = true where id = :'uid'`, { uid: me.uid })
   await page.clock.runFor(15_000)
   await expect(page.getByText('3 / 10 défis aujourd\'hui', { exact: true })).toBeVisible()
   await expect(alert).toHaveCount(0)
+  await expect(envoyer(page)).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 // Le POST atteint le serveur, sa réponse est perdue (500) ; puis la seule relecture qui suit l'échec est retenue jusqu'à release() (sans
@@ -244,33 +347,32 @@ async function lostReply(page: Page): Promise<() => void> {
   return release
 }
 
-test('issue incertaine (bataille créée, réponse 500) : l\'alerte UNSURE dans « Défier un ami », sans toast ; la relecture relâchée → « Voir la bataille » focalisé, l\'alerte tombe, une seule bataille ; retirée ensuite, la ligne revient à « Défier » sans l\'alerte', async ({ page, login }) => {
+test('issue incertaine (bataille créée, réponse 500) : l\'alerte UNSURE dans la modale, sans toast ; la relecture relâchée → « Voir la bataille » focalisé, l\'alerte tombe, une seule bataille ; retirée ensuite, l\'ami revient en radio sans l\'alerte', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   await page.clock.install()
   await open(page)
   const release = await lostReply(page)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).focus()
-  await page.keyboard.press('Enter')
-  const alert = region(page, 'Défier un ami').getByRole('alert')
+  await challengeVia(page, friend)
+  const alert = modal(page).getByRole('alert')
   await expect(alert).toHaveText(UNSURE)
   await expect(page).toHaveURL('/battle')
   await expect(toasts(page).locator('p')).toHaveCount(0)
   release()
-  const see = friendRow(page, friend).getByRole('link', { name: 'Voir la bataille' })
+  const see = modal(page).getByRole('link', { name: 'Voir la bataille' })
   await expect(see).toBeFocused()
   await expect(alert).toBeHidden()
   expect(count(me, friend)).toBe('1')
   // L'issue incertaine est effacée, pas masquée : la ligne qui change encore (défi retiré, lu au poll) ne la fait pas revenir.
   act(me, battleOf(me), 'withdraw_invite')
   await page.clock.runFor(15_000)
-  await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toBeVisible()
+  await expect(radio(page, friend)).toBeVisible()
   await settle(page)
   await expect(alert).toHaveCount(0)
 })
 
-test('issue incertaine, défi jamais arrivé (500 sans le serveur) : la relecture ne montre aucune bataille, l\'alerte reste ; « Défier » de nouveau → la même Idempotency-Key, la bataille créée', async ({ page, login }) => {
+test('issue incertaine, défi jamais arrivé (500 sans le serveur) : la relecture ne montre aucune bataille, l\'alerte reste ; « Envoyer le défi » de nouveau → la même Idempotency-Key, la bataille créée', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
@@ -278,30 +380,30 @@ test('issue incertaine, défi jamais arrivé (500 sans le serveur) : la relectur
   await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'POST')
   const first = page.waitForRequest(posts)
   const reread = page.waitForResponse((r) => reads(r.request()) && r.status() === 200)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
+  await challengeVia(page, friend)
   const key = await (await first).headerValue('idempotency-key')
   await reread
   await settle(page)
-  const alert = region(page, 'Défier un ami').getByRole('alert')
+  const alert = modal(page).getByRole('alert')
   await expect(alert).toHaveText(UNSURE)
   expect(count(me, friend)).toBe('0')
   const second = page.waitForRequest(posts)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
+  await envoyer(page).click()
   expect(await (await second).headerValue('idempotency-key')).toBe(key)
   await expect(page).toHaveURL(BATTLE_URL)
   expect(count(me, friend)).toBe('1')
 })
 
-test('issue incertaine, bataille créée puis refusée avant toute relecture : la ligne garde « Défier », l\'alerte reste ; « Défier » de nouveau → une clé neuve et une seconde bataille, jamais le 201 rejoué de la première', async ({ page, login }) => {
+test('issue incertaine, bataille créée puis refusée avant toute relecture : l\'ami reste en radio, l\'alerte reste ; « Envoyer le défi » de nouveau → une clé neuve et une seconde bataille, jamais le 201 rejoué de la première', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   await open(page)
   const release = await lostReply(page)
   const first = page.waitForRequest(posts)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
+  await challengeVia(page, friend)
   const key = await (await first).headerValue('idempotency-key')
-  const alert = region(page, 'Défier un ami').getByRole('alert')
+  const alert = modal(page).getByRole('alert')
   await expect(alert).toHaveText(UNSURE)
   const old = battleOf(me)
   act(friend, old, 'decline')
@@ -309,15 +411,16 @@ test('issue incertaine, bataille créée puis refusée avant toute relecture : l
   // Relecture appliquée : le défi refusé compte au quota et passe sous « Terminées ».
   await expect(page.getByText('1 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
   await expect(alert).toHaveText(UNSURE)
+  await expect(radio(page, friend)).toBeChecked()
   const second = page.waitForRequest(posts)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
+  await envoyer(page).click()
   expect(await (await second).headerValue('idempotency-key')).not.toBe(key)
   await expect(page).toHaveURL(BATTLE_URL)
   expect(new URL(page.url()).pathname).not.toBe(`/battle/${old}`)
   expect(count(me, friend)).toBe('2')
 })
 
-test('réponse du défi arrivée après un départ vers « Amis » : le joueur reste sur /friends, le toast dit le défi envoyé', async ({ page, login }) => {
+test('réponse du défi arrivée après un départ vers « Amis » (modale fermée par Échap) : le joueur reste sur /friends, le toast dit le défi envoyé', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
@@ -331,8 +434,10 @@ test('réponse du défi arrivée après un départ vers « Amis » : le joueur r
   const nav = page.locator('nav a[href="/friends"]').first()
   await hydrated(nav)
   const sent = page.waitForRequest(posts)
-  await friendRow(page, friend).getByRole('button', { name: 'Défier' }).click()
+  await challengeVia(page, friend)
   await sent
+  await page.keyboard.press('Escape')
+  await expect(modal(page)).toHaveCount(0)
   await nav.click()
   await expect(page).toHaveURL('/friends')
   const answered = page.waitForResponse((r) => posts(r.request()))
@@ -342,6 +447,96 @@ test('réponse du défi arrivée après un départ vers « Amis » : le joueur r
   expect(await page.waitForURL(BATTLE_URL, { timeout: 1_500 }).then(() => true, () => false), 'la réponse tardive a emmené le joueur vers l\'arène').toBe(false)
   await expect(page).toHaveURL('/friends')
   expect(count(me, friend)).toBe('1')
+})
+
+test('défi reçu : la ligne « Défi reçu : à toi de répondre » ouvre « Défi de <pseudo> » (reçu à l\'instant, l\'encart, l\'échéance) ; « Refuser » → la modale fermée, la bataille sous « Terminées » en « Annulée », la boutique relue', async ({ page, login }) => {
+  const me = await viewer(login)
+  const from = player()
+  befriend(me, from)
+  const id = challenge(from, me)
+  await open(page)
+  await expect(row(page, from)).toContainText('Défi reçu : à toi de répondre')
+  await expect(row(page, from)).toHaveAttribute('aria-haspopup', 'dialog')
+  await expect(row(page, from).locator('time').last()).toHaveText(/^\d+h \d\dm \d\ds$/)
+  await press(row(page, from))
+  const dialog = page.getByRole('dialog', { name: `Défi de ${from.username}` })
+  await expect(dialog).toContainText('reçu à l\'instant')
+  await expect(dialog).toContainText(`${from.username} te défie en bataille`)
+  await expect(dialog.locator('time[datetime]').last()).toHaveText(/^\d+h \d\dm \d\ds$/)
+  const shop = page.waitForRequest(shopReads)
+  await press(dialog.getByRole('button', { name: 'Refuser' }))
+  await expect(dialog).toHaveCount(0)
+  await shop
+  expect(sql(`select status from public.battles where id = :'id'`, { id })).toBe('cancelled')
+  await expect(page.getByRole('tabpanel')).toHaveText('Aucune bataille en cours.')
+  await expect(page.getByRole('tabpanel').getByText('Aucune bataille en cours.', { exact: true })).toBeFocused()
+  await tab(page, 'Terminées').click()
+  await expect(battles(page)).toHaveCount(1)
+  await expect(battles(page).getByText('Annulée', { exact: true })).toBeVisible()
+})
+
+test('défi reçu, « Accepter le défi » → l\'arène au choix des cartes ; refus du serveur (défi retiré entre-temps) → l\'alerte dans la modale', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [from, gone] = [player(), player()]
+  befriend(me, from)
+  befriend(me, gone)
+  const id = challenge(from, me)
+  const old = challenge(gone, me)
+  await open(page)
+  act(gone, old, 'withdraw_invite')
+  await row(page, gone).click()
+  const refused = page.getByRole('dialog', { name: `Défi de ${gone.username}` })
+  await refused.getByRole('button', { name: 'Accepter le défi' }).click()
+  await expect(refused.getByRole('alert')).not.toBeEmpty()
+  await expect(page).toHaveURL('/battle')
+  await page.keyboard.press('Escape')
+  await row(page, from).click()
+  await page.getByRole('dialog', { name: `Défi de ${from.username}` }).getByRole('button', { name: 'Accepter le défi' }).click()
+  await expect(page).toHaveURL(`/battle/${id}`)
+  await expect(page.getByRole('region', { name: 'Choisis tes 3 cartes' })).toBeVisible()
+  expect(sql(`select status from public.battles where id = :'id'`, { id })).toBe('deck_selection')
+})
+
+test('duel mis en scène, je défends : l\'article « Contre <ami> », « À toi de répondre », les PV de chacun (meter), ses cartes dont celle qui attaque, le coût d\'une erreur, « Répondre » vers l\'arène ; la bataille n\'est pas aussi en ligne', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const { id, cb } = active(friend, me)
+  attack(friend, id)
+  const [title, atk] = sql(`select game_state #>> '{pendingAttack,attackCardName}', (select f ->> 'atk' from jsonb_array_elements(game_state -> 'players'
+-> (game_state #>> '{pendingAttack,attackerUserId}') -> 'cards') f where f ->> 'id' = game_state #>> '{pendingAttack,attackCardId}')
+from public.battles where id = :'id'`, { id }).split('|')
+  await open(page)
+  const duel = page.getByRole('article', { name: `Contre ${friend.username}` })
+  await expect(duel).toContainText('À toi de répondre')
+  const max = cb.reduce((s, c) => s + c.def, 0)
+  await expect(duel.getByRole('meter', { name: `PV de ${me.username}` })).toHaveAttribute('aria-valuetext', `${formatInt(max)} PV sur ${formatInt(max)}`)
+  await expect(duel.getByRole('meter', { name: `PV de ${friend.username}` })).toBeVisible()
+  const theirs = duel.getByRole('list', { name: `Cartes de ${friend.username}` }).getByRole('listitem')
+  await expect(theirs).toHaveCount(3)
+  await expect(theirs.filter({ hasText: ', en attaque' })).toHaveCount(1)
+  const n = Number(atk)
+  await expect(duel).toContainText(`${friend.username} t'attaque avec ${title} : 3 questions sur son article. Chaque erreur te coûte ${n % 3 ? 'environ ' : ''}${formatInt(Math.round(n / 3))} PV.`)
+  await expect(duel.getByRole('link', { name: 'Répondre' })).toHaveAttribute('href', `/battle/${id}`)
+  await expect(page.getByRole('tabpanel').getByRole('link', { name: /^Contre / })).toHaveCount(0)
+})
+
+test('duel mis en scène, j\'attaque : « À toi d\'attaquer », « Attaquer » ; une seconde bataille où je joue reste en ligne', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player(), player()]
+  befriend(me, a)
+  befriend(me, b)
+  const first = active(me, a).id
+  const second = active(me, b).id
+  await open(page)
+  const duels = page.getByRole('tabpanel').getByRole('article')
+  await expect(duels).toHaveCount(1)
+  await expect(duels).toContainText('À toi d\'attaquer')
+  await expect(duels).toContainText('Choisis une carte pas encore utilisée')
+  const lead = (await duels.getByRole('link', { name: 'Attaquer' }).getAttribute('href'))!
+  expect([`/battle/${first}`, `/battle/${second}`]).toContain(lead)
+  await expect(battles(page).filter({ hasText: /^Contre / })).toHaveCount(1)
+  await expect(battles(page).filter({ hasText: /^Contre / })).toContainText('À toi d\'attaquer')
 })
 
 test('onglets : la bataille close (B abandonne, A gagne) sous « Terminées » en « Victoire » ; flèches et Entrée ; la bataille focalisée retirée par sql → au poll de 15 s, celle de même rang, puis l\'état vide, focalisé', async ({ page, login }) => {
@@ -389,9 +584,11 @@ test('onglets : la bataille close (B abandonne, A gagne) sous « Terminées » e
   await expect(battles(page).getByText('Annulée', { exact: true }).first()).toContainClass('text-[var(--color-foreground)]/60')
 })
 
-test('« Comment ça marche ? » : la modale au titre, « 3 défis par jour, 10 avec Pro », +500 points de guilde ; Échap → le focus sur le bouton ; quota_free à 5 dans la config → le texte suit', async ({ page, login }) => {
+test('« Comment ça marche ? » : la modale au titre, « 3 défis par jour, 10 avec Pro », +500 points de guilde ; Échap → le focus sur le bouton ; quota_free à 5 dans la config → le texte suit ; Récompenses lues des règles', async ({ page, login }) => {
   await viewer(login)
   await open(page)
+  const rewards = page.getByRole('region', { name: 'Récompenses' })
+  await expect(rewards.getByRole('definition')).toHaveText(['+50 wikibidous', '+500 points de guilde', '+10 wikibidous'])
   const button = page.getByRole('button', { name: 'Comment ça marche ?' })
   await button.click()
   const dialog = page.getByRole('dialog', { name: 'Comment ça marche ?' })
@@ -427,30 +624,33 @@ for (const [label, reply] of FAILS) {
     await open(page)
     await expect(page.locator('main').getByRole('alert')).toHaveText('Tes batailles n\'ont pas pu être chargées.')
     await expect(page.getByRole('tablist')).toHaveCount(0)
-    await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toBeVisible()
+    // « Défier un ami » reste offert : le serveur tient le quota.
+    await openModal(page)
+    await expect(radio(page, friend)).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Réessayer' }).click()
     await expect(tab(page, 'En cours')).toHaveAttribute('aria-selected', 'true')
     await expect(tab(page, 'En cours')).toBeFocused()
     await expect(page.getByText('0 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
   })
 
-  test(`lecture des amis en échec (${label}) : l'alerte et « Réessayer » dans « Défier un ami », les batailles lues, data-ready ; « Réessayer » → les lignes, le titre de la section focalisé`, async ({ page, login }) => {
+  test(`lecture des amis en échec (${label}) : l'alerte et « Réessayer » dans la modale, les batailles lues, data-ready ; « Réessayer » → les radios, le titre du dialogue focalisé`, async ({ page, login }) => {
     const me = await viewer(login)
     const friend = player()
     befriend(me, friend)
     await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
     await open(page)
-    const section = region(page, 'Défier un ami')
-    await expect(section.getByRole('alert')).toHaveText('Tes amis n\'ont pas pu être chargés.')
-    await expect(friendRow(page, friend)).toHaveCount(0)
     await expect(tab(page, 'En cours')).toBeVisible()
-    await section.getByRole('button', { name: 'Réessayer' }).click()
-    await expect(friendRow(page, friend).getByRole('button', { name: 'Défier' })).toBeVisible()
-    await expect(section.getByRole('heading', { name: 'Défier un ami' })).toBeFocused()
+    await openModal(page)
+    await expect(modal(page).getByRole('alert')).toHaveText('Tes amis n\'ont pas pu être chargés.')
+    await expect(radio(page, friend)).toHaveCount(0)
+    await modal(page).getByRole('button', { name: 'Réessayer' }).click()
+    await expect(radio(page, friend)).toBeVisible()
+    await expect(modal(page).getByRole('heading', { level: 2, name: 'Défier un ami' })).toBeFocused()
   })
 }
 
-test('360 px, un ami au pseudo de 24 caractères qui me défie, un autre à défier : aucun défilement horizontal ; boutons et liens de 44 px au moins', async ({ page, login }) => {
+test('360 px, un ami au pseudo de 24 caractères qui me défie, un autre à défier : aucun défilement horizontal, ni la modale ni le défi reçu ; boutons, liens et radios de 44 px au moins', async ({ page, login }) => {
   const me = await viewer(login)
   const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
   expect(long.username).toHaveLength(24)
@@ -460,17 +660,29 @@ test('360 px, un ami au pseudo de 24 caractères qui me défie, un autre à déf
   challenge(long, me)
   await page.setViewportSize({ width: 360, height: 800 })
   await open(page)
-  await expect(battles(page)).toContainText('Défi reçu : à toi de répondre')
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect(row(page, long)).toContainText('Défi reçu : à toi de répondre')
+  await noSideScroll(page)
   const root = page.locator('main [data-ready]')
-  const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
-  // « Comment ça marche ? », les deux pseudos, « Voir la bataille », « Défier », les deux onglets, la bataille.
-  await expect(targets).toHaveCount(8)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  const big = async (targets: Locator, n: number) => {
+    await expect(targets).toHaveCount(n)
+    for (const target of await targets.all()) {
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+    }
   }
+  // « Comment ça marche ? », les deux onglets, le défi reçu, « Défier un ami », « Voir l'abonnement ».
+  await big(root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab')), 6)
+  await openModal(page)
+  await noSideScroll(page)
+  // « Fermer le défi », le radio de l'autre ami, « Voir la bataille » du premier, « Annuler », « Envoyer le défi ».
+  const m = modal(page)
+  await big(m.getByRole('button').or(m.getByRole('link')).or(m.getByRole('radio')), 5)
+  await page.keyboard.press('Escape')
+  await row(page, long).click()
+  const dialog = page.getByRole('dialog', { name: `Défi de ${long.username}` })
+  await noSideScroll(page)
+  // « Fermer le défi », « Refuser », « Accepter le défi ».
+  await big(dialog.getByRole('button'), 3)
 })
 
 // ─── Arène, /battle/[id] (Task 13) ───

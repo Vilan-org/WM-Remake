@@ -301,3 +301,30 @@ describe('panneau des notifications', () => {
     ['« Marquer comme lu », icône /70', over(resolve('--color-foreground'), 0.7, unread)],
   ])('%s sur la ligne teintée ≥ 4,5:1', (_label, c) => expect(contrast(c, unread)).toBeGreaterThanOrEqual(4.5))
 })
+
+// Lobby de /battle (battle-client.tsx, LobbyDialogs, Versus) : pastilles d'issue, bouton Refuser, échéances, et le duel mis en scène sur
+// le haut (rouge à 10 % sur #18201c) et le bas (émeraude à 10 % sur #121614) de son dégradé (globals.css, .duel).
+describe('lobby de bataille', () => {
+  const panels = ['--color-surface', '--color-surface-light']
+  it.each(panels.flatMap((bg) => [
+    ['Badge win (Victoire), green-400 sur green-400 à 12 %', bg, '#05df72', over('#05df72', 0.12, resolve(bg))],
+    ['« il y a… » et état d\'une ligne, /70', bg, fg(0.7, bg), bg],
+    ['échéance d\'un défi (Countdown), amber-600', bg, '#e17100', bg],
+    ['état « à toi » d\'une ligne, émeraude clair', bg, '--color-accent-light', bg],
+  ]))('%s, sur %s ≥ 4,5:1', (_label, _bg, c, b) => expect(contrast(resolve(c), resolve(b))).toBeGreaterThanOrEqual(4.5))
+  it.each([
+    ['Badge muted (Annulée), /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
+    ['Refuser au repos, red-300 sur red-400 à 8 %', '#ffa2a2', over('#ff6467', 0.08, resolve('--color-surface'))],
+    ['Refuser survolé, red-300 sur red-400 à 16 %', '#ffa2a2', over('#ff6467', 0.16, resolve('--color-surface'))],
+    ['ami coché, émeraude clair sur émeraude à 10 %', '--color-accent-light', over(resolve('--color-accent'), 0.1, resolve('--color-surface'))],
+    ['étapes « Ensuite » et « Si tu acceptes », /80 sur surface claire', fg(0.8, '--color-surface-light'), '--color-surface-light'],
+  ])('%s ≥ 4,5:1', (_label, c, b) => expect(contrast(resolve(c), resolve(b))).toBeGreaterThanOrEqual(4.5))
+  it.each([over('#f87171', 0.1, '#18201c'), over('#34d399', 0.1, '#121614')].flatMap((bg) => [
+    ['date, /60', over(resolve('--color-foreground'), 0.6, bg), bg],
+    ['tour et PV, /70', over(resolve('--color-foreground'), 0.7, bg), bg],
+    ['ce qui m\'attend, /80', over(resolve('--color-foreground'), 0.8, bg), bg],
+    ['dégâts par erreur, red-300', '#ffa2a2', bg],
+    ['dernier coup, red-300 sur red-400 à 15 %', '#ffa2a2', over('#ff6467', 0.15, bg)],
+    ['« toi », émeraude clair sur émeraude à 15 %', '--color-accent-light', over(resolve('--color-accent'), 0.15, bg)],
+  ]))('duel : %s ≥ 4,5:1', (_label, c, b) => expect(contrast(resolve(c), resolve(b))).toBeGreaterThanOrEqual(4.5))
+})

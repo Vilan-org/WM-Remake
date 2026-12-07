@@ -906,3 +906,243 @@ main :has(> section.ceremony) > :has(> h1) {
   outline-offset: 2px;
   transition-property: scale, box-shadow;
 }
+
+/* Bataille (M ecran-bataille.css, bataille.html) : duel mis en scène du lobby, face-à-face (Versus, partagé avec l'arène) et étapes
+   numérotées des dialogues. Le face-à-face suit la largeur de son conteneur (.vs-c), pas l'écran : en miroir au large, empilé sous 760 px,
+   un joueur par rangée sous 480 px (téléphone). */
+@layer components {
+  .duel {
+    @apply relative isolate grid gap-[18px] overflow-hidden rounded-[20px] border border-[var(--color-accent)]/30 px-5 pt-4 pb-5 max-md:-mx-1 max-md:gap-3.5 max-md:px-3 max-md:py-3.5;
+    background:
+      radial-gradient(70% 90% at 50% 0%, rgb(248 113 113 / 0.1), transparent 65%),
+      radial-gradient(60% 80% at 50% 100%, rgb(52 211 153 / 0.1), transparent 70%),
+      linear-gradient(180deg, #18201c, #121614);
+  }
+  .vs-c {
+    container-type: inline-size;
+  }
+  .vs {
+    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[18px] max-md:gap-2;
+  }
+  .vs-side {
+    @apply flex min-w-0 items-center gap-3.5;
+  }
+  .vs-side.them {
+    @apply flex-row-reverse text-right;
+  }
+  .vs-info {
+    @apply grid min-w-0 flex-1 gap-1.5;
+  }
+  .vs-name {
+    @apply flex min-w-0 items-center gap-1.5 font-[family-name:var(--font-heading)] text-base leading-[1.2] font-bold;
+  }
+  .vs-name > span:first-child {
+    @apply truncate;
+  }
+  .them .vs-name,
+  .them .pv-n {
+    @apply justify-end;
+  }
+  .vs-mid {
+    @apply grid justify-items-center gap-1.5;
+  }
+  .vs-medal {
+    @apply grid size-[54px] place-items-center rounded-full border border-[var(--color-foreground)]/40 font-[family-name:var(--font-heading)] text-lg leading-none font-extrabold tracking-[0.02em];
+    background: radial-gradient(circle at 35% 30%, #2a332e, var(--color-surface));
+    box-shadow: 0 0 0 4px rgb(13 13 13 / 0.6), 0 0 24px -4px rgb(248 113 113 / 0.35);
+  }
+  .vs-turn {
+    @apply text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70;
+  }
+  /* Un point par tour (deux fois trois cartes), plein une fois joué, rouge pour le tour en cours. */
+  .pips {
+    @apply flex gap-1;
+  }
+  .pips > i {
+    @apply size-2 rounded-full bg-[var(--color-surface-light)] shadow-[inset_0_0_0_1px_rgb(242_244_243/0.4)];
+  }
+  .pips > .done {
+    @apply bg-[var(--color-foreground)]/60 shadow-none;
+  }
+  .pips > .now {
+    @apply bg-red-400 shadow-[0_0_0_2px_rgb(248_113_113/0.3)];
+  }
+  /* Barre de PV graduée de 10 % (role=meter) : --p, part restante ; --d, le dernier coup, en hachures rouges. */
+  .pv {
+    @apply relative h-3.5 overflow-hidden rounded-full bg-black/50 shadow-[inset_0_0_0_1px_var(--color-border)];
+  }
+  .pv-fill,
+  .pv-hit {
+    @apply absolute inset-y-0;
+  }
+  .pv-fill {
+    left: 0;
+    width: calc(var(--p) * 100%);
+    border-radius: inherit;
+    background: linear-gradient(180deg, #5ee9b5, var(--color-accent) 55%, #22b07e);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+  .pv-hit {
+    left: calc(var(--p) * 100%);
+    width: calc(var(--d) * 100%);
+    background: repeating-linear-gradient(135deg, #f87171 0 4px, #dc2626 4px 8px);
+  }
+  .pv::after {
+    @apply pointer-events-none absolute inset-0 content-[''];
+    background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgb(0 0 0 / 0.35) calc(10% - 1px) 10%);
+  }
+  .them .pv-fill {
+    left: auto;
+    right: 0;
+  }
+  .them .pv-hit {
+    left: auto;
+    right: calc(var(--p) * 100%);
+  }
+  .pv-n {
+    @apply flex items-baseline gap-1.5 text-[13px] whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums;
+  }
+  .pv-n > b {
+    @apply font-[family-name:var(--font-heading)] text-[17px] font-extrabold text-[var(--color-foreground)];
+  }
+  .pv-hurt {
+    @apply rounded-md bg-red-400/15 px-1.5 font-[family-name:var(--font-heading)] text-xs leading-[18px] font-bold text-red-300;
+  }
+  /* Trois cartes de 56 px : déjà utilisée, grise et en retrait ; en attaque, cerclée de rouge. La pastille d'état se pose sous la carte. */
+  .vs-deck {
+    @apply flex shrink-0 gap-1.5;
+  }
+  .vs-deck:has(.slot-tag) {
+    @apply pb-5;
+  }
+  .slot {
+    @apply relative w-14 shrink-0 rounded-[9px];
+  }
+  .slot.used > :first-child {
+    @apply opacity-50 grayscale-[0.8];
+  }
+  .slot.atk {
+    @apply -translate-y-[3px] shadow-[0_0_0_2px_#f87171,0_0_18px_rgb(248_113_113/0.55)];
+  }
+  .slot-tag {
+    @apply absolute top-[calc(100%+5px)] left-1/2 grid size-[18px] -translate-x-1/2 place-items-center rounded-full bg-red-600 text-white;
+  }
+  .slot.atk .slot-tag {
+    @apply top-[calc(100%+8px)];
+  }
+  .slot.used .slot-tag {
+    @apply bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70;
+  }
+  .slot-tag > svg {
+    @apply size-[11px] [stroke-width:2.6];
+  }
+  @container (max-width: 760px) {
+    .vs-side,
+    .vs-side.them {
+      @apply grid gap-x-2.5 gap-y-2;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "av nom" "pv pv" "n n" "deck deck";
+    }
+    .vs-side.them {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "nom av" "pv pv" "n n" "deck deck";
+    }
+    .vs-info {
+      display: contents;
+    }
+    .vs-side > :first-child {
+      grid-area: av;
+    }
+    .vs-name {
+      grid-area: nom;
+    }
+    .pv {
+      grid-area: pv;
+    }
+    .pv-n {
+      grid-area: n;
+      @apply -mt-0.5;
+    }
+    .vs-deck {
+      grid-area: deck;
+      @apply mt-0.5;
+    }
+    .them .vs-deck {
+      @apply justify-end;
+    }
+  }
+  @container (max-width: 480px) {
+    .vs {
+      @apply grid-cols-[minmax(0,1fr)] gap-1.5;
+    }
+    .vs-side,
+    .vs-side.them {
+      @apply gap-x-2 gap-y-1.5;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "av nom deck" "pv pv deck" "n n deck";
+    }
+    .vs-side.them {
+      grid-template-areas: "deck nom av" "deck pv pv" "deck n n";
+    }
+    .vs-name {
+      @apply text-sm;
+    }
+    .vs-name > :not(:first-child),
+    .pv-hurt,
+    .slot-tag,
+    .pips {
+      @apply hidden;
+    }
+    .pv {
+      @apply h-2.5;
+    }
+    .pv-n {
+      @apply gap-[3px] text-[11px];
+    }
+    .pv-n > b {
+      @apply text-sm;
+    }
+    .vs-deck,
+    .them .vs-deck {
+      @apply mt-[3px] gap-[5px] self-start justify-start pb-0;
+    }
+    .vs-mid {
+      @apply grid-flow-col items-center justify-center gap-2.5;
+    }
+    .vs-mid::before,
+    .vs-mid::after {
+      @apply h-px w-12 bg-[var(--color-border)] content-[''];
+    }
+    .vs-mid::before {
+      @apply -order-1;
+    }
+    .vs-medal {
+      @apply size-8 text-xs shadow-none;
+    }
+  }
+  /* Étapes d'un dialogue (« Ensuite », « Si tu acceptes ») : numéro en pastille par compteur CSS, hors du texte de l'étape. */
+  .steps {
+    counter-reset: step;
+  }
+  .steps > li::before {
+    @apply grid size-7 place-items-center rounded-full bg-[var(--color-accent)]/15 font-[family-name:var(--font-heading)] text-[13px] font-extrabold text-[var(--color-accent-light)];
+    counter-increment: step;
+    content: counter(step) / "";
+  }
+}
+
+/* Avatar du face-à-face réduit avec son conteneur : hors calque, pour l'emporter sur la taille de l'utilitaire (Avatar.tsx). */
+@container (max-width: 760px) {
+  .vs-side > :first-child {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+}
+@container (max-width: 480px) {
+  .vs-side > :first-child {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+  }
+}

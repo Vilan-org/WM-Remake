@@ -9,11 +9,13 @@ const SIZES = {
 }
 
 // Montant en wikibidous : pièce décorative, nombre à la française, unité pour les lecteurs d'écran (comme le solde, Balance.tsx).
-export function Amount({ n, size = 'md' }: { n: number; size?: keyof typeof SIZES }) {
+// plus : un gain, « +50 » (récompenses de /battle).
+export function Amount({ n, size = 'md', plus }: { n: number; size?: keyof typeof SIZES; plus?: boolean }) {
   const [text, coin] = SIZES[size]
   return (
     <span className={`inline-flex items-center gap-1.5 font-[family-name:var(--font-heading)] font-bold whitespace-nowrap tabular-nums ${text}`}>
       <WCoin className={`${coin} shrink-0 text-[var(--color-coin)]`} />
+      {plus && '+'}
       {formatInt(n)}
       <span className="sr-only"> {wikibidous(n)}</span>
     </span>

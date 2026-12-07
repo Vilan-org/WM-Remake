@@ -92,6 +92,11 @@ export type BattleList = { battles: Battle[]; challenge_quota: Quota; rules: Rul
 // Clés en plus de la réponse de submit_single_answer (C5, D:531).
 export type AnswerResult = { correct: boolean; correct_answer_id: string; last_turn: boolean; status: BattleStatus }
 
+// Réponse d'un PATCH /api/battles/[id] (arène, défi reçu du lobby) ; un 2xx qui n'en a pas la forme est une issue inconnue.
+export type Reply = BattleDetail & Partial<AnswerResult>
+export const readable = (r: unknown): r is Reply =>
+  typeof (r as Reply | null)?.battle?.id === 'string' && typeof (r as Reply | null)?.battle?.status === 'string'
+
 // Une face figée est déjà une CardFace, sans category (C4).
 export const toFace = (c: FrozenCard): CardFace => c
 
@@ -103,7 +108,7 @@ export function battleLine(b: Battle, me: string): string {
   const g = b.game_state
   switch (b.status) {
     case 'pending':
-      return b.opponent_id === me ? 'Défi reçu : à toi de répondre' : `En attente de ${other}`
+      return b.opponent_id === me ? 'Défi reçu\u00a0: à toi de répondre' : `En attente de ${other}`
     case 'deck_selection':
       return 'Choix des cartes'
     case 'generating_quizzes':

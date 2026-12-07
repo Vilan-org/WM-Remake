@@ -77,7 +77,10 @@ test('parcours M5a au clavier : défi → cloche → acceptation → decks → s
     // 3. A défie B depuis le lobby.
     await ap.goto('/battle')
     await ready(ap)
-    await press(ap.getByRole('region', { name: 'Défier un ami' }).getByRole('listitem').filter({ hasText: b.username }).getByRole('button', { name: 'Défier' }))
+    await press(ap.getByRole('button', { name: 'Défier un ami' }))
+    const defi = ap.getByRole('dialog', { name: 'Défier un ami' })
+    await defi.getByRole('radio', { name: b.username, exact: true }).check()
+    await press(defi.getByRole('button', { name: 'Envoyer le défi' }))
     await expect(ap).toHaveURL(/\/battle\/[0-9a-f-]{36}$/)
     const id = new URL(ap.url()).pathname.split('/').pop()!
     await expect(line(ap, `En attente de la réponse de ${b.username}.`)).toBeVisible()

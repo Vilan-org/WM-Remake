@@ -3,8 +3,9 @@ import { formatInt } from '@/lib/format'
 import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 
 // Teintes de M .badge, couples mesurés dans lib/contrast.test.ts : accent (En tête, Accepté), plein (M .badge.new : « 3 nouvelles »,
-// l'encre du bouton principal), or (À réclamer), alerte (Surenchéri, Refusé), neutre (Annulé), PRO (le violet de ProBadge). Exportées :
-// le compteur d'onglet (Tabs) et ProBadge reprennent ces teintes.
+// l'encre du bouton principal), or (À réclamer), alerte (Surenchéri, Refusé, Défaite), neutre (Annulé), PRO (le violet de ProBadge),
+// victoire (M .badge.ok, le text-green-400 du contrat de /battle), éteint (Annulée de /battle, son /60). Exportées : le compteur
+// d'onglet (Tabs) et ProBadge reprennent ces teintes.
 export const TONES = {
   accent: 'bg-[var(--color-accent)]/15 text-[var(--color-accent-light)]',
   solid: 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)]',
@@ -12,6 +13,8 @@ export const TONES = {
   alert: 'bg-red-400/15 text-red-300',
   neutral: 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/80',
   pro: 'bg-violet-500/20 text-violet-300',
+  win: 'bg-green-400/12 text-green-400',
+  muted: 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/60',
 }
 
 // Pastille d'état en ligne (M .badge) : 22 px, une icône lucide facultative de 13 px dans children.

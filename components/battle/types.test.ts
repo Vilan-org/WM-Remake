@@ -11,7 +11,7 @@ const quiz = (defenderId: string) => state({ phase: 'quiz', pendingAttack: { att
   attackCardId: 'c', attackCardName: 'Carte', questions: [], answered: [] } })
 
 test('battleLine : chaque statut, vu du challenger (A) et du défié (B)', () => {
-  expect([battleLine(battle('pending'), A), battleLine(battle('pending'), B)]).toEqual(['En attente de Bob', 'Défi reçu : à toi de répondre'])
+  expect([battleLine(battle('pending'), A), battleLine(battle('pending'), B)]).toEqual(['En attente de Bob', 'Défi reçu\u00a0: à toi de répondre'])
   expect(battleLine(battle('deck_selection', state({})), B)).toBe('Choix des cartes')
   expect(battleLine(battle('generating_quizzes', state({})), A)).toBe('Préparation des questions')
   const attack = battle('active', state({ phase: 'attack', currentTurnUserId: A }))
