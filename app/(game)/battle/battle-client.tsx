@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Clock, Hourglass, Swords, Target, Trophy } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
-import { ChallengeDialog, ReceivedDialog, usedAll, type Player } from '@/components/battle/LobbyDialogs'
-import { allows, battleLine, isOpen, readable, type Battle, type BattleList, type Reply } from '@/components/battle/types'
+import { ChallengeDialog, QuotaLeft, ReceivedDialog, type Player } from '@/components/battle/LobbyDialogs'
+import { battleLine, forget, isOpen, myTurn, readable, type Battle, type BattleList, type Reply } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -37,8 +37,6 @@ const ENDS = {
   Défaite: ['alert', CircleX],
   Annulée: ['muted', CircleSlash],
 } as const
-// Mon tour (M .badge.new) : la bataille mise en scène, sinon sa ligne en accent.
-const MY_TURN = ['À toi de répondre', 'À toi d\'attaquer']
 // Contrôles des lignes d'un onglet (et le bouton du duel) : leur rang retrouve le focus quand l'un disparaît.
 const ROW = '[data-row]'
 
@@ -68,7 +66,8 @@ export function BattleClient() {
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState<string | null>(null)
   const [received, setReceived] = useState<Battle | null>(null)
-  const [answerError, setAnswerError] = useState<string>()
+  // Échec de la dernière réponse au défi reçu : refus du serveur, ou issue inconnue (unsure) que la relecture tranche.
+  const [answerError, setAnswerError] = useState<{ text: string; unsure: boolean }>()
   // Une écriture à la fois : aria-disabled et garde, jamais disabled.
   const [busy, setBusy] = useState(false)
   // Échec du dernier défi (role=alert de la modale), effacé par la relecture qui change ce qu'il décrit (readBattles), sinon par le
@@ -85,8 +84,9 @@ export function BattleClient() {
   const pickTitle = useRef<HTMLHeadingElement>(null)
   // Page affichée : Activity la cache sans la démonter ; une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
   const onScreen = useRef(false)
-  // Cibles du focus quand l'élément focalisé disparaît, armées par une lecture réussie ou par « Réessayer », consommées après le rendu
-  // seulement si le focus est perdu : rang du contrôle focalisé dans l'onglet (ou l'onglet), ami de la modale (ou son titre).
+  // Cibles du focus quand l'élément focalisé disparaît, armées par une lecture réussie, par « Réessayer » ou par l'ouverture du défi reçu,
+  // consommées après le rendu seulement si le focus est perdu : rang du contrôle focalisé dans l'onglet (ou l'onglet), ami de la modale
+  // (ou son titre).
   const listFocus = useRef<number | 'tab' | null>(null)
   const pickFocus = useRef<string | null>(null)
 
@@ -127,10 +127,7 @@ export function BattleClient() {
       // neuve est sûre : une bataille déjà ouverte avec lui rend 409 et son battle_id.
       for (const b of r.battles) for (const u of [b.challenger_id, b.opponent_id]) keys.current.delete(`challenge:${u}`)
       // Défi reçu qui n'est plus en attente : la clé de « Accepter » ou « Refuser » est oubliée (une relance serait une nouvelle intention).
-      for (const k of keys.current.keys()) {
-        const b = r.battles.find((x) => x.id === k.split(':')[1])
-        if (b && !allows(b, me ?? '', k)) keys.current.delete(k)
-      }
+      for (const b of r.battles) forget(keys.current, b, me ?? '')
       const full = r.challenge_quota.used >= r.challenge_quota.limit
       setError((e) => {
         // Issue inconnue : effacée dès que la tuile de l'ami change (bataille ouverte ou non) ; elle ne revient pas si elle change encore.
@@ -143,6 +140,9 @@ export function BattleClient() {
       })
       setList(r)
       setListFailed(false)
+      // Défi reçu ouvert, relu accepté (une issue incertaine qui a abouti) : l'arène, page affichée. Une réponse en vol décide seule.
+      const b = received && !inflight.current && r.battles.find((x) => x.id === received.id)
+      if (b && b.status !== 'pending' && isOpen(b) && onScreen.current) router.push(`/battle/${encodeURIComponent(b.id)}`)
     })
   }
 
@@ -182,19 +182,24 @@ export function BattleClient() {
   // L'ami coché : le choix du joueur s'il est encore libre, sinon le premier ami libre (M : un ami déjà choisi).
   const free = friends?.filter((f) => !openWith(f.id)) ?? []
   const chosen = free.find((f) => f.id === pick) ?? free[0]
+  // Défi reçu montré tant qu'il attend ma réponse dans la liste relue ; tranché (accepté, refusé, retiré, échu, par une issue incertaine
+  // qui a abouti ou ailleurs), le dialogue se ferme et le focus va au rang de sa ligne. Un refus du serveur reste dit jusqu'à ce que le
+  // joueur ferme ; une réponse en cours décide seule.
+  const live = received && list?.battles.find((b) => b.id === received.id)
+  const answering = received && (busy || answerError?.unsure === false || live?.status === 'pending') ? received : null
 
-  // « Réessayer » des batailles → l'onglet sélectionné, sinon le h1 ; un contrôle sorti de l'onglet sous le focus → celui de même rang,
-  // sinon l'état vide.
+  // « Réessayer » des batailles → l'onglet sélectionné, sinon le h1 ; un contrôle sorti de l'onglet sous le focus, ou le défi reçu fermé
+  // quand sa ligne a disparu (Modal rendait le focus à un nœud détaché) → le contrôle de même rang, sinon l'état vide.
   useEffect(() => {
     const f = listFocus.current
-    // En chargement (« Réessayer » vient d'être pressé) : la cible attend la lecture.
-    if (f === null || (!(list && me) && !listFailed && me !== null)) return
+    // En chargement (« Réessayer » vient d'être pressé), ou défi reçu encore ouvert : la cible attend.
+    if (f === null || answering || (!(list && me) && !listFailed && me !== null)) return
     listFocus.current = null
     if (document.activeElement !== document.body) return
     if (f === 'tab') return void (root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]') ?? heading.current)?.focus()
     const rows = panel.current?.querySelectorAll<HTMLElement>(ROW)
     ;(rows?.[Math.min(f, rows.length - 1)] ?? panel.current?.querySelector<HTMLElement>('[tabindex="-1"]'))?.focus()
-  }, [list, me, listFailed])
+  }, [list, me, listFailed, answering])
 
   // Modale de défi : « Réessayer » des amis → son titre ; la tuile de l'ami focalisé (ou coché) qui change (radio ↔ « Voir la bataille »),
   // ou « Envoyer le défi » qui disparaît → le contrôle de cet ami, sinon le titre. Le focus est perdu sur body, ou sur le panneau où
@@ -219,7 +224,6 @@ export function BattleClient() {
     try {
       // onScreen lu après la réponse : une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
       const r = await challengeFriend(keys.current, f.id)
-      void reload()
       afterChallenge(router, r, f.username, onScreen.current)
     } catch (e) {
       const until = e instanceof ApiError && e.status === 429 ? Date.parse(String((e.body as { retry_after?: unknown } | null)?.retry_after)) : undefined
@@ -231,12 +235,14 @@ export function BattleClient() {
     } finally {
       inflight.current = false
       setBusy(false)
+      // Compteur Bataille relu après toute issue, refus et incertitude compris.
+      void reload()
     }
     void readFriends()
   }
 
   // « Accepter le défi » → l'arène (choix des cartes) ; « Refuser » → la modale fermée, la liste relue. Une clé par intention (apiOnce) ;
-  // refus ou issue inconnue : l'alerte dans la modale, la liste relue derrière.
+  // refus ou issue inconnue : l'alerte dans la modale, la liste relue derrière (elle tranche l'issue inconnue : answering, readBattles).
   async function answer(b: Battle, action: 'accept' | 'decline') {
     if (inflight.current) return
     inflight.current = true
@@ -249,17 +255,14 @@ export function BattleClient() {
       })
       // 2xx illisible : apiOnce a gardé la clé, l'issue est inconnue.
       if (!readable(r)) throw new Error('Réponse illisible')
-      void reload()
-      if (action === 'accept') {
-        if (onScreen.current) router.push(`/battle/${encodeURIComponent(b.id)}`)
-      } else {
-        setReceived(null)
-      }
+      setReceived(null)
+      if (action === 'accept' && onScreen.current) router.push(`/battle/${encodeURIComponent(b.id)}`)
     } catch (e) {
-      setAnswerError(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
+      setAnswerError({ text: userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), unsure: unsure(e) })
     } finally {
       inflight.current = false
       setBusy(false)
+      void reload()
     }
     void readBattles()
   }
@@ -269,6 +272,9 @@ export function BattleClient() {
   }
 
   function openReceived(b: Battle) {
+    // Rang de sa ligne : la cible du focus à la fermeture si la ligne a disparu entre-temps (relue retirée, close ou acceptée).
+    capture(true)
+    listFocus.current ??= 0
     setAnswerError(undefined)
     setReceived(b)
   }
@@ -339,16 +345,7 @@ export function BattleClient() {
                 <div className="stock-segs mt-3" aria-hidden="true">
                   {Array.from({ length: quota.limit }, (_, i) => <span key={i} className={i < quota.used ? 'on' : undefined} />)}
                 </div>
-                <p className="mt-3 mb-3.5 flex gap-2 text-[13px] text-[var(--color-foreground)]/70">
-                  {full ? (
-                    <>
-                      <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-400" />
-                      <span id={`${id}-full`} className="text-[var(--color-foreground)]/80">{usedAll(quota.limit)}</span>
-                    </>
-                  ) : (
-                    `Il t'en reste ${formatInt(quota.limit - quota.used)}.`
-                  )}
-                </p>
+                <QuotaLeft quota={quota} id={`${id}-full`} className="mt-3 mb-3.5" />
               </>
             )}
             <button
@@ -414,14 +411,14 @@ export function BattleClient() {
           onSend={() => void challenge()}
         />
       )}
-      {received && (
+      {answering && (
         <ReceivedDialog
-          battle={received}
+          battle={answering}
           rules={list?.rules}
           busy={busy}
-          error={answerError}
+          error={answerError?.text}
           onClose={() => setReceived(null)}
-          onAnswer={(action) => void answer(received, action)}
+          onAnswer={(action) => void answer(answering, action)}
         />
       )}
     </div>
@@ -439,10 +436,11 @@ function Battles({ battles, me, tab, questions, onReceived }: {
 }) {
   const rows = battles.filter((b) => isOpen(b) === (tab === 'open'))
   const lead = tab === 'open'
-    ? rows.filter((b) => MY_TURN.includes(battleLine(b, me))).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))[0]
+    ? rows.filter((b) => myTurn(b, me)).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))[0]
     : undefined
   const rest = rows.filter((b) => b !== lead)
-  if (!rows.length) return <p tabIndex={-1} className="rounded-xl p-6 text-center text-sm outline-none">{EMPTY[tab]}</p>
+  // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
+  if (!rows.length) return <p tabIndex={-1} className="card-frame rounded-xl border-0 bg-transparent p-6 text-center text-sm outline-none">{EMPTY[tab]}</p>
   return (
     <div className="space-y-3">
       {lead && <Duel battle={lead} me={me} questions={questions} />}
@@ -467,7 +465,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
       <span className="min-w-0 flex-1 basis-40">
         <b className="block text-sm leading-tight font-semibold wrap-anywhere">{`Contre ${other.username}`}</b>
         <small className="mt-0.5 block text-[12.5px] text-[var(--color-foreground)]/70">
-          <time dateTime={b.updated_at}>{formatAgo(b.updated_at)}</time>
+          <time dateTime={b.created_at}>{formatAgo(b.created_at)}</time>
         </small>
       </span>
       <span className="ml-auto flex max-w-full items-center gap-2 text-[13px]">
@@ -483,13 +481,15 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
             {state}
           </Badge>
         ) : (
-          <span className={`wrap-anywhere ${incoming || MY_TURN.includes(state) ? 'font-semibold text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'}`}>{state}</span>
+          <span className={`wrap-anywhere ${incoming || myTurn(b, me) ? 'font-semibold text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'}`}>{state}</span>
         )}
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--color-foreground)]/60" />
       </span>
     </>
   )
-  const control = `${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-left`
+  // card-frame de chaque bataille gardé sur son contrôle (a.card-frame vers l'arène, contrat R§6.8, règle 1), son cadre effacé : la
+  // ligne se dessine comme M.
+  const control = `card-frame ${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 border-0 bg-transparent text-left`
   return (
     <li className="relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-[var(--color-surface-light)]">
       <Avatar url={null} name={other.username} size="md" />
@@ -512,11 +512,12 @@ function Duel({ battle: b, me, questions }: { battle: Battle; me: string; questi
   const card = pa ? g?.players[pa.attackerUserId]?.cards.find((c) => c.id === pa.attackCardId) : undefined
   const n = pa?.questions.length || questions
   return (
-    <article aria-labelledby={id} className="duel">
+    // card-frame de la bataille gardé (contrat R§6.8, règle 1) : .duel, déclarée après, en dessine le cadre.
+    <article aria-labelledby={id} className="card-frame duel">
       <div className="flex items-center gap-2.5">
         <Badge tone="solid">{state}</Badge>
         <h2 id={id} className="min-w-0 font-[family-name:var(--font-heading)] text-[15px] font-bold wrap-anywhere">{`Contre ${other}`}</h2>
-        <time dateTime={b.updated_at} className="ml-auto text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/60 max-md:hidden">{formatAgo(b.updated_at)}</time>
+        <time dateTime={b.created_at} className="ml-auto text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/60 max-md:hidden">{formatAgo(b.created_at)}</time>
       </div>
       <Versus battle={b} me={me} />
       <div className="flex items-center gap-[18px] border-t border-[var(--color-border)] pt-4 max-md:flex-col max-md:items-stretch max-md:gap-3 max-md:pt-3">

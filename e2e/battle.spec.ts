@@ -329,17 +329,18 @@ test('refus du quota par le serveur (atteint ailleurs après la lecture) : l\'al
   await expect(envoyer(page)).not.toHaveAttribute('aria-disabled', 'true')
 })
 
-// Le POST atteint le serveur, sa réponse est perdue (500) ; puis la seule relecture qui suit l'échec est retenue jusqu'à release() (sans
-// elle, l'alerte ne vit que l'aller-retour de cette relecture). Jamais la lecture initiale, déjà faite, ni le poll de 15 s, encore loin.
-async function lostReply(page: Page): Promise<() => void> {
+// L'écriture (le défi par défaut ; PATCH '**/api/battles/*' pour répondre à un défi reçu) atteint le serveur, sa réponse est perdue (500) ;
+// puis la seule relecture qui suit l'échec est retenue jusqu'à release() (sans elle, l'alerte ne vit que l'aller-retour de cette
+// relecture). Jamais la lecture initiale, déjà faite, ni le poll de 15 s, encore loin.
+async function lostReply(page: Page, url = '**/api/battles', method = 'POST'): Promise<() => void> {
   let armed = false
   let release!: () => void
   const held = new Promise<void>((r) => { release = r })
-  await routeOnce(page, '**/api/battles', async (r) => {
+  await routeOnce(page, url, async (r) => {
     await r.fetch()
     armed = true
     await r.fulfill({ status: 500 })
-  }, (r) => r.request().method() === 'POST')
+  }, (r) => r.request().method() === method)
   await routeOnce(page, '**/api/battles', async (r) => {
     await held
     await r.fallback()
@@ -489,12 +490,53 @@ test('défi reçu, « Accepter le défi » → l\'arène au choix des cartes ; r
   await refused.getByRole('button', { name: 'Accepter le défi' }).click()
   await expect(refused.getByRole('alert')).not.toBeEmpty()
   await expect(page).toHaveURL('/battle')
+  // Le refus relu a fait passer la ligne de l'ouvreur sous « Terminées » : le dialogue reste pour dire le refus, et le fermer rend le
+  // focus à la ligne de même rang (jamais à body).
+  await expect(page.getByRole('tabpanel').getByRole('button', { name: /^Contre / })).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect(refused).toHaveCount(0)
+  await expect(row(page, from)).toBeFocused()
   await row(page, from).click()
   await page.getByRole('dialog', { name: `Défi de ${from.username}` }).getByRole('button', { name: 'Accepter le défi' }).click()
   await expect(page).toHaveURL(`/battle/${id}`)
   await expect(page.getByRole('region', { name: 'Choisis tes 3 cartes' })).toBeVisible()
   expect(sql(`select status from public.battles where id = :'id'`, { id })).toBe('deck_selection')
+})
+
+test('défi reçu, issue incertaine (accepté par le serveur, réponse 500) : l\'alerte UNSURE dans le dialogue, la page reste ; la relecture relâchée → l\'arène au choix des cartes', async ({ page, login }) => {
+  const me = await viewer(login)
+  const from = player()
+  befriend(me, from)
+  const id = challenge(from, me)
+  await open(page)
+  const release = await lostReply(page, '**/api/battles/*', 'PATCH')
+  await row(page, from).click()
+  const dialog = page.getByRole('dialog', { name: `Défi de ${from.username}` })
+  await dialog.getByRole('button', { name: 'Accepter le défi' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  await expect(page).toHaveURL('/battle')
+  expect(sql(`select status from public.battles where id = :'id'`, { id })).toBe('deck_selection')
+  release()
+  await expect(page).toHaveURL(`/battle/${id}`)
+  await expect(page.getByRole('region', { name: 'Choisis tes 3 cartes' })).toBeVisible()
+})
+
+test('défi reçu, issue incertaine (refusé par le serveur, réponse 500) : l\'alerte UNSURE ; la relecture relâchée → le dialogue fermé, le focus sur l\'état vide, la bataille sous « Terminées » en « Annulée »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const from = player()
+  befriend(me, from)
+  challenge(from, me)
+  await open(page)
+  const release = await lostReply(page, '**/api/battles/*', 'PATCH')
+  await press(row(page, from))
+  const dialog = page.getByRole('dialog', { name: `Défi de ${from.username}` })
+  await press(dialog.getByRole('button', { name: 'Refuser' }))
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  release()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('tabpanel').getByText('Aucune bataille en cours.', { exact: true })).toBeFocused()
+  await tab(page, 'Terminées').click()
+  await expect(battles(page).getByText('Annulée', { exact: true })).toBeVisible()
 })
 
 test('duel mis en scène, je défends : l\'article « Contre <ami> », « À toi de répondre », les PV de chacun (meter), ses cartes dont celle qui attaque, le coût d\'une erreur, « Répondre » vers l\'arène ; la bataille n\'est pas aussi en ligne', async ({ page, login }) => {
@@ -533,9 +575,10 @@ test('duel mis en scène, j\'attaque : « À toi d\'attaquer », « Attaquer » 
   await expect(duels).toHaveCount(1)
   await expect(duels).toContainText('À toi d\'attaquer')
   await expect(duels).toContainText('Choisis une carte pas encore utilisée')
-  const lead = (await duels.getByRole('link', { name: 'Attaquer' }).getAttribute('href'))!
-  expect([`/battle/${first}`, `/battle/${second}`]).toContain(lead)
+  // La plus ancienne par updated_at (la première posée), alors que la liste la range en second (plus récente d'abord).
+  await expect(duels.getByRole('link', { name: 'Attaquer' })).toHaveAttribute('href', `/battle/${first}`)
   await expect(battles(page).filter({ hasText: /^Contre / })).toHaveCount(1)
+  await expect(battles(page).filter({ hasText: /^Contre / })).toHaveAttribute('href', `/battle/${second}`)
   await expect(battles(page).filter({ hasText: /^Contre / })).toContainText('À toi d\'attaquer')
 })
 
@@ -555,6 +598,8 @@ test('onglets : la bataille close (B abandonne, A gagne) sous « Terminées » e
   // Plus récente d'abord.
   await expect(battles(page)).toHaveCount(2)
   await expect(battles(page).first()).toContainText(`Contre ${d.username}`)
+  // Contrat R§6.8 (règle 1) : chaque bataille garde son a.card-frame vers l'arène, l'état vide son card-frame.
+  await expect(page.getByRole('tabpanel').locator('a.card-frame[href^="/battle/"]')).toHaveCount(2)
   await tab(page, 'En cours').focus()
   await page.keyboard.press('ArrowRight')
   await expect(tab(page, 'Terminées')).toBeFocused()
@@ -578,6 +623,7 @@ test('onglets : la bataille close (B abandonne, A gagne) sous « Terminées » e
   act(me, older, 'withdraw_invite')
   await page.clock.runFor(15_000)
   await expect(page.getByRole('tabpanel').getByText('Aucune bataille en cours.', { exact: true })).toBeFocused()
+  await expect(page.getByRole('tabpanel').getByText('Aucune bataille en cours.', { exact: true })).toContainClass('card-frame')
   await tab(page, 'Terminées').click()
   await expect(battles(page)).toHaveCount(3)
   await expect(battles(page).getByText('Annulée', { exact: true })).toHaveCount(2)
@@ -685,13 +731,41 @@ test('360 px, un ami au pseudo de 24 caractères qui me défie, un autre à déf
   await big(dialog.getByRole('button'), 3)
 })
 
+test('360 px, duel mis en scène contre un pseudo de 24 caractères, PV à cinq chiffres (cartes L) : nom, PV et cartes chacun à sa place, sans chevauchement ; aucun défilement horizontal', async ({ page, login }) => {
+  const me = await viewer(login)
+  const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
+  befriend(me, long)
+  // Je défie : j'attaque au tour 1, la bataille est mise en scène.
+  const id = accepted(me, long)
+  submitDeck(me, id, copies(me, 3, 'L'))
+  submitDeck(long, id, copies(long, 3, 'L'))
+  await page.setViewportSize({ width: 360, height: 800 })
+  await open(page)
+  const duel = page.getByRole('article', { name: `Contre ${long.username}` })
+  await expect(duel.getByRole('meter', { name: `PV de ${long.username}` })).toHaveAttribute('aria-valuetext', /^\d\d\s\d{3} PV sur \d\d\s\d{3}$/)
+  await noSideScroll(page)
+  // Encre de chaque bloc (Range : un texte qui déborde de sa boîte compte) contre la boîte des cartes ; place du nom contre celle du côté.
+  const sides = await duel.locator('.vs-side').evaluateAll((els) => els.map((side) => {
+    const ink = (sel: string) => {
+      const r = document.createRange()
+      r.selectNodeContents(side.querySelector(sel)!)
+      return r.getBoundingClientRect()
+    }
+    const deck = side.querySelector('.vs-deck')!.getBoundingClientRect()
+    const hits = (a: DOMRect) => a.left < deck.right && deck.left < a.right && a.top < deck.bottom && deck.top < a.bottom
+    return { name: hits(ink('.vs-name')), pv: hits(ink('.pv-n')), room: side.querySelector('.vs-name')!.clientWidth / side.clientWidth }
+  }))
+  expect(sides).toHaveLength(2)
+  for (const s of sides) expect(s).toEqual({ name: false, pv: false, room: expect.any(Number) })
+  for (const s of sides) expect(s.room, 'le nom n\'a plus la place de se lire').toBeGreaterThan(0.5)
+})
+
 // ─── Arène, /battle/[id] (Task 13) ───
 
 const ARENA_UNSURE = `${UNSURE} La bataille se met à jour.`
-const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 type Copy = { id: string; card: string; title: string; atk: number; def: number }
-// n copies du seed (sans image), de cartes distinctes : la copie, sa carte, son titre et ses stats figés.
+// n copies du catalogue d'essai (sans image), de cartes distinctes : la copie, sa carte, son titre et ses stats figés.
 const copies = (u: User, n = 3, rarity = 'C'): Copy[] => giveCopies(u, rarity, n).map((id) => JSON.parse(sql(`select json_build_object('id', id, 'card', card_id,
 'title', snapshot_title, 'atk', snapshot_atk, 'def', snapshot_def) from public.user_cards where id = :'id'`, { id })) as Copy)
 const accepted = (a: User, b: User) => {
@@ -869,10 +943,10 @@ test('deck au clavier : sélecteur « Choisir une carte pour ton deck », « Cha
   expect(await sent, 'PATCH envoyé avec un doublon').toBe(false)
   await place(page, 2, y.title)
   await expect(line(page, 'Choisis 3 cartes différentes.')).toHaveCount(0)
-  await expect(line(page, `PV de ton deck : ${fmt(x.def + y.def + z.def)}`)).toBeVisible()
+  await expect(line(page, `PV de ton deck : ${formatInt(x.def + y.def + z.def)}`)).toBeVisible()
   await press(slots(page).nth(2).getByRole('button', { name: 'Retirer' }))
   await expect(slots(page).nth(2).getByRole('button', { name: 'Ajouter une carte à l\'emplacement 3' })).toBeFocused()
-  await expect(line(page, `PV de ton deck : ${fmt(x.def + y.def)}`)).toBeVisible()
+  await expect(line(page, `PV de ton deck : ${formatInt(x.def + y.def)}`)).toBeVisible()
   await expect(validate(page)).toHaveAttribute('aria-disabled', 'true')
   await place(page, 3, z.title)
   await expect(validate(page)).not.toHaveAttribute('aria-disabled')
@@ -921,7 +995,7 @@ test('second deck au clavier, chez le challenger (deck adverse posé par sql) : 
   await expect(cardIn(page, me, x).getByRole('button', { name: 'Attaquer' })).toBeFocused()
   await expect(line(page, 'À toi d\'attaquer : choisis une carte.')).toBeVisible()
   await expect(panel(page, friend).getByRole('listitem')).toHaveCount(3)
-  await expect(panel(page, me).getByText(`PV ${fmt(x.def + y.def + z.def)} / ${fmt(x.def + y.def + z.def)}`, { exact: true })).toBeVisible()
+  await expect(panel(page, me).getByText(`PV ${formatInt(x.def + y.def + z.def)} / ${formatInt(x.def + y.def + z.def)}`, { exact: true })).toBeVisible()
   expect(stateOf(id, 'status')).toBe('active')
 })
 
@@ -1070,7 +1144,7 @@ test('dernière question d\'un tour (deux tours sans erreur, puis q1 fausse et q
   await expect(page.getByRole('log', { name: 'Déroulé de la bataille' }).getByRole('listitem')).toHaveText([
     `Tour 1 : ${friend.username} attaque avec ${ca[0].title}. Aucune erreur : aucun dégât.`,
     `Tour 2 : ${me.username} attaque avec ${cb[0].title}. Aucune erreur : aucun dégât.`,
-    `Tour 3 : ${friend.username} attaque avec ${ca[1].title}. 2 mauvaises réponses sur 3 : ${fmt(damage)} dégâts.`,
+    `Tour 3 : ${friend.username} attaque avec ${ca[1].title}. 2 mauvaises réponses sur 3 : ${formatInt(damage)} dégâts.`,
   ])
 })
 
@@ -1202,7 +1276,7 @@ test('copie du deck défaussée pendant la partie : la carte reste dans le panne
   befriend(me, friend)
   const { id, ca } = active(me, friend)
   await enter(page, id)
-  const stats = `ATK${fmt(ca[0].atk)}DEF${fmt(ca[0].def)}`
+  const stats = `ATK${formatInt(ca[0].atk)}DEF${formatInt(ca[0].def)}`
   await expect(cardIn(page, me, ca[0])).toContainText(stats)
   sql(`select wm.discard(:'uid', :'copy')`, { uid: me.uid, copy: ca[0].id })
   expect(sql(`select count(*) from public.user_cards where id = :'copy'`, { copy: ca[0].id })).toBe('0')

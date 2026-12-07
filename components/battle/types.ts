@@ -102,10 +102,18 @@ export const toFace = (c: FrozenCard): CardFace => c
 
 export const isOpen = (b: Battle): boolean => b.status !== 'completed' && b.status !== 'cancelled'
 
+// À `me` de jouer dans une bataille active : répondre aux questions de l'attaque qui le vise, ou attaquer à son tour ; sinon null.
+// battleLine en tire son texte, le lobby sa bataille mise en scène et ses lignes en accent.
+export function myTurn(b: Battle, me: string): 'answer' | 'attack' | null {
+  const g = b.game_state
+  if (b.status !== 'active') return null
+  if (g?.phase === 'quiz') return g.pendingAttack?.defenderId === me ? 'answer' : null
+  return g?.currentTurnUserId === me ? 'attack' : null
+}
+
 // Ligne d'état d'une bataille vue par `me` (lobby).
 export function battleLine(b: Battle, me: string): string {
   const other = (b.challenger_id === me ? b.opponent : b.challenger).username
-  const g = b.game_state
   switch (b.status) {
     case 'pending':
       return b.opponent_id === me ? 'Défi reçu\u00a0: à toi de répondre' : `En attente de ${other}`
@@ -113,9 +121,10 @@ export function battleLine(b: Battle, me: string): string {
       return 'Choix des cartes'
     case 'generating_quizzes':
       return 'Préparation des questions'
-    case 'active':
-      if (g?.phase === 'quiz') return g.pendingAttack?.defenderId === me ? 'À toi de répondre' : `Tour de ${other}`
-      return g?.currentTurnUserId === me ? 'À toi d\'attaquer' : `Tour de ${other}`
+    case 'active': {
+      const turn = myTurn(b, me)
+      return turn === 'answer' ? 'À toi de répondre' : turn === 'attack' ? 'À toi d\'attaquer' : `Tour de ${other}`
+    }
     case 'completed':
       return b.winner_id === me ? 'Victoire' : 'Défaite'
     case 'cancelled':
@@ -142,4 +151,11 @@ export function allows(b: Battle, me: string, intent: string): boolean {
     default:
       return isOpen(b)
   }
+}
+
+// Clés apiOnce des intentions sur `b` que son état relu ne permet plus (allows) : oubliées, sauf celle de l'intention en vol, dont l'issue
+// n'est pas connue. Arène (sa bataille) et lobby (chaque bataille de la liste ; les clés de défi, `challenge:<ami>`, n'y sont jamais prises).
+// L'id de l'intention vient de l'adresse dans l'arène, où un uuid en majuscules est valide ; celui du serveur est en minuscules.
+export function forget(keys: Map<string, string>, b: Battle, me: string, flying?: string | null): void {
+  for (const k of keys.keys()) if (k.split(':')[1]?.toLowerCase() === b.id && k !== flying && !allows(b, me, k)) keys.delete(k)
 }

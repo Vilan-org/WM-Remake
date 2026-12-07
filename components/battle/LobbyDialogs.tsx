@@ -5,7 +5,7 @@ import { Check, CircleX, Hourglass, Send, Swords, Timer } from 'lucide-react'
 import { useId, type ReactNode, type Ref } from 'react'
 import { FormError } from '@/components/auth/Field'
 import { Avatar } from '@/components/ui/Avatar'
-import { dangerLine, ghost, linkAccent, playSm } from '@/components/ui/button'
+import { dangerLine, ghost, linkAccent, playSm, playSmOff } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError } from '@/components/ui/Section'
@@ -14,15 +14,35 @@ import { formatAgo, formatInt } from '@/lib/format'
 import type { Battle, Quota, Rules } from './types'
 
 export type Player = { id: string; username: string; avatar_url: string | null }
-// Raison de « Défier un ami » et de « Envoyer le défi » inactifs, dans le panneau « Défis du jour » et dans la modale.
-export const usedAll = (limit: number) => `Tu as utilisé tes ${formatInt(limit)} défis du jour.`
+
+// Ce qui reste du quota du jour : « Il t'en reste n. », ou, atteint, le sablier et la raison de « Défier un ami » et de « Envoyer le
+// défi » inactifs (`id` : la cible de leur aria-describedby). Panneau « Défis du jour » et pied de la modale.
+export function QuotaLeft({ quota, id, className }: { quota: Quota; id: string; className: string }) {
+  const full = quota.used >= quota.limit
+  return (
+    <p id={full ? id : undefined} className={`flex gap-2 text-[13px] text-[var(--color-foreground)]/70 ${className}`}>
+      {full ? (
+        <>
+          <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-400" />
+          {`Tu as utilisé tes ${formatInt(quota.limit)} défis du jour.`}
+        </>
+      ) : (
+        `Il t'en reste ${formatInt(quota.limit - quota.used)}.`
+      )}
+    </p>
+  )
+}
+
+// Titre d'un bloc de dialogue (« Choisis un ami », « Ensuite », « Si tu acceptes ») ; grille des tuiles d'amis (libres, puis en bataille).
+const H3 = 'font-[family-name:var(--font-heading)] text-base leading-tight font-bold'
+const TILES = 'grid grid-cols-5 gap-1.5 max-md:grid-cols-4 max-md:gap-1'
 
 // Bloc d'étapes d'un dialogue (M .etape, .suite) : section nommée par son titre, numéros par compteur CSS (.steps, globals.css).
 function Steps({ title, items }: { title: string; items: ReactNode[] }) {
   const id = useId()
   return (
     <section aria-labelledby={id} className="grid gap-3">
-      <h3 id={id} className="font-[family-name:var(--font-heading)] text-base leading-tight font-bold">{title}</h3>
+      <h3 id={id} className={H3}>{title}</h3>
       <ol className="steps grid gap-2.5 rounded-2xl bg-[var(--color-surface-light)] p-3.5">
         {items.map((x, i) => (
           <li key={i} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-2.5 text-[13.5px] leading-[1.45] text-[var(--color-foreground)]/80 [&_b]:font-semibold [&_b]:text-[var(--color-foreground)]">
@@ -48,7 +68,7 @@ function flow(r: Rules, first: string): ReactNode[] {
 // bataille avec moi (une seule par paire, 409) n'est pas choisi : sa tuile mène à la bataille, nommée par son texte « <pseudo> Voir la bataille »
 // (WCAG 2.5.3, le nom contient ce qui est écrit).
 const TILE = 'relative grid content-start justify-items-center gap-1.5 rounded-[14px] px-1 pt-2.5 pb-2 text-center transition-colors hover:bg-[var(--color-surface-light)]'
-const NAME = 'line-clamp-2 max-w-full text-[12.5px] leading-tight font-semibold wrap-anywhere'
+const NAME = 'max-w-full text-[12.5px] leading-tight font-semibold wrap-anywhere'
 
 // Modale « Défier un ami » (M bataille--defi) : choisir l'ami, lire « Ensuite », envoyer. Quota, amis et erreurs viennent de la page.
 export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends, friendsFailed, onRetryFriends, openWith, chosen, onPick, busy, error, onSend }: {
@@ -83,12 +103,7 @@ export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends
         <>
           {error && <div className="w-full"><FormError>{error}</FormError></div>}
           {/* La raison de « Envoyer le défi » inactif (quota relu atteint pendant que la modale est ouverte). */}
-          {full && quota && (
-            <p id={`${id}-full`} className="mr-auto flex items-center gap-2 text-[13px] text-[var(--color-foreground)]/70">
-              <Hourglass aria-hidden="true" className="size-4 shrink-0 text-amber-400" />
-              {usedAll(quota.limit)}
-            </p>
-          )}
+          {full && quota && <QuotaLeft quota={quota} id={`${id}-full`} className="mr-auto" />}
           <button type="button" onClick={onClose} className={ghost}>Annuler</button>
           {chosen && (
             <button
@@ -96,7 +111,7 @@ export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends
               aria-disabled={busy || full || undefined}
               aria-describedby={full && quota ? `${id}-full` : undefined}
               onClick={onSend}
-              className={`${playSm} max-sm:flex-1`}
+              className={`${full ? playSmOff : playSm} max-sm:flex-1`}
             >
               <Send aria-hidden="true" className="size-5 shrink-0" />
               Envoyer le défi
@@ -109,9 +124,9 @@ export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends
         friends.length ? (
           <>
             <section aria-labelledby={`${id}-pick`} className="grid gap-3">
-              <h3 id={`${id}-pick`} className="font-[family-name:var(--font-heading)] text-base leading-tight font-bold">Choisis un ami</h3>
+              <h3 id={`${id}-pick`} className={H3}>Choisis un ami</h3>
               {free.length > 0 && (
-                <div role="radiogroup" aria-labelledby={`${id}-pick`} className="grid grid-cols-5 gap-1.5 max-md:grid-cols-4 max-md:gap-1">
+                <div role="radiogroup" aria-labelledby={`${id}-pick`} className={TILES}>
                   {free.map((f) => (
                     <label
                       key={f.id}
@@ -133,7 +148,7 @@ export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends
                 </div>
               )}
               {taken.length > 0 && (
-                <div className="grid grid-cols-5 gap-1.5 max-md:grid-cols-4 max-md:gap-1">
+                <div className={TILES}>
                   {taken.map((f) => (
                     <Link
                       key={f.id}
@@ -175,7 +190,8 @@ export function ChallengeDialog({ onClose, titleRef, quota, full, rules, friends
 }
 
 // Défi reçu (M bataille--recu) : « Défi de {pseudo} », l'encart et son échéance, « Si tu acceptes », Refuser ou « Accepter le défi ».
-// La bataille est celle de la ligne ouverte (instantané) : un refus du serveur s'affiche ici, la liste relue derrière.
+// La bataille est celle de la ligne ouverte (instantané) : un refus du serveur s'affiche ici, la liste relue derrière ; la page ferme le
+// dialogue (ou mène à l'arène) quand la relecture montre le défi tranché.
 export function ReceivedDialog({ battle: b, rules, busy, error, onClose, onAnswer }: {
   battle: Battle
   rules?: Rules

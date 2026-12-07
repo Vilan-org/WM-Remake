@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { DeckSlots } from '@/components/battle/DeckSlots'
 import { QuizForm, type Verdict } from '@/components/battle/QuizForm'
-import { allows, isOpen, readable, toFace, type Battle, type PendingAttack, type Reply, type Turn } from '@/components/battle/types'
+import { forget, isOpen, readable, toFace, type Battle, type PendingAttack, type Reply, type Turn } from '@/components/battle/types'
 import { Card } from '@/components/card/Card'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
@@ -89,8 +89,7 @@ export function ArenaClient() {
 
   // L'intention gardée que l'état relu refuse (deck posé, phase changée, question répondue) : sa clé est oubliée.
   const prune = (b: Battle) => {
-    if (!me) return
-    for (const k of keys.current.keys()) if (k !== flying.current && !allows(b, me, k)) keys.current.delete(k)
+    if (me) forget(keys.current, b, me, flying.current)
   }
 
   // Rend la bataille appliquée, sinon null.

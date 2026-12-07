@@ -909,7 +909,8 @@ main :has(> section.ceremony) > :has(> h1) {
 
 /* Bataille (M ecran-bataille.css, bataille.html) : duel mis en scène du lobby, face-à-face (Versus, partagé avec l'arène) et étapes
    numérotées des dialogues. Le face-à-face suit la largeur de son conteneur (.vs-c), pas l'écran : en miroir au large, empilé sous 760 px,
-   un joueur par rangée sous 480 px (téléphone). */
+   un joueur par rangée sous 480 px (téléphone), nom, PV et cartes chacun sur sa rangée (3 × 56 px de cartes ne laissent pas la place
+   d'un nom ni de PV à cinq chiffres à côté d'elles à 360 px). */
 @layer components {
   .duel {
     @apply relative isolate grid gap-[18px] overflow-hidden rounded-[20px] border border-[var(--color-accent)]/30 px-5 pt-4 pb-5 max-md:-mx-1 max-md:gap-3.5 max-md:px-3 max-md:py-3.5;
@@ -937,7 +938,7 @@ main :has(> section.ceremony) > :has(> h1) {
     @apply flex min-w-0 items-center gap-1.5 font-[family-name:var(--font-heading)] text-base leading-[1.2] font-bold;
   }
   .vs-name > span:first-child {
-    @apply truncate;
+    @apply min-w-0 wrap-anywhere;
   }
   .them .vs-name,
   .them .pv-n {
@@ -1078,16 +1079,10 @@ main :has(> section.ceremony) > :has(> h1) {
     .vs-side,
     .vs-side.them {
       @apply gap-x-2 gap-y-1.5;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: "av nom deck" "pv pv deck" "n n deck";
-    }
-    .vs-side.them {
-      grid-template-areas: "deck nom av" "deck pv pv" "deck n n";
     }
     .vs-name {
       @apply text-sm;
     }
-    .vs-name > :not(:first-child),
     .pv-hurt,
     .slot-tag,
     .pips {
@@ -1102,9 +1097,10 @@ main :has(> section.ceremony) > :has(> h1) {
     .pv-n > b {
       @apply text-sm;
     }
+    /* Pastilles d'état masquées : pas de place à leur garder sous les cartes. */
     .vs-deck,
-    .them .vs-deck {
-      @apply mt-[3px] gap-[5px] self-start justify-start pb-0;
+    .vs-deck:has(.slot-tag) {
+      @apply mt-[3px] gap-[5px] pb-0;
     }
     .vs-mid {
       @apply grid-flow-col items-center justify-center gap-2.5;
@@ -1127,6 +1123,9 @@ main :has(> section.ceremony) > :has(> h1) {
   .steps > li::before {
     @apply grid size-7 place-items-center rounded-full bg-[var(--color-accent)]/15 font-[family-name:var(--font-heading)] text-[13px] font-extrabold text-[var(--color-accent-light)];
     counter-increment: step;
+    /* Le texte de remplacement (« / "" », Baseline 2024) tait le numéro, que la liste ordonnée dit déjà ; un moteur plus ancien rejette la
+       déclaration entière et garde celle d'avant. */
+    content: counter(step);
     content: counter(step) / "";
   }
 }

@@ -20,8 +20,11 @@ export const play = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelie
 // en disabled (« Ouvrir » : aria-disabled y reste « en cours ») ; playAgain le porte en aria-disabled (« Ouvrir un autre paquet »,
 // jamais en cours : la vue de repos reprend l'envoi).
 export const playOff = 'disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60 disabled:shadow-[inset_0_0_0_1px_var(--color-border)]'
-export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief, 'aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0')
+const offAria = 'aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0'
+export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief, offAria)
 export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
+// playSm hors service en aria-disabled, comme playAgain (« Envoyer le défi » quand le quota du jour est atteint : rien n'est en cours).
+export const playSmOff = raised('min-h-12 min-w-0 text-base', accentRelief, offAria)
 // « Passer Pro » : playSm en violet (#1a1033 sur #a78bfa, lib/contrast.test.ts).
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.

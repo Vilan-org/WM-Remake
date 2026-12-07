@@ -1,4 +1,5 @@
 import { Check, Swords } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import { Card } from '@/components/card/Card'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
@@ -16,7 +17,7 @@ function Side({ g, player, me, them }: { g: GameState; player: { id: string; use
   const last = g.turnHistory.at(-1)
   const hurt = last?.defenderId === player.id ? last.damageDealt : 0
   const attack = g.phase === 'quiz' ? g.pendingAttack?.attackCardId : undefined
-  const style = { '--p': (hp / p.maxHp).toFixed(4), '--d': (hurt / p.maxHp).toFixed(4) } as React.CSSProperties
+  const style = { '--p': (hp / p.maxHp).toFixed(4), '--d': (hurt / p.maxHp).toFixed(4) } as CSSProperties
   return (
     <div className={`vs-side${them ? ' them' : ''}`}>
       <Avatar url={null} name={player.username} size="ml" />

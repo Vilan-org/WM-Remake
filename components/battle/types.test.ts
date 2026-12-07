@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allows, battleLine, isOpen, type Battle, type GameState, type PlayerState } from './types'
+import { allows, battleLine, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState } from './types'
 
 const [A, B] = ['a', 'b']
 const battle = (status: Battle['status'], game_state: GameState | null = null, winner_id: string | null = null): Battle => ({
@@ -41,4 +41,24 @@ test('allows : une intention gardée tant que l\'état relu la permet (défi en 
   expect(['q1', 'q2', 'q3'].map((q) => allows(asked, B, `submit_single_answer:x:${q}`))).toEqual([false, true, false])
   expect(allows(attack, B, 'submit_single_answer:x:q2')).toBe(false)
   expect([allows(attack, A, 'forfeit:x'), allows(battle('completed'), A, 'forfeit:x')]).toEqual([true, false])
+})
+
+test('myTurn : répondre à l\'attaque qui me vise, attaquer à mon tour, sinon null (hors active compris)', () => {
+  const attack = battle('active', state({ phase: 'attack', currentTurnUserId: A }))
+  expect([myTurn(attack, A), myTurn(attack, B)]).toEqual(['attack', null])
+  expect([myTurn(battle('active', quiz(B)), B), myTurn(battle('active', quiz(B)), A)]).toEqual(['answer', null])
+  expect([myTurn(battle('pending'), B), myTurn(battle('deck_selection', state({})), A)]).toEqual([null, null])
+})
+
+test('forget : oublie les clés de cette bataille que son état ne permet plus, jamais celle en vol ni celles d\'une autre bataille ou d\'un défi', () => {
+  const keys = () => new Map([['accept:x', '1'], ['decline:X', '2'], ['accept:y', '3'], ['challenge:b', '4']])
+  const k = keys()
+  forget(k, battle('cancelled'), B)
+  expect([...k.keys()]).toEqual(['accept:y', 'challenge:b'])
+  const flying = keys()
+  forget(flying, battle('cancelled'), B, 'accept:x')
+  expect([...flying.keys()]).toEqual(['accept:x', 'accept:y', 'challenge:b'])
+  const kept = keys()
+  forget(kept, battle('pending'), B)
+  expect(kept.size).toBe(4)
 })
