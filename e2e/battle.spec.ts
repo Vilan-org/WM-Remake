@@ -521,7 +521,7 @@ test('défi reçu, issue incertaine (accepté par le serveur, réponse 500) : l\
   await expect(page.getByRole('region', { name: 'Choisis tes 3 cartes' })).toBeVisible()
 })
 
-test('défi reçu, issue incertaine (refusé par le serveur, réponse 500) : l\'alerte UNSURE ; la relecture relâchée → le dialogue fermé, le focus sur l\'état vide, la bataille sous « Terminées » en « Annulée »', async ({ page, login }) => {
+test('défi reçu, issue incertaine (refusé par le serveur, réponse 500) : l\'alerte UNSURE ; la relecture relâchée → le dialogue fermé, le focus sur l\'état vide, la bataille sous « Terminées » en « Annulée » ; puis un défi envoyé au même ami, le POST retenu : le dialogue du défi reçu ne revient pas, le focus reste sur « Envoyer le défi »', async ({ page, login }) => {
   const me = await viewer(login)
   const from = player()
   befriend(me, from)
@@ -537,6 +537,21 @@ test('défi reçu, issue incertaine (refusé par le serveur, réponse 500) : l\'
   await expect(page.getByRole('tabpanel').getByText('Aucune bataille en cours.', { exact: true })).toBeFocused()
   await tab(page, 'Terminées').click()
   await expect(battles(page).getByText('Annulée', { exact: true })).toBeVisible()
+  // Le défi reçu tranché ne revient pas pendant l'écriture suivante de la page (busy partagé avec « Envoyer le défi »).
+  let go!: () => void
+  const gate = new Promise<void>((r) => { go = r })
+  await routeOnce(page, '**/api/battles', async (r) => {
+    await gate
+    await r.fallback()
+  }, (r) => r.request().method() === 'POST')
+  const sent = page.waitForRequest(posts)
+  await challengeVia(page, from)
+  await sent
+  await settle(page)
+  await expect(dialog).toHaveCount(0)
+  await expect(envoyer(page)).toBeFocused()
+  go()
+  await expect(page).toHaveURL(BATTLE_URL)
 })
 
 test('duel mis en scène, je défends : l\'article « Contre <ami> », « À toi de répondre », les PV de chacun (meter), ses cartes dont celle qui attaque, le coût d\'une erreur, « Répondre » vers l\'arène ; la bataille n\'est pas aussi en ligne', async ({ page, login }) => {

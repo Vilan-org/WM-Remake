@@ -20,7 +20,8 @@ export type Player = { id: string; username: string; avatar_url: string | null }
 export function QuotaLeft({ quota, id, className }: { quota: Quota; id: string; className: string }) {
   const full = quota.used >= quota.limit
   return (
-    <p id={full ? id : undefined} className={`flex gap-2 text-[13px] text-[var(--color-foreground)]/70 ${className}`}>
+    // Atteint, la phrase en /80 (M .quota-note.plein), le sablier calé sur sa première ligne.
+    <p id={full ? id : undefined} className={`flex gap-2 text-[13px] ${full ? 'text-[var(--color-foreground)]/80' : 'text-[var(--color-foreground)]/70'} ${className}`}>
       {full ? (
         <>
           <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-400" />

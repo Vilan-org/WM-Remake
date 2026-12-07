@@ -62,7 +62,7 @@ export function BattleClient() {
   const [me, setMe] = useState<string | null>()
   const [friends, setFriends] = useState<Player[] | null>(null)
   const [friendsFailed, setFriendsFailed] = useState(false)
-  // Modales : « Défier un ami » (l'ami choisi) et le défi reçu ouvert depuis sa ligne (instantané de la bataille).
+  // Modales : « Défier un ami » (l'ami choisi) et le défi reçu ouvert depuis sa ligne (instantané de la bataille, oublié une fois tranché).
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState<string | null>(null)
   const [received, setReceived] = useState<Battle | null>(null)
@@ -187,6 +187,9 @@ export function BattleClient() {
   // joueur ferme ; une réponse en cours décide seule.
   const live = received && list?.battles.find((b) => b.id === received.id)
   const answering = received && (busy || answerError?.unsure === false || live?.status === 'pending') ? received : null
+  // Tranché, l'instantané est oublié : gardé, l'écriture suivante (busy, « Envoyer le défi ») rouvrirait son dialogue. Ajusté au rendu
+  // (react.dev, useState, « Storing information from previous renders ») : la condition tombe dès le rendu suivant.
+  if (received && !answering) setReceived(null)
 
   // « Réessayer » des batailles → l'onglet sélectionné, sinon le h1 ; un contrôle sorti de l'onglet sous le focus, ou le défi reçu fermé
   // quand sa ligne a disparu (Modal rendait le focus à un nœud détaché) → le contrôle de même rang, sinon l'état vide.
@@ -256,7 +259,12 @@ export function BattleClient() {
       // 2xx illisible : apiOnce a gardé la clé, l'issue est inconnue.
       if (!readable(r)) throw new Error('Réponse illisible')
       setReceived(null)
-      if (action === 'accept' && onScreen.current) router.push(`/battle/${encodeURIComponent(b.id)}`)
+      if (action === 'accept') {
+        if (onScreen.current) router.push(`/battle/${encodeURIComponent(b.id)}`)
+        // Sans la relecture finale : sa fermeture tient encore received et mènerait une seconde fois à l'arène ; la page la refait à son
+        // retour (Activity).
+        return
+      }
     } catch (e) {
       setAnswerError({ text: userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), unsure: unsure(e) })
     } finally {
