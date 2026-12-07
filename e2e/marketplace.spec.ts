@@ -814,7 +814,7 @@ test('vente en cours : « Mettre aux enchères » inactif, la boîte reste ouver
   await expect(dialog.getByRole('alert')).toHaveText(BUSY)
   await expect(toggle).not.toHaveAttribute('aria-disabled')
   await expect(cancel).not.toHaveAttribute('aria-disabled')
-  await expect(discard).toHaveAttribute('aria-disabled', 'false')
+  await expect(discard).not.toHaveAttribute('aria-disabled')
   await expect(toggle).toBeFocused()
 })
 

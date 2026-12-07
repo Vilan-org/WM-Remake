@@ -432,7 +432,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                 // Revenu d'une confirmation (Annuler, refus) : il reprend le focus du bouton qui disparaît.
                 autoFocus={back}
                 // Vente en cours : sa boîte reste ouverte jusqu'à son issue. Sinon la confirmation la replie : un seul « Annuler » à la fois.
-                aria-disabled={busy || listing}
+                aria-disabled={busy || listing || undefined}
                 onClick={() => {
                   if (busy || listing) return
                   setSelling(false)

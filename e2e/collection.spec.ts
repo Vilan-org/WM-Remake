@@ -615,12 +615,12 @@ test('« Nouvelles » : compte lu avant la visite, vue exclusive des copies arri
   // Arrivées depuis la visite d'avant : marquées « Nouvelle » dans la tuile, jamais dans une enveloppe de plus.
   await expect(tile(page, 60)).toContainText('Nouvelle')
   await expect(tile(page, 41)).not.toContainText('Nouvelle')
-  // Ruban au-dessus des calques de la carte (liseré à 3 px du bord) : premier élément sous le bas du ruban, une fois touchable pour la
-  // mesure (pointer-events: none, que elementFromPoint ignore).
+  // Ruban au-dessus des calques de la carte (liseré z-[25] à 3 px du bord) : premier élément sous le bas du ruban, une fois le ruban
+  // et le liseré touchables pour la mesure (pointer-events: none, que elementFromPoint ignore ; sinon seule la zone image z-20 joue).
   const ribbon = tile(page, 60).locator('.ribbon')
   await ribbon.scrollIntoViewIfNeeded()
   expect(await ribbon.evaluate((el) => {
-    ;(el as HTMLElement).style.pointerEvents = 'auto'
+    for (const n of [el, el.parentElement!.querySelector('.card-line')!]) (n as HTMLElement).style.pointerEvents = 'auto'
     const b = el.getBoundingClientRect()
     return el.contains(document.elementFromPoint(b.x + b.width / 2, b.bottom - 2))
   })).toBe(true)
@@ -793,6 +793,9 @@ async function loseSecondChunk(page: Page) {
   // Le premier lot a répondu : il sort de la sélection ; le second, à l'issue inconnue, y reste.
   await expect(page.getByText('10 cartes sélectionnées')).toBeVisible()
   await expect(balance(page)).toHaveText('60 wikibidous')
+  // Grille relue : du second lot, fait côté serveur, il ne reste que n° 0031 (x2). Attendue avant de relancer : la page 2 vidée renvoie
+  // d'abord à la première, et un clic pendant ce renvoi (grille périmée) bute sur la garde de la barre.
+  await expect(tiles(page)).toHaveCount(1)
   return sent
 }
 
@@ -818,8 +821,6 @@ test('défausse en masse, lot perdu puis sélection refaite (même contenu) : no
   const { uid } = await login({ balance: 0 })
   give60(uid)
   const sent = await loseSecondChunk(page)
-  // Grille relue : du second lot, fait côté serveur, il ne reste que n° 0031 (x2).
-  await expect(tiles(page)).toHaveCount(1)
   await expect(tile(page, 31)).toContainText('x2')
   await page.getByRole('button', { name: 'Tout sélectionner' }).click()
   await expect(page.getByText('10 cartes sélectionnées')).toBeVisible()

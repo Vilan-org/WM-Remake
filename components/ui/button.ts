@@ -36,12 +36,12 @@ const soft = (inner: string) => `inline-flex min-h-11 items-center gap-1.5 borde
 export const claim = soft('rounded-xl px-3 font-[family-name:var(--font-heading)] font-bold text-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80')
 // Bouton d'icône seule, 44 × 44 : aria-label obligatoire.
 export const iconBtn = 'inline-flex size-11 items-center justify-center rounded-xl hover:bg-[var(--color-surface-light)]'
-// État aria-pressed="true" d'une bascule : accent à 15 % (pressedTone) ; line ou iconBtn remplissent en plus leur icône.
-const pressedTone = 'aria-pressed:border-[var(--color-accent)]/50 aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
-export const pressed = `${pressedTone} aria-pressed:[&_svg]:fill-current`
-// Pastille bascule (M .pill.news, « Nouvelles ») : accent doux en rond, texte de la page au repos ; pressée, pressedTone (une horloge
-// remplie perdrait ses aiguilles).
-export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${pressedTone}`
+// État aria-pressed="true" d'une bascule : accent à 15 % (pressedTone), contour à 50 % ; line ou iconBtn remplissent en plus leur icône.
+const pressedTone = 'aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
+export const pressed = `aria-pressed:border-[var(--color-accent)]/50 ${pressedTone} aria-pressed:[&_svg]:fill-current`
+// Pastille bascule (M .pill.news, « Nouvelles ») : accent doux en rond, texte de la page au repos ; pressée, pressedTone et contour plein
+// (M .pill[aria-pressed]) ; sans icône remplie (une horloge perdrait ses aiguilles).
+export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${pressedTone} aria-pressed:border-[var(--color-accent)]`
 // Lien accent dans une phrase, en ligne (exempt des 44 px) ; toujours souligné : sa couleur seule ne le distingue pas du texte (WCAG 1.4.1).
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
 // Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.
