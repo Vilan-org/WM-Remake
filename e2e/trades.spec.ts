@@ -39,7 +39,8 @@ const actions = (page: Page) => page.locator('main').getByRole('button', { name:
 // Statut du détail (p[tabIndex=-1]) ; une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const status = (page: Page) => page.locator('main p[tabindex="-1"]').filter({ visible: true })
 const onBody = (page: Page) => page.evaluate(() => document.activeElement === document.body)
-const short = (iso: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(iso))
+// Date relative d'une offre créée pendant le test (formatAgo) ; \s : U+00A0 avant « min » (V11), une regex ne normalise pas les espaces.
+const JUST_NOW = /^(à l'instant|il y a \d+\smin)$/
 const titleOf = (copy: string) => sql(`select c.wikipedia_title from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 // Polling de 20 s (M4-15). Repère du poll, en horloge réelle (timing()), que l'horloge installée du navigateur suit jusqu'à pauseAt : la
 // liste l'arme au montage, juste après le départ de sa première lecture (`start`) ; le détail quand l'échange arrive en attente, juste
@@ -66,6 +67,12 @@ async function polledAt20s(page: Page, api: string) {
   await read
 }
 const emptyReceived = (page: Page) => page.getByRole('tabpanel').getByText('Aucune offre reçue en attente.', { exact: true })
+// Aucun échange du tout (M echanges--vide) : un seul appel à proposer, dans le panneau ; celui de l'en-tête est retiré.
+const emptyAll = (page: Page) => page.getByRole('tabpanel').getByText('Aucun échange en cours', { exact: true })
+const NO_TRADES = ['Reçues 0', 'Envoyées 0', 'Historique 0']
+// Actions en ligne d'une offre de la liste, voisines de son bouton (R§6.8) ; compteur Échanges de la barre latérale (E6).
+const inline = (offer: Locator) => offer.locator(':scope > div').getByRole('button').or(offer.locator(':scope > div').getByRole('link'))
+const navTrades = (page: Page) => page.locator('nav.hidden a[href="/trades"] + span[aria-hidden="true"]')
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu. L\'échange se met à jour.'
 const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]'
 
@@ -78,7 +85,8 @@ test('/trades : trois onglets, « Reçues » actif ; offres reçue, envoyée, re
   await open(page)
   await expect(page.locator('main h1')).toHaveText('Échanges')
   const tablist = page.locator('[role=tablist][aria-label="Vues des échanges"]')
-  await expect(tablist.getByRole('tab')).toHaveText(['Reçues', 'Envoyées', 'Historique'])
+  // Compteurs (ajout du M6c) ; « Reçues » en alerte, « à traiter » lu après le nombre.
+  await expect(tablist.getByRole('tab')).toHaveText(['Reçues 1 à traiter', 'Envoyées 1', 'Historique 2'])
   await expect(tab(page, 'Reçues')).toContainClass(ACTIVE)
   await expect(tab(page, 'Reçues')).toHaveAttribute('aria-selected', 'true')
   await expect(tab(page, 'Envoyées')).not.toContainClass('border-[var(--color-accent)]')
@@ -89,13 +97,18 @@ test('/trades : trois onglets, « Reçues » actif ; offres reçue, envoyée, re
   await expect(card).toContainText(`De ${other.username}`)
   await expect(card.locator('.text-amber-600')).toHaveText('· En attente')
   const time = card.locator('time[datetime]')
-  await expect(time).toHaveText(short((await time.getAttribute('datetime'))!))
+  await expect(time).toHaveText(JUST_NOW)
+  expect(Date.now() - Date.parse((await time.getAttribute('datetime'))!)).toBeLessThan(10 * 60_000)
   await expect(card).toContainText(`${other.username} offre`)
   await expect(card).toContainText('En échange de')
   await expect(card.locator('svg.lucide-arrow-left-right')).toHaveCount(1)
   await expect(card.locator('span[title]')).toHaveCount(2)
   await expect(card.locator(`span[title="${titleOf(theirs[0])}"]`)).toHaveText(new RegExp(`^C · ${titleOf(theirs[0]).slice(0, 20)}…$`))
   await expect(card).toContainText('300 wikibidous')
+  // Actions en ligne (ajout du M6c) et « Message à X » (E17), hors du bouton de l'offre.
+  await expect(inline(card)).toHaveText(['Accepter', 'Refuser', 'Contre-offre', `Message à ${other.username}`])
+  await expect(card.getByRole('link', { name: `Message à ${other.username}` })).toHaveAttribute('href', `/dms?with=${other.uid}`)
+  await expect(card.locator(':scope > button').getByRole('button').or(card.locator(':scope > button a'))).toHaveCount(0)
 
   await tab(page, 'Envoyées').click()
   await expect(tab(page, 'Envoyées')).toContainClass(ACTIVE)
@@ -104,11 +117,14 @@ test('/trades : trois onglets, « Reçues » actif ; offres reçue, envoyée, re
   await expect(offers(page)).toHaveCount(1)
   await expect(offers(page)).toContainText(`De ${me.username}`)
   await expect(offers(page)).toContainText('· En attente')
+  await expect(inline(offers(page))).toHaveText(['Annuler', `Message à ${other.username}`])
 
   await tab(page, 'Historique').click()
   await expect(offers(page)).toHaveCount(2)
   await expect(offers(page).locator('.text-red-400')).toHaveText('· Refusé')
   await expect(offers(page).locator('.text-green-400')).toHaveText('· Accepté')
+  // Terminés : « Message à X » seul.
+  for (const offer of await offers(page).all()) await expect(inline(offer)).toHaveText([`Message à ${other.username}`])
 })
 
 test('Review Focus, échéance passée sans cron : « · Expiré » sous « Historique », détail sans action ; après wm.expire_trades, toujours « · Expiré »', async ({ page, login }) => {
@@ -436,23 +452,23 @@ test('lecture en échec : « Impossible de charger cette page. » et « Réessay
   await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
   await expect(page.getByRole('tablist')).toHaveCount(0)
   await page.getByRole('button', { name: 'Réessayer' }).click()
-  await expect(page.getByRole('tab')).toHaveText(['Reçues', 'Envoyées', 'Historique'])
-  // « Réessayer » disparu sous le focus : l'état vide de l'onglet le prend.
-  await expect(emptyReceived(page)).toBeFocused()
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
+  // « Réessayer » disparu sous le focus : l'état vide le prend.
+  await expect(emptyAll(page)).toBeFocused()
 
   // 200 au corps illisible (portail captif, connexion coupée après les en-têtes) : api() rend null, une lecture en échec comme une autre.
   await routeOnce(page, '**/api/trades', (r) => r.fulfill({ status: 200, body: 'x' }))
   await open(page)
   await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
   await page.getByRole('button', { name: 'Réessayer' }).click()
-  await expect(page.getByRole('tab')).toHaveText(['Reçues', 'Envoyées', 'Historique'])
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
 
   // 200 en JSON sans `trades` : de même, jamais une erreur au rendu.
   await routeOnce(page, '**/api/trades', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
   await open(page)
   await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
   await page.getByRole('button', { name: 'Réessayer' }).click()
-  await expect(page.getByRole('tab')).toHaveText(['Reçues', 'Envoyées', 'Historique'])
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
 })
 
 test('lecture en échec, « Réessayer » focalisé, puis le poll réussit : les onglets, le focus sur l\'état vide', async ({ page, login }) => {
@@ -462,8 +478,139 @@ test('lecture en échec, « Réessayer » focalisé, puis le poll réussit : les
   await open(page)
   await page.getByRole('button', { name: 'Réessayer' }).focus()
   await page.clock.runFor(20_000)
-  await expect(page.getByRole('tab')).toHaveText(['Reçues', 'Envoyées', 'Historique'])
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
+  await expect(emptyAll(page)).toBeFocused()
+})
+
+test('actions en ligne : « Accepter » puis « Refuser » depuis « Reçues » ; l\'offre part sous « Historique », le focus va à la suivante puis à l\'état vide ; compteurs relus', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  proposeTrade(other, me, [theirs[0], mine[0]])
+  const newer = proposeTrade(other, me, [theirs[1], mine[1]])
+  await open(page)
+  await expect(navTrades(page)).toHaveText('2')
+  await expect(tab(page, 'Reçues')).toHaveText('Reçues 2 à traiter')
+  // Plus récente d'abord.
+  await offers(page).first().getByRole('button', { name: 'Accepter' }).click()
+  await expect(toasts(page)).toContainText('Échange accepté.')
+  await expect(offers(page)).toHaveCount(1)
+  await expect(offerButton(page)).toBeFocused()
+  expect(sql(`select status from public.trades where id = :'id'`, { id: newer })).toBe('accepted')
+  await expect(tab(page, 'Reçues')).toHaveText('Reçues 1 à traiter')
+  await expect(tab(page, 'Historique')).toHaveText('Historique 1')
+  // useShop().reload() : le compteur Échanges de la coquille suit sans navigation.
+  await expect(navTrades(page)).toHaveText('1')
+
+  await offers(page).getByRole('button', { name: 'Refuser' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(toasts(page)).toContainText('Échange refusé.')
+  await expect(offers(page)).toHaveCount(0)
   await expect(emptyReceived(page)).toBeFocused()
+  expect(await onBody(page)).toBe(false)
+  await expect(navTrades(page)).toHaveCount(0)
+  await expect(tab(page, 'Historique')).toHaveText('Historique 2')
+})
+
+test('actions en ligne : « Annuler » depuis « Envoyées » → « Échange annulé. », focus sur l\'état vide de l\'onglet', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  const id = proposeTrade(me, other, [mine[0], theirs[0]])
+  await open(page)
+  await tab(page, 'Envoyées').click()
+  await offers(page).getByRole('button', { name: 'Annuler' }).click()
+  await expect(toasts(page)).toContainText('Échange annulé.')
+  await expect(offers(page)).toHaveCount(0)
+  await expect(page.getByRole('tabpanel').getByText('Aucune offre envoyée en attente.', { exact: true })).toBeFocused()
+  expect(sql(`select status from public.trades where id = :'id'`, { id })).toBe('cancelled')
+})
+
+test('actions en ligne : accepté ailleurs entre la lecture et le clic → le refus en alerte, la liste relue, le focus jamais sur body', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
+  await page.clock.install()
+  await open(page)
+  await page.clock.pauseAt(Date.now() + 1_000)
+  tradeAction(me, id, 'accept')
+  await offers(page).getByRole('button', { name: 'Accepter' }).click()
+  await expect(page.locator('main').getByRole('alert')).toHaveText('Cet échange n\'est plus en attente (déjà traité)')
+  await expect(offers(page)).toHaveCount(0)
+  await expect(emptyReceived(page)).toBeFocused()
+  await tab(page, 'Historique').click()
+  await expect(offers(page).locator('.text-green-400')).toHaveText('· Accepté')
+})
+
+test('actions en ligne, clé gardée (M4-8) : 503 après le passage au serveur, l\'incertitude dite ; la relance garde sa clé, puis l\'offre part', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
+  const keys: string[] = []
+  page.on('request', (r) => { if (r.method() === 'PATCH') keys.push(r.headers()['idempotency-key'] ?? '') })
+  await routeOnce(page, `**/api/trades/${id}`, async (r) => {
+    await r.fetch()
+    await r.fulfill({ status: 503, body: '' })
+  }, (r) => r.request().method() === 'PATCH')
+  await page.clock.install()
+  await open(page)
+  const accept = offers(page).getByRole('button', { name: 'Accepter' })
+  await accept.click()
+  await expect(page.locator('main').getByRole('alert')).toHaveText(UNSURE)
+  await expect(accept).not.toHaveAttribute('aria-disabled', 'true')
+  await accept.click()
+  await expect(toasts(page)).toContainText('Échange accepté.')
+  await expect(offers(page)).toHaveCount(0)
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).toBe(keys[0])
+})
+
+test('colonne « Proposer à un ami » : « Échanger avec X » vers la composition, « Voir mes 2 amis » ; lecture en échec puis « Réessayer », le focus sur son titre', async ({ page, login }) => {
+  const { me, other } = await friends(login, 1)
+  const second = player()
+  befriend(me, second)
+  await routeOnce(page, '**/api/friends', (r) => r.fulfill({ status: 500 }))
+  await open(page)
+  const column = page.getByRole('region', { name: 'Proposer à un ami' })
+  await expect(column.getByRole('alert')).toHaveText('Tes amis n\'ont pas pu être chargés.')
+  // La liste des échanges reste lue.
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
+  await column.getByRole('button', { name: 'Réessayer' }).click()
+  for (const f of [other, second]) {
+    await expect(column.getByRole('link', { name: `Échanger avec ${f.username}` })).toHaveAttribute('href', `/trades/new?with=${f.uid}`)
+  }
+  await expect(column.getByRole('link', { name: 'Voir mes 2 amis' })).toHaveAttribute('href', '/friends')
+  await expect(column.getByRole('heading', { level: 2 })).toBeFocused()
+  expect(await onBody(page)).toBe(false)
+})
+
+test('aucun échange : vide de la maquette (« Proposer un échange », « Voir mes amis ») sans le lien de l\'en-tête ; sans ami, la colonne le dit ; aide « Comment ça marche ? »', async ({ page, login }) => {
+  trash.push((await login()).uid)
+  await open(page)
+  await expect(page.getByRole('tab')).toHaveText(NO_TRADES)
+  await expect(emptyAll(page)).toBeVisible()
+  const panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('link', { name: 'Proposer un échange' })).toHaveAttribute('href', '/trades/new')
+  await expect(panel.getByRole('link', { name: 'Voir mes amis' })).toHaveAttribute('href', '/friends')
+  await expect(page.locator('main').getByRole('link', { name: 'Proposer un échange' })).toHaveCount(1)
+  // Les autres onglets montrent le même vide.
+  await tab(page, 'Historique').click()
+  await expect(emptyAll(page)).toBeVisible()
+  const column = page.getByRole('region', { name: 'Proposer à un ami' })
+  await expect(column).toContainText('Ajoute d\'abord quelqu\'un en ami pour lui proposer un échange.')
+  await expect(column.getByRole('link', { name: 'Voir mes amis' })).toHaveAttribute('href', '/friends')
+
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  await expect(help.getByRole('listitem')).toHaveCount(6)
+  await expect(help).toContainText('Entre amis seulement.')
+  // Règle du serveur (1720_wm_trade_create.sql) : au moins une carte, pas un échange de wikibidous seuls.
+  await expect(help).toContainText('Au moins une carte dans l\'échange, au plus 100 cartes et 10 000 W par côté.')
+  await expect(help).toContainText('écris à ton ami avec « Message à… »')
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toBeFocused()
+})
+
+test('une offre en attente : le lien « Proposer un échange » de l\'en-tête, vers la composition', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login, 1)
+  proposeTrade(me, other, [mine[0], theirs[0]])
+  await open(page)
+  await expect(page.locator('main').getByRole('link', { name: 'Proposer un échange' })).toHaveAttribute('href', '/trades/new')
 })
 
 test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : aucun défilement horizontal ; cibles ≥ 44 px', async ({ page, login }) => {
@@ -488,7 +635,8 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   await expect(offers(page)).toContainText(`De ${long.username}`)
   await expect(offers(page).locator(`span[title="${t}"]`)).toHaveText(`SR · ${t.slice(0, 20)}…`)
   await fits()
-  await big(page.getByRole('tab').or(offerButton(page)), 4)
+  // Onglets, bouton de l'offre et ses actions en ligne (Accepter, Refuser, Contre-offre, Message).
+  await big(page.getByRole('tab').or(offerButton(page)).or(inline(offers(page))), 8)
 
   await open(page, `/trades/${id}`)
   await expect(page.locator('main')).toContainText(`De ${long.username} à ${me.username}`)

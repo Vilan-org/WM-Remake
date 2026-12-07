@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { Amount } from './Amount'
 import { Badge } from './Badge'
-import { Empty } from './Empty'
+import { Inbox } from 'lucide-react'
+import { Empty, EmptyIcon } from './Empty'
 import { GuildCrest } from './GuildCrest'
 import { HelpDialog } from './HelpDialog'
 import { Modal } from './Modal'
@@ -48,6 +49,18 @@ describe('Tabs', () => {
     expect(text(html.slice(html.indexOf(browse), html.indexOf('</button>', html.indexOf(browse))))).toBe('Parcourir')
   })
 
+  test('compteur en alerte (« Reçues » des échanges) : pastille rouge et texte lu après le nombre, au-dessus de 0 seulement', () => {
+    const h = renderToStaticMarkup(
+      <Tabs label="Vues" tabs={TABS} value="browse" onChange={() => {}} counts={{ browse: 0, mine: 3 }} alert={{ browse: 'à traiter', mine: 'à traiter' }}>x</Tabs>,
+    )
+    const [b = '', m = ''] = h.split('</button>')
+    expect(text(m)).toBe('Mes ventes 3 à traiter')
+    expect(m).toMatch(/<span class="[^"]*\bbg-red-600 text-white\b[^"]*">3<\/span><span class="sr-only"> à traiter<\/span>$/)
+    expect(text(b)).toBe('Parcourir 0')
+    expect(b).not.toContain('bg-red-600')
+    expect(b).not.toContain('sr-only')
+  })
+
   test('classes actives transmises à l\'onglet choisi seul ; défaut : accent des échanges', () => {
     expect(mine).toContain(MARKET)
     expect(browse).not.toContain('border-amber-500')
@@ -76,6 +89,13 @@ test('Empty : titre dans un p focalisable (tabindex=-1), texte et action', () =>
   const html = renderToStaticMarkup(<Empty title="Aucun échange" action={<button type="button">Proposer</button>}>Propose une carte.</Empty>)
   expect(tags(html, 'p')[0]).toContain('tabindex="-1"')
   expect(text(html)).toBe('Aucun échangePropose une carte.Proposer')
+})
+
+test('EmptyIcon : visuel décoratif de l\'état vide (M .empty-ic), caché aux lecteurs d\'écran', () => {
+  const html = renderToStaticMarkup(<EmptyIcon icon={Inbox} />)
+  expect(tags(html, 'span')[0]).toContain('aria-hidden="true"')
+  expect(html).toMatch(/<svg [^>]*class="[^"]*\blucide-inbox\b/)
+  expect(text(html)).toBe('')
 })
 
 test('Badge : une teinte par ton, texte gardé', () => {

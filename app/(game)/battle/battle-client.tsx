@@ -24,6 +24,7 @@ import { api, ApiError, apiOnce, calendarTz, UNSURE, unsure, userMessage } from 
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { serverNow } from '@/lib/clock'
 import { formatAgo, formatInt, formatTime } from '@/lib/format'
+import { acceptedFriends, type Friendship } from '@/lib/friends'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -40,7 +41,6 @@ const ENDS = {
 // Contrôles des lignes d'un onglet (et le bouton du duel) : leur rang retrouve le focus quand l'un disparaît.
 const ROW = '[data-row]'
 
-type Friendship = { status: 'pending' | 'accepted'; requester_id: string; requester: Player; addressee: Player }
 // Échec du dernier défi : une issue inconnue porte l'ami et l'état de sa ligne au départ ; un refus du quota (429), son suivi par les relectures
 // et son retry_after (ms, NaN s'il manque).
 type Failure = { text: string; friend?: string; open?: boolean; quota?: 'wait' | 'full'; until?: number }
@@ -150,7 +150,7 @@ export function BattleClient() {
   const readFriends = () => {
     const g = ++friendsGen.current
     return Promise.all([
-      api<{ friendships: Friendship[] } | null>('/api/friends').catch(() => null),
+      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
       createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null),
     ]).then(([r, uid]) => {
       if (g !== friendsGen.current) return
@@ -158,7 +158,7 @@ export function BattleClient() {
       setMe((m) => uid ?? m ?? null)
       if (!uid || !Array.isArray(r?.friendships)) return setFriendsFailed(true)
       capture(false)
-      setFriends(r.friendships.filter((f) => f.status === 'accepted').map((f) => (f.requester_id === uid ? f.addressee : f.requester)))
+      setFriends(acceptedFriends(r.friendships, uid))
       setFriendsFailed(false)
     })
   }

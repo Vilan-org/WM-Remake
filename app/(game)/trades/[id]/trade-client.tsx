@@ -7,22 +7,17 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { TradeSides } from '@/components/trades/TradeCard'
-import { STATUS_LABEL, type Trade, type TradeStatus } from '@/components/trades/types'
+import { counterHref, peerOf, STATUS_LABEL, type Trade } from '@/components/trades/types'
+import { useTradeAction } from '@/components/trades/useTradeAction'
 import { ghost, link, primary } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { toast } from '@/components/ui/toast'
-import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/trades')
-// Toasts (P19).
-const DONE = { accept: 'Échange accepté.', decline: 'Échange refusé.', cancel: 'Échange annulé.' } as const
-type Action = keyof typeof DONE
-// Réponse perdue ou 5xx : l'action a pu avoir lieu ; relancée, elle garde sa clé (apiOnce) et le serveur rejoue sa réponse.
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu. L\'échange se met à jour.'
 
 // /trades/[id] (M4-15). Aucun id d'élément : le statut est la cible du focus quand les actions disparaissent.
 export function TradeClient() {
@@ -32,22 +27,12 @@ export function TradeClient() {
   const [uid, setUid] = useState<string | null>()
   const [missing, setMissing] = useState(false)
   const [failed, setFailed] = useState(false)
-  // Une action à la fois : aria-disabled et garde, jamais disabled.
-  const [busy, setBusy] = useState(false)
-  // Échec de la dernière action (role=alert). Un refus reste jusqu'à l'action suivante (status null) ; une issue inconnue, tant que l'échange
-  // garde le statut affiché quand elle est arrivée.
-  const [error, setError] = useState<{ text: string; status: TradeStatus | null } | null>(null)
-  const inflight = useRef(false)
-  const keys = useRef(new Map<string, string>())
   const status = useRef<HTMLParagraphElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLAnchorElement>(null)
   const retried = useRef(false)
   // Lectures parties avant cet instant (performance.now) jetées : un poll en vol déferait la réponse d'une écriture (auction-client.tsx).
   const hold = useRef(0)
-  // Statut affiché au dernier rendu : celui auquel une issue inconnue s'applique, lu au départ de l'action.
-  const shown = useRef<TradeStatus | undefined>(undefined)
-  useEffect(() => { shown.current = trade?.status })
 
   const read = () => {
     const started = performance.now()
@@ -77,7 +62,7 @@ export function TradeClient() {
   usePoll(read, 20_000, pending)
 
   // L'autre participant, d'après la session (P16) : « Message à » mène à son fil.
-  const peer = !trade || !uid ? null : uid === trade.initiator_id ? trade.recipient : uid === trade.recipient_id ? trade.initiator : null
+  const peer = trade && uid ? peerOf(trade, uid) : null
   const recipient = pending && !!uid && trade.recipient_id === uid
   const initiator = pending && !!uid && trade.initiator_id === uid
   // Les actions disparaissent sous le focus (action faite, refus relu, poll) ou « Réessayer » sous le clic : le focus tombé sur body va
@@ -92,36 +77,17 @@ export function TradeClient() {
     if (want && document.activeElement === document.body) (missing ? back : trade ? status : retryButton).current?.focus()
   }, [recipient, initiator, trade, failed, missing])
 
-  async function act(action: Action) {
-    if (inflight.current) return
-    // Avant tout await : un poll appliqué pendant la requête (l'action faite, réponse lente) ne doit pas recevoir son incertitude.
-    const at = shown.current ?? null
-    inflight.current = true
-    setBusy(true)
-    setError(null)
-    try {
-      const r = await apiOnce<{ status: string; trade: Trade }>(keys.current, `${action}:${id}`, `/api/trades/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ action }),
-        headers: calendarTz(),
-      })
+  // Une action à la fois (aria-disabled et garde, jamais disabled) ; un poll parti avant la réponse est jeté. Un refus relit l'échange.
+  const { act, busy, error } = useTradeAction({
+    applied: (t) => {
       hold.current = performance.now()
-      setTrade(r.trade)
-      toast(DONE[action])
-    } catch (e) {
-      // Issue inconnue (5xx, réseau) : la clé reste (apiOnce), la relance rejoue ; le message tombe dès qu'une lecture change le statut.
-      if (unsure(e)) setError({ text: userMessage(e, UNSURE), status: at })
-      else {
-        // Refus : l'échange a changé ailleurs, il est relu ; un poll parti avant est jeté.
-        setError({ text: userMessage(e, 'L\'action n\'a pas abouti.'), status: null })
-        hold.current = performance.now()
-        await read()
-      }
-    } finally {
-      inflight.current = false
-      setBusy(false)
-    }
-  }
+      setTrade(t)
+    },
+    refused: () => {
+      hold.current = performance.now()
+      return read()
+    },
+  })
 
   function retry() {
     retried.current = true
@@ -161,17 +127,17 @@ export function TradeClient() {
               <span className="text-[var(--color-foreground)]/70">Expire dans</span>
               <Countdown endAt={trade.expires_at} over={trade.status !== 'pending'} />
             </p>
-            <TradeSides trade={trade} />
+            <TradeSides trade={trade} me={uid ?? undefined} />
           </div>
           {recipient && (
             <div className="flex flex-wrap gap-3">
-              <button type="button" aria-disabled={busy || undefined} onClick={() => void act('accept')} className={primary}>Accepter</button>
-              <button type="button" aria-disabled={busy || undefined} onClick={() => void act('decline')} className={ghost}>Refuser</button>
-              <Link href={`/trades/new?with=${trade.initiator_id}&parent=${trade.id}`} className={ghost}>Contre-offre</Link>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => void act(trade, 'accept')} className={primary}>Accepter</button>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => void act(trade, 'decline')} className={ghost}>Refuser</button>
+              <Link href={counterHref(trade)} className={ghost}>Contre-offre</Link>
             </div>
           )}
           {initiator && (
-            <button type="button" aria-disabled={busy || undefined} onClick={() => void act('cancel')} className={ghost}>Annuler</button>
+            <button type="button" aria-disabled={busy || undefined} onClick={() => void act(trade, 'cancel')} className={ghost}>Annuler</button>
           )}
           {error && (error.status === null || error.status === trade.status) && (
             <p role="alert" className="text-sm font-medium text-red-400">{error.text}</p>

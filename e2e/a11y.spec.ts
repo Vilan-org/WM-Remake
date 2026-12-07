@@ -618,11 +618,21 @@ const trade = (from: { uid: string; username: string }, to: { uid: string; usern
   sql(`select wm.create_trade(:'a', :'b', (select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id))
 from public.user_cards where id in (:'x', :'y'))) ->> 'id'`, { a: from.uid, b: to.uid, x: giveCopies(from, 'SR')[0], y: giveCopies(to, 'C')[0] })
 
-test('axe /trades : une offre par onglet (reçue, envoyée, refusée)', async ({ page, login }) => {
+test('axe /trades : aucun échange, l\'aide « Comment ça marche ? » ; puis une offre par onglet (reçue, envoyée, refusée), ses actions en ligne', async ({ page, login }) => {
   const me = await login()
   const friend = makePlayer()
   try {
     befriend(me, friend)
+    // Aucun échange (M echanges--vide), la colonne « Proposer à un ami » garnie.
+    await page.goto('/trades')
+    await page.locator('main [data-ready]').waitFor()
+    await expect(page.getByRole('tabpanel').getByText('Aucun échange en cours', { exact: true })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+    await expect(page.getByRole('dialog', { name: 'Comment ça marche ?' }).getByRole('listitem')).toHaveCount(6)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+
     trade(friend, me)
     trade(me, friend)
     sql(`select wm.trade_action(:'me', :'t', 'decline')`, { me: me.uid, t: trade(friend, me) })

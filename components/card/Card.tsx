@@ -58,13 +58,14 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
   const image = showsImage(card, hideSensitive) && card.image_url !== broken && card.image_url
   if (size === 'mini') {
     // Vignette : une seule image nommée (role=img), sans h3 ni classe glow- (un div[class*="glow-"] porte toujours un h3, R§6.8) ;
-    // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats.
+    // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats. Des span seulement (contenu phrasé, MDN) : elle se pose
+    // dans le bouton d'une offre d'échange.
     return (
-      <div className={`${SIZES.mini.root} relative overflow-hidden border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
-        <div className={`absolute inset-0 rarity-bg-${r.css}`} />
-        <div className="absolute inset-x-0 top-0 h-[62%] bg-black/20">
+      <span className={`block ${SIZES.mini.root} relative overflow-hidden border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
+        <span className={`absolute inset-0 rarity-bg-${r.css}`} />
+        <span className="absolute inset-x-0 top-0 h-[62%] bg-black/20">
           {image ? <Thumb src={image} alt="" onBroken={setBroken} /> : <Emblem mini />}
-        </div>
+        </span>
         <span className="absolute top-1 left-1 rounded px-1 text-[9px] leading-[14px] font-bold" style={ink}>
           {r.code}
         </span>
@@ -74,7 +75,7 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
         >
           {title}
         </span>
-      </div>
+      </span>
     )
   }
   const s = SIZES[size]
@@ -221,14 +222,16 @@ function Thumb({ src, alt, onBroken }: { src: string; alt: string; onBroken: (sr
 
 // Sans image : l'emblème de notre marque (jamais le logo d'origine), à 70 % comme l'original ; plus large dans la vignette de 56 px.
 function Emblem({ mini }: { mini?: boolean }) {
+  // Dans la vignette, des span (phrasé) ; block rend sa largeur à la boîte de l'emblème.
+  const Box = mini ? 'span' : 'div'
   return (
-    <div className="relative flex h-full w-full items-center justify-center p-1.5">
-      <div className={`relative aspect-[4/3] ${mini ? 'w-[86%]' : 'w-[52%] min-w-[4rem] max-w-[9rem]'}`}>
+    <Box className="relative flex h-full w-full items-center justify-center p-1.5">
+      <Box className={`relative block aspect-[4/3] ${mini ? 'w-[86%]' : 'w-[52%] min-w-[4rem] max-w-[9rem]'}`}>
         <svg role="img" aria-label={brand.name} viewBox="0 0 120 90" className="size-full text-black opacity-70">
           <rect x="1.5" y="1.5" width="117" height="87" rx="14" fill="white" fillOpacity="0.45" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
           <BrandText x={60} y={46} max={28} width={170} prefixFill="var(--color-accent-foreground)" />
         </svg>
-      </div>
-    </div>
+      </Box>
+    </Box>
   )
 }

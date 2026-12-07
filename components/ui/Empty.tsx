@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react'
+import type { ComponentType, ReactNode, Ref } from 'react'
 
 // État vide (M .empty) : une phrase en titre, un texte, une action. Le titre est un p focalisable (tabIndex -1) : la page y pose
 // le focus quand la dernière ligne disparaît (règle 11 : jamais sur body) ; ref le lui donne. art : un visuel décoratif au-dessus
@@ -18,5 +18,14 @@ export function Empty({ title, children, action, ref, art, large }: {
       {children && <div className={`text-[var(--color-foreground)]/70 ${large ? 'max-w-[430px] text-sm sm:text-[15px]' : 'max-w-[380px] text-sm'}`}>{children}</div>}
       {action && <div className={large ? 'mt-3.5 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:justify-center sm:gap-3.5' : 'mt-1.5 flex flex-wrap justify-center gap-2.5'}>{action}</div>}
     </div>
+  )
+}
+
+// Pastille d'icône d'un état vide (M .empty-ic), à passer en art : accent à 10 %, liseré à 25 %. Décorative.
+export function EmptyIcon({ icon: Icon }: { icon: ComponentType<{ className?: string }> }) {
+  return (
+    <span aria-hidden="true" className="grid size-16 place-items-center rounded-[20px] bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] shadow-[inset_0_0_0_1px_rgb(52_211_153/0.25)]">
+      <Icon className="size-[30px]" />
+    </span>
   )
 }

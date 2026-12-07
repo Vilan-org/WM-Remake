@@ -15,7 +15,7 @@ const chat: CardFace = {
   wikipedia_title: 'Chat', rarity: 'L', category: 'Espèce de mammifère carnivore', atk: 9876, def: 6974, image_url: THUMB,
 }
 const html = (el: React.ReactElement) => renderToStaticMarkup(el).replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
-const rootClasses = (h: string) => h.match(/^<div class="([^"]*)"/)?.[1].split(' ') ?? []
+const rootClasses = (h: string) => h.match(/^<(?:div|span) class="([^"]*)"/)?.[1].split(' ') ?? []
 const textOf = (h: string) => h.replace(/<[^>]+>/g, '')
 const h3Text = (h: string) => textOf(h.match(/<h3[^>]*>(.*?)<\/h3>/)?.[1] ?? '')
 
@@ -170,9 +170,12 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
     expect(h).not.toContain('<button')
   })
 
-  test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats', () => {
+  test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats ; des span seulement', () => {
     const h = html(<Card card={chat} size="mini" owned starred onToggleStar={() => {}} count={3} isShiny onClick={() => {}} />)
-    expect(h).toMatch(/^<div class="[^"]*" role="img" aria-label="Chat, Légendaire"/)
+    // Contenu phrasé (MDN, button) : la vignette se pose dans le bouton d'une offre d'échange.
+    expect(h).toMatch(/^<span class="[^"]*\bblock\b[^"]*" role="img" aria-label="Chat, Légendaire"/)
+    expect(h).not.toMatch(/<div\b/)
+    expect(html(<Card card={{ ...chat, image_url: null }} size="mini" />)).not.toMatch(/<div\b/)
     const root = rootClasses(h)
     expect(root).toEqual(expect.arrayContaining(['w-14', 'h-[78px]', 'relative', 'overflow-hidden', 'rounded-[9px]', 'border']))
     expect(root.filter((c) => c.startsWith('rounded-'))).toEqual(['rounded-[9px]'])

@@ -9,10 +9,10 @@ import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatShortDate } from '@/lib/format'
+import { acceptedFriends, type Friendship } from '@/lib/friends'
 import { isNoGuild, keepOnly, type Member, type MemberPage } from './types'
 
 type Player = { id: string; username: string }
-type Friendship = { status: 'pending' | 'accepted'; requester_id: string; requester: Player; addressee: Player }
 type Act = { kind: 'kick' | 'lead'; m: Member }
 
 export function ChefPill() {
@@ -168,7 +168,7 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
       {act && (
         <Modal onClose={close} labelledBy={`${id}-act`} className="card-frame relative w-full max-w-md animate-fade-in-up space-y-4 p-6">
           <h2 id={`${id}-act`} className="text-xl font-bold wrap-anywhere">
-            {act.kind === 'kick' ? `Exclure ${act.m.username} de la guilde ?` : `Nommer ${act.m.username} chef de la guilde ?`}
+            {act.kind === 'kick' ? `Exclure ${act.m.username} de la guilde\u202f?` : `Nommer ${act.m.username} chef de la guilde\u202f?`}
           </h2>
           <p className="text-sm">{act.kind === 'kick' ? 'Il ne pourra revenir que sur une nouvelle invitation.' : 'Tu deviendras simple membre.'}</p>
           {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
@@ -197,9 +197,9 @@ function InviteDialog({ me, members, onClose, onLost }: { me: string; members: M
   const keys = useRef(new Map<string, string>())
 
   function read() {
-    void api<{ friendships: Friendship[] } | null>('/api/friends').catch(() => null).then((r) => {
+    void api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null).then((r) => {
       if (!Array.isArray(r?.friendships)) return setFailed(true)
-      setFriends(r.friendships.filter((f) => f.status === 'accepted').map((f) => (f.requester_id === me ? f.addressee : f.requester)))
+      setFriends(acceptedFriends(r.friendships, me))
       setFailed(false)
     })
   }

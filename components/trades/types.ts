@@ -47,3 +47,11 @@ export function chipText(item: TradeItem): string {
   const t = item.card.wikipedia_title
   return `${item.snapshot_rarity} · ${t.length > 20 ? `${t.slice(0, 20)}…` : t}`
 }
+
+// L'autre participant d'après le joueur `me` (P16) : « Message à » mène à son fil ; null si `me` n'est ni l'un ni l'autre.
+export function peerOf(t: Pick<Trade, 'initiator_id' | 'recipient_id' | 'initiator' | 'recipient'>, me: string): Trade['initiator'] | null {
+  return me === t.initiator_id ? t.recipient : me === t.recipient_id ? t.initiator : null
+}
+
+// « Contre-offre » : la composition préremplie, vers l'initiateur de l'offre (M4-15).
+export const counterHref = (t: Pick<Trade, 'id' | 'initiator_id'>): string => `/trades/new?with=${t.initiator_id}&parent=${t.id}`

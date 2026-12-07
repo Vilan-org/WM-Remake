@@ -357,3 +357,29 @@ describe('arène de bataille', () => {
     ['bouton d\'en-tête, /80 sur le fond de page', fg(0.8, '--color-background'), resolve('--color-background')],
   ])('%s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
 })
+
+// Liste de /trades (TradeCard, trades-client.tsx) : offre sur le panneau, sur la surface claire au survol. Pastilles de statut à contour
+// seul (sur un fond teinté, l'ambre passerait sous 4,5:1 au survol), sens et date, actions en ligne, compteur « Reçues » en alerte.
+describe('liste des échanges', () => {
+  const surface = resolve('--color-surface')
+  const lightBg = resolve('--color-surface-light')
+  const accent = (a: number, bg: string) => over(resolve('--color-accent'), a, bg)
+  it.each([surface, lightBg].flatMap((bg) => [
+    ['« · En attente », amber-600', '#e17100', bg],
+    ['« · Accepté », green-400', '#05df72', bg],
+    ['« · Refusé », red-400', '#ff6467', bg],
+    ['« · Contre-offre », sky-400', '#00bcff', bg],
+    ['« · Annulé » et « · Expiré », /60', over(resolve('--color-foreground'), 0.6, bg), bg],
+    ['sens, date et libellé d\'un côté, /70', over(resolve('--color-foreground'), 0.7, bg), bg],
+    ['côté reçu et « Détail », émeraude clair', resolve('--color-accent-light'), bg],
+    ['Accepter (okLine), émeraude clair sur émeraude à 10 %', resolve('--color-accent-light'), accent(0.1, bg)],
+    ['Accepter survolé, émeraude clair sur émeraude à 18 %', resolve('--color-accent-light'), accent(0.18, bg)],
+    ['Refuser survolé (dangerLine), red-300 sur red-400 à 16 %', '#ffa2a2', over('#ff6467', 0.16, bg)],
+    ['Annuler et « Message à X » (quiet), /80', over(resolve('--color-foreground'), 0.8, bg), bg],
+    ['quiet en cours, /80 à 80 %', over(resolve('--color-foreground'), 0.64, bg), bg],
+  ]))('%s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
+  it('quiet survolé, texte sur surface claire ; compteur « Reçues » en alerte, blanc sur red-600 ≥ 4,5:1', () => {
+    expect(contrast(resolve('--color-foreground'), lightBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast('#ffffff', '#e7000b')).toBeGreaterThanOrEqual(4.5)
+  })
+})

@@ -29,6 +29,8 @@ export const playSmOff = raised('min-h-12 min-w-0 text-base', accentRelief, offA
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// line en accent (M .btn-line.ok : « Accepter » d'une offre d'échange) : accent clair sur l'accent à 10 %, 18 % au survol (lib/contrast.test.ts).
+export const okLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-[var(--color-accent)]/60 bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/18')
 // line en rouge (M .btn-danger : « Refuser » un défi) : red-300 sur red-400 à 8 % (lib/contrast.test.ts) ; le rouge plein reste à danger.
 export const dangerLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-red-400/50 bg-red-400/8 text-red-300 hover:bg-red-400/16')
 // line en violet (M .pro-line : « Voir l'abonnement » du Paquet PRO du jour), violet-300 sur le panneau (lib/contrast.test.ts).
@@ -51,6 +53,9 @@ export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${p
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
 // Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.
 export const stretched = 'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-accent)]'
-// Action d'en-tête de page (M .help, .quitter) : texte à /80, icône et libellé ; au téléphone, icône seule de 44 px (libellé en
-// max-sm:sr-only chez l'appelant). « Comment ça marche ? » (HelpDialog), « Abandonner » de l'arène.
-export const headerAction = 'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--color-foreground)]/80 transition-colors hover:bg-[var(--color-surface-light)] hover:text-[var(--color-foreground)] max-sm:w-11 max-sm:justify-center max-sm:px-0'
+// Bouton discret sans contour (M .btn-ghost) : texte à /80, icône et libellé, surface au survol ; inactif en aria-disabled pendant sa
+// requête : curseur d'attente, opacité 80 %. « Annuler » et « Message à X » d'une offre d'échange.
+export const quiet = 'inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--color-foreground)]/80 transition-colors hover:bg-[var(--color-surface-light)] hover:text-[var(--color-foreground)] aria-disabled:cursor-progress aria-disabled:opacity-80'
+// Action d'en-tête de page (M .help, .quitter) : quiet, sur une ligne ; au téléphone, icône seule de 44 px (libellé en max-sm:sr-only
+// chez l'appelant). « Comment ça marche ? » (HelpDialog), « Abandonner » de l'arène.
+export const headerAction = `${quiet} shrink-0 whitespace-nowrap max-sm:w-11 max-sm:justify-center max-sm:px-0`
