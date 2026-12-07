@@ -3,7 +3,6 @@ import { forbiddenKeys, idCounts } from '../contract/leak.ts'
 import { formatInt } from '../lib/format.ts'
 import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test } from './fixtures'
 
-type User = ReturnType<typeof makePlayer>
 // Une réponse d'une adresse de bataille, gardée pour la mesure de fuite (C23) : la requête qui l'a demandée et le texte du corps.
 type Kept = { who: string; method: string; action: string | null; questionId: string | null; body: string }
 type Question = { id: string; options: { id: string }[] }
@@ -12,10 +11,9 @@ type Question = { id: string; options: { id: string }[] }
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const line = (page: Page, text: string) => page.locator('main').getByText(text, { exact: true }).filter({ visible: true })
 const bell = (page: Page) => page.locator('button[aria-label="Notifications"]')
-const panel = (page: Page, u: User) => page.getByRole('region', { name: u.username, exact: true })
-const slots = (page: Page) => page.getByRole('region', { name: 'Choisis tes 3 cartes' }).getByRole('listitem')
+const picker = (page: Page) => page.getByRole('region', { name: 'Choisis tes 3 cartes' })
 const question = (page: Page, k: number) => page.getByRole('heading', { level: 3, name: `Question ${k} / 3`, exact: true })
-const verdict = (page: Page) => page.locator('main').getByRole('status').filter({ hasText: /^(Bonne réponse !|Mauvaise réponse\.)/ })
+const verdict = (page: Page) => page.locator('main').getByRole('status').filter({ hasText: /^(Bonne réponse\s!|Mauvaise réponse\.)/ })
 const journal = (page: Page) => page.getByRole('log', { name: 'Déroulé de la bataille' }).getByRole('listitem')
 const end = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true })
 const isBattle = (url: string) => new URL(url).pathname.startsWith('/api/battles')
@@ -28,12 +26,22 @@ async function press(target: Locator) {
   await target.focus()
   await target.press('Enter')
 }
-// Emplacement n : « Ajouter une carte à l'emplacement n », puis Entrée sur la carte du sélecteur.
-async function place(page: Page, n: number, title: string) {
-  await press(slots(page).nth(n - 1).getByRole('button', { name: `Ajouter une carte à l'emplacement ${n}` }))
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour ton deck' })
-  await press(dialog.getByRole('button', { name: title, exact: true }))
-  await expect(dialog).toHaveCount(0)
+// Choix des cartes : la case de chaque carte, au clavier (Espace).
+async function pickDeck(page: Page, titles: string[]) {
+  for (const t of titles) {
+    const box = picker(page).getByRole('checkbox', { name: t, exact: true })
+    await box.focus()
+    await page.keyboard.press('Space')
+    await expect(box).toBeChecked()
+  }
+}
+// Attaque : la radio de la carte (Espace), puis « Attaquer avec <titre> ».
+async function attackWith(page: Page, title: string) {
+  const radio = page.locator('main').getByRole('radio', { name: title, exact: true })
+  await radio.focus()
+  await page.keyboard.press('Space')
+  await expect(radio).toBeChecked()
+  await press(page.getByRole('button', { name: `Attaquer avec ${title}`, exact: true }))
 }
 
 // Critère du jalon (M5a) : A défie B depuis le lobby, B accepte depuis la cloche, chacun pose son deck, six tours de quiz à l'issue fixée
@@ -95,11 +103,11 @@ test('parcours M5a au clavier : défi → cloche → acceptation → decks → s
     await press(bp.getByRole('button', { name: 'Accepter' }))
 
     // 5. B pose son deck, puis A, le dernier : la bataille commence, A attaque au tour 1.
-    for (const [n, c] of db.entries()) await place(bp, n + 1, c.title)
+    await pickDeck(bp, db.map((c) => c.title))
     await press(bp.getByRole('button', { name: 'Valider mon deck' }))
     await expect(line(bp, `Deck validé. En attente du deck de ${a.username}.`)).toBeVisible()
-    await expect(ap.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1' })).toBeVisible(POLL)
-    for (const [n, c] of da.entries()) await place(ap, n + 1, c.title)
+    await expect(picker(ap).getByRole('checkbox')).toHaveCount(3, POLL)
+    await pickDeck(ap, da.map((c) => c.title))
     await press(ap.getByRole('button', { name: 'Valider mon deck' }))
     await expect(line(ap, ATTACK)).toBeVisible()
     await expect(line(bp, `${a.username} choisit sa carte d'attaque.`)).toBeVisible(POLL)
@@ -111,7 +119,7 @@ test('parcours M5a au clavier : défi → cloche → acceptation → decks → s
       const [att, def, attPage, defPage, deck] = n % 2 ? [a, b, ap, bp, da] : [b, a, bp, ap, db]
       const card = deck[Math.floor((n - 1) / 2)]
       await expect(line(attPage, ATTACK)).toBeVisible(POLL)
-      await press(panel(attPage, att).getByRole('button', { name: 'Attaquer' }).first())
+      await attackWith(attPage, card.title)
       await expect(line(attPage, `${def.username} répond aux questions : 0 / 3`)).toBeVisible()
       const rights = sql(`select o ->> 'text' from public.battles b cross join jsonb_array_elements(b.game_state -> 'pendingAttack' -> 'questions') with ordinality q (v, k) join wm.battle_secrets s on s.battle_id = b.id and s.question_id = (q.v ->> 'id')::uuid cross join jsonb_array_elements(q.v -> 'options') o where b.id = :'id' and o ->> 'id' = s.correct_option_id order by q.k`, { id }).split('\n')
       expect(rights).toHaveLength(3)

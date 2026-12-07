@@ -328,3 +328,32 @@ describe('lobby de bataille', () => {
     ['« toi », émeraude clair sur émeraude à 15 %', '--color-accent-light', over(resolve('--color-accent'), 0.15, bg)],
   ]))('duel : %s ≥ 4,5:1', (_label, c, b) => expect(contrast(resolve(c), resolve(b))).toBeGreaterThanOrEqual(4.5))
 })
+
+// Arène de /battle/[id] (arena-client.tsx, ArenaParts, QuizForm, DeckSlots) : tuiles du quiz, retour, bilan, attaque cochée, pastilles,
+// fin de partie, bandeau (.hud, haut de son dégradé #171d1a) et bouton d'en-tête (headerAction, sur le fond de page).
+describe('arène de bataille', () => {
+  const surface = resolve('--color-surface')
+  const tint = (hex: string, a: number) => over(hex, a, surface)
+  const light = (a: number) => over(resolve('--color-surface-light'), a, surface)
+  it.each([
+    ['retour juste, green-300 sur green-400 à 8 %', '#7bf1a8', tint('#05df72', 0.08)],
+    ['tuile juste, green-300 sur green-400 à 10 %', '#7bf1a8', tint('#05df72', 0.1)],
+    ['retour faux, red-300 sur red-400 à 8 %', '#ffa2a2', tint('#ff6467', 0.08)],
+    ['tuile fausse, red-300 sur red-400 à 10 %', '#ffa2a2', tint('#ff6467', 0.1)],
+    ['pastille juste, green-300 sur green-400 à 15 %', '#7bf1a8', tint('#05df72', 0.15)],
+    ['pastille fausse, red-300 sur red-400 à 15 %', '#ffa2a2', tint('#ff6467', 0.15)],
+    ['pastille en cours, émeraude clair sur émeraude à 15 %', resolve('--color-accent-light'), tint(resolve('--color-accent'), 0.15)],
+    ['lettre juste, encre sur green-400', '#062b1e', '#05df72'],
+    ['lettre fausse, encre sur red-400', '#2b0606', '#ff6467'],
+    ['tuile éteinte et carte libre, /70 sur surface claire à 40 %', over(resolve('--color-foreground'), 0.7, light(0.4)), light(0.4)],
+    ['coût d\'une erreur, red-300 sur surface claire à 50 %', '#ffa2a2', light(0.5)],
+    ['coût d\'une erreur, red-300 sur la carte cochée (émeraude à 10 %)', '#ffa2a2', tint(resolve('--color-accent'), 0.1)],
+    ['description de la carte cochée, /70 sur émeraude à 10 %', over(resolve('--color-foreground'), 0.7, tint(resolve('--color-accent'), 0.1)), tint(resolve('--color-accent'), 0.1)],
+    ['bilan, red-300 sur surface claire à 50 %', '#ffa2a2', light(0.5)],
+    ['part de PV, émeraude clair sur surface claire à 60 %', resolve('--color-accent-light'), light(0.6)],
+    ['gains, /80 sur surface claire à 60 %', over(resolve('--color-foreground'), 0.8, light(0.6)), light(0.6)],
+    ['« vs » et PV restants, /70 sur surface claire à 60 %', over(resolve('--color-foreground'), 0.7, light(0.6)), light(0.6)],
+    ['bandeau, /70 sur #171d1a', over(resolve('--color-foreground'), 0.7, '#171d1a'), '#171d1a'],
+    ['bouton d\'en-tête, /80 sur le fond de page', fg(0.8, '--color-background'), resolve('--color-background')],
+  ])('%s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
+})

@@ -7,7 +7,7 @@ import type { RarityCode } from '@/lib/rarity'
 export type TagCount = { id: string; name: string; color: string | null; count: number }
 
 // Ordre du relevé (R§2.2) ; « Rareté » par défaut. Valeurs de `sort` de /api/my-collection.
-const SORTS = [['obtained_at', 'Date d\'ajout'], ['name', 'Nom'], ['rarity', 'Rareté'], ['atk', 'ATK'], ['def', 'DEF'], ['starred', 'Favoris']] as const
+export const SORTS = [['obtained_at', 'Date d\'ajout'], ['name', 'Nom'], ['rarity', 'Rareté'], ['atk', 'ATK'], ['def', 'DEF'], ['starred', 'Favoris']] as const
 
 type Props = {
   text: string

@@ -6,7 +6,7 @@ import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Clock, Hourglas
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
 import { ChallengeDialog, QuotaLeft, ReceivedDialog, type Player } from '@/components/battle/LobbyDialogs'
-import { battleLine, forget, isOpen, myTurn, readable, type Battle, type BattleList, type Reply } from '@/components/battle/types'
+import { battleLine, errorCost, forget, isOpen, myTurn, readable, type Battle, type BattleList, type Reply } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -533,7 +533,7 @@ function Duel({ battle: b, me, questions }: { battle: Battle; me: string; questi
           {pa && card ? (
             <>
               {`${other} t'attaque avec `}<b>{pa.attackCardName}</b>{`\u00a0: ${formatInt(n)} questions sur son article. Chaque erreur te coûte `}
-              <b className="whitespace-nowrap text-red-300">{`${card.atk % n ? 'environ ' : ''}${formatInt(Math.round(card.atk / n))}\u00a0PV`}</b>.
+              <b className="whitespace-nowrap text-red-300">{errorCost(card.atk, n)}</b>.
             </>
           ) : (
             `Choisis une carte pas encore utilisée\u00a0: ${other} répondra à ${formatInt(n)} questions sur son article.`

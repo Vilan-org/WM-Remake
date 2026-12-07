@@ -1,4 +1,5 @@
 import type { CardFace } from '@/components/card/Card'
+import { formatInt } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
 // Objet Battle de wm.battle_json (C5, C6, contract/spec/battles.ts) ; un pending échu arrive déjà en cancelled (C6).
@@ -101,6 +102,13 @@ export const readable = (r: unknown): r is Reply =>
 export const toFace = (c: FrozenCard): CardFace => c
 
 export const isOpen = (b: Battle): boolean => b.status !== 'completed' && b.status !== 'cancelled'
+
+// Les deux joueurs vus par `me` : lui d'abord, l'autre ensuite (face-à-face, arène).
+export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Battle['challenger'], Battle['challenger']]
+
+// Coût d'une erreur pour le défenseur : ATK ÷ questions, en PV (« environ » quand la division ne tombe pas juste ; le serveur arrondit
+// le total du tour), précédé de `sign` (« − » dans l'arène : « environ −n PV »). Lobby (duel mis en scène) et arène.
+export const errorCost = (atk: number, n: number, sign = ''): string => `${atk % n ? 'environ ' : ''}${sign}${formatInt(Math.round(atk / n))}\u00a0PV`
 
 // À `me` de jouer dans une bataille active : répondre aux questions de l'attaque qui le vise, ou attaquer à son tour ; sinon null.
 // battleLine en tire son texte, le lobby sa bataille mise en scène et ses lignes en accent.

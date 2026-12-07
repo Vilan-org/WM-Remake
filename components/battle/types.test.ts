@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allows, battleLine, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState } from './types'
+import { allows, battleLine, errorCost, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState } from './types'
 
 const [A, B] = ['a', 'b']
 const battle = (status: Battle['status'], game_state: GameState | null = null, winner_id: string | null = null): Battle => ({
@@ -20,6 +20,12 @@ test('battleLine : chaque statut, vu du challenger (A) et du défié (B)', () =>
   const done = battle('completed', null, B)
   expect([battleLine(done, B), battleLine(done, A)]).toEqual(['Victoire', 'Défaite'])
   expect(battleLine(battle('cancelled'), A)).toBe('Annulée')
+})
+
+test('errorCost : ATK ÷ questions en PV, « environ » quand la division ne tombe pas juste, le signe de l\'arène après lui', () => {
+  expect(errorCost(8361, 3)).toBe('2\u202f787\u00a0PV')
+  expect(errorCost(8362, 3)).toBe('environ 2\u202f787\u00a0PV')
+  expect(errorCost(8362, 3, '−')).toBe('environ −2\u202f787\u00a0PV')
 })
 
 test('isOpen : tout statut sauf completed et cancelled', () => {

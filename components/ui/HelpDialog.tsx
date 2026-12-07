@@ -2,7 +2,7 @@
 
 import { Check, CircleHelp } from 'lucide-react'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
-import { line } from '@/components/ui/button'
+import { headerAction, line } from '@/components/ui/button'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 
 // Nom du déclencheur, quel que soit le titre de la modale (V11 : espace fine insécable avant « ? »).
@@ -22,7 +22,7 @@ export function HelpDialog({ children, title = HELP }: { children: ReactNode; ti
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--color-foreground)]/80 transition-colors hover:bg-[var(--color-surface-light)] hover:text-[var(--color-foreground)] max-sm:w-11 max-sm:justify-center max-sm:px-0"
+        className={headerAction}
       >
         <CircleHelp className="size-5 shrink-0" />
         <span className="max-sm:sr-only">{HELP}</span>

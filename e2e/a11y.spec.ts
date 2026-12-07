@@ -582,7 +582,7 @@ select from wm.battle_action(:'b', :'id', 'accept') \\g /dev/null
   return id
 }
 
-test('axe /battle/<id> : choix des cartes, sélecteur ouvert ; quiz ; fin', async ({ page, login }) => {
+test('axe /battle/<id> : choix des cartes, une carte cochée ; quiz ; fin', async ({ page, login }) => {
   const me = await login()
   const [a, b, c] = [makePlayer(), makePlayer(), makePlayer()]
   try {
@@ -593,9 +593,9 @@ test('axe /battle/<id> : choix des cartes, sélecteur ouvert ; quiz ; fin', asyn
       await page.locator(READY['/battle/[id]']).waitFor()
     }
     await arena(deck)
-    await page.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour ton deck' })
-    await expect(dialog.locator('div[class*="glow-"]').first()).toBeVisible()
+    const picker = page.getByRole('region', { name: 'Choisis tes 3 cartes' })
+    await picker.getByRole('checkbox').first().check()
+    await expect(picker.locator('div[class*="glow-"]').first()).toBeVisible()
     await expectNoSeriousViolations(page)
     await arena(quiz)
     await expect(page.getByRole('heading', { level: 3, name: 'Question 1 / 3' })).toBeVisible()

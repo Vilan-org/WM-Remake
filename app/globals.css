@@ -1128,6 +1128,31 @@ main :has(> section.ceremony) > :has(> h1) {
     content: counter(step);
     content: counter(step) / "";
   }
+  /* Bandeau du face-à-face dans l'arène (M .hud). */
+  .hud {
+    @apply px-5 pt-4 pb-[18px] max-md:px-3 max-md:py-3.5;
+    background: linear-gradient(180deg, #171d1a, var(--color-surface));
+  }
+  /* Lettre d'une option du quiz (M .opt-l) : A, B, C, D par compteur CSS, hors du nom de la radio ; verte ou rouge au retour. */
+  .opts {
+    counter-reset: opt;
+  }
+  .opt {
+    counter-increment: opt;
+  }
+  .opt-l {
+    @apply grid size-9 shrink-0 place-items-center rounded-[10px] bg-black/40 font-[family-name:var(--font-heading)] font-extrabold;
+  }
+  .opt-l::before {
+    content: counter(opt, upper-alpha);
+    content: counter(opt, upper-alpha) / "";
+  }
+  .opt.right .opt-l {
+    @apply bg-green-400 text-[#062b1e];
+  }
+  .opt.wrong .opt-l {
+    @apply bg-red-400 text-[#2b0606];
+  }
 }
 
 /* Avatar du face-à-face réduit avec son conteneur : hors calque, pour l'emporter sur la taille de l'utilitaire (Avatar.tsx). */

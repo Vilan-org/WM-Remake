@@ -7,6 +7,7 @@ import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 're
 import { Card } from '@/components/card/Card'
 import { CardBack } from '@/components/card/CardBack'
 import { CardModal, faceOf, type CardChange, type OwnedItem } from '@/components/card/CardModal'
+import { PickBox } from '@/components/card/PickBox'
 import { arrivedSince, CollectionProgress } from '@/components/collection/CollectionProgress'
 import { CollectionToolbar, type TagCount } from '@/components/collection/CollectionToolbar'
 import { SelectionBar } from '@/components/collection/SelectionBar'
@@ -410,21 +411,15 @@ function CollectionBody() {
                     </span>
                   )}
                   {selecting && (
-                    // Toute la tuile coche la case ; l'anneau émeraude marque les cartes retenues.
-                    <label className={`absolute inset-0 z-50 rounded-2xl ${lock ? 'cursor-not-allowed bg-[var(--color-background)]/55' : 'cursor-pointer'} ${checked ? 'ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-background)]' : ''}`}>
-                      <span className="absolute top-2 left-1/2 inline-flex -translate-x-1/2 rounded-lg bg-black/65 p-1.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          // Grille périmée pendant une relecture, ou copie en échange : elle ne se sélectionne pas.
-                          aria-disabled={stale || lock}
-                          onChange={() => { if (!stale && !lock) setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id])) }}
-                          aria-label={face.wikipedia_title}
-                          aria-describedby={lock ? `${uid}-lock-${item.id}` : undefined}
-                          className="size-5 cursor-pointer accent-[var(--color-accent)]"
-                        />
-                      </span>
-                    </label>
+                    // Grille périmée pendant une relecture, ou copie en échange : elle ne se sélectionne pas.
+                    <PickBox
+                      label={face.wikipedia_title}
+                      checked={checked}
+                      off={stale || lock}
+                      dim={lock}
+                      describedBy={lock ? `${uid}-lock-${item.id}` : undefined}
+                      onToggle={() => setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id]))}
+                    />
                   )}
                 </div>
               )

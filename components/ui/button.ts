@@ -51,3 +51,6 @@ export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${p
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
 // Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.
 export const stretched = 'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-accent)]'
+// Action d'en-tête de page (M .help, .quitter) : texte à /80, icône et libellé ; au téléphone, icône seule de 44 px (libellé en
+// max-sm:sr-only chez l'appelant). « Comment ça marche ? » (HelpDialog), « Abandonner » de l'arène.
+export const headerAction = 'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--color-foreground)]/80 transition-colors hover:bg-[var(--color-surface-light)] hover:text-[var(--color-foreground)] max-sm:w-11 max-sm:justify-center max-sm:px-0'

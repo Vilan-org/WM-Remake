@@ -1,106 +1,153 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { Check, Hourglass, Shield } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Card, SIZES } from '@/components/card/Card'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
+import { Card } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
-import { CardPicker } from '@/components/profile/CardPicker'
-import { ghost, link, primary } from '@/components/ui/button'
+import { PickBox } from '@/components/card/PickBox'
+import { useOwnedCards } from '@/components/card/useOwnedCards'
+import { SORTS } from '@/components/collection/CollectionToolbar'
+import { field } from '@/components/profile/CardPicker'
+import { ghost, link, playSm, playSmOff } from '@/components/ui/button'
+import { LoadError } from '@/components/ui/LoadError'
+import { Loading } from '@/components/ui/Loading'
 import { formatInt } from '@/lib/format'
+import { hint } from './ArenaParts'
 
-const hint = 'text-sm text-[var(--color-foreground)]/70'
+// Tris du choix des cartes (M .tri) : DEF d'abord (les PV), puis ATK et Rareté, valeurs de /api/my-collection.
+const DECK_SORTS = SORTS.filter(([v]) => v === 'def' || v === 'atk' || v === 'rarity').reverse()
+const def = (c: OwnedItem) => faceOf(c).def ?? 0
 
-// Choix des 3 cartes (D:528, M5a-11), sans requête jusqu'à « Valider mon deck » : 3 emplacements comme la vitrine de /profile, remplis par
-// le sélecteur en mode deck. État local : le poll de l'arène ne le touche pas. Doublon : deux copies de la même carte (card_id).
-export function DeckSlots({ busy, onSubmit }: { busy: boolean; onSubmit: (copies: string[]) => void }) {
+// Choix des 3 cartes (D:528, M5a-11), au dessin « jeu » (M bataille--deck) : une case par carte de ma collection (deux copies, une case),
+// recherche (Entrée) et tri lus par le serveur, pages de 50 (useOwnedCards) ; au pied, collé en bas, les cartes cochées, les PV du deck en
+// direct (somme des DEF) et « Valider mon deck ». Aucune requête d'écriture avant lui ; état local : le poll de l'arène ne le touche pas.
+// Trois cochées : les autres cases s'éteignent (aria-disabled, garde), décrites par la raison.
+export function DeckSlots({ against, busy, onSubmit }: { against: string; busy: boolean; onSubmit: (copies: string[]) => void }) {
   const id = useId()
-  const [slots, setSlots] = useState<(OwnedItem | null)[]>([null, null, null])
-  const [picker, setPicker] = useState<number | null>(null)
-  const root = useRef<HTMLElement>(null)
-  // Contrôle disparu sous le focus (emplacement rempli, « Retirer ») : le premier bouton du même emplacement, après le rendu, si le focus est
-  // tombé sur body (modèle profile-editor.tsx). La cible attend le rendu qui montre l'emplacement attendu, sélecteur fermé : l'effet d'un
-  // rendu précédent (poll), vidé juste avant, ne la prend pas.
-  const refocus = useRef<{ n: number; filled: boolean } | null>(null)
-  // Page quittée puis gardée par Activity : on ne la retrouve pas avec le sélecteur ouvert.
-  useLayoutEffect(() => () => setPicker(null), [])
-  useEffect(() => {
-    const r = refocus.current
-    if (!r || picker !== null || !!slots[r.n] !== r.filled) return
-    refocus.current = null
-    if (document.activeElement === document.body) root.current?.querySelector<HTMLElement>(`[data-slot="${r.n}"] button`)?.focus()
-  })
+  const title = useRef<HTMLHeadingElement>(null)
+  const query = useRef<HTMLInputElement>(null)
+  const grid = useRef<HTMLUListElement>(null)
+  // Après « Charger la suite », la case de la première carte arrivée, sinon le titre.
+  const { list, failed, loading, error, read, more, apply, retry, next } = useOwnedCards({ sort: 'def' }, { list: grid, target: 'input[type=checkbox]', fallback: title })
+  const [sort, setSort] = useState('def')
+  // Copies retenues, dans l'ordre des coches (l'ordre du deck envoyé).
+  const [picked, setPicked] = useState<OwnedItem[]>([])
 
-  const put = (n: number, c: OwnedItem | null) => {
-    setSlots((s) => s.map((x, i) => (i === n ? c : x)))
-    refocus.current = { n, filled: !!c }
+  // Lue à l'affichage (Activity compris), sous le filtre appliqué.
+  const onShow = useEffectEvent(() => read(0))
+  useEffect(() => onShow(), [])
+
+  const search = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    apply({ q: String(new FormData(e.currentTarget).get('q') ?? '').trim(), sort })
   }
-  const picked = slots.filter((c): c is OwnedItem => !!c)
-  const twice = new Set(picked.map((c) => c.card_id)).size < picked.length
-  const off = busy || picked.length < 3 || twice
-  const hp = picked.reduce((sum, c) => sum + (faceOf(c).def ?? 0), 0)
+  const resort = (v: string) => {
+    setSort(v)
+    apply({ q: query.current?.value.trim() ?? '', sort: v })
+  }
+
+  // Une case par carte : la première copie listée la porte (les pages arrivent par copie).
+  const shown = list?.items.filter((c, i, a) => a.findIndex((x) => x.card_id === c.card_id) === i) ?? []
+  const full = picked.length >= 3
+  const off = busy || !full
+  const hp = picked.reduce((sum, c) => sum + def(c), 0)
+  const toggle = (c: OwnedItem) => setPicked((p) => (p.some((x) => x.card_id === c.card_id) ? p.filter((x) => x.card_id !== c.card_id) : p.length < 3 ? [...p, c] : p))
+
   return (
-    <section ref={root} aria-labelledby={`${id}-title`} className="space-y-4">
-      <h3 id={`${id}-title`} className="text-lg font-bold">Choisis tes 3 cartes</h3>
-      <ul className="flex flex-wrap justify-center gap-3 sm:gap-[22px]">
-        {slots.map((c, n) => {
-          const desc = `${id}-slot-${n}`
-          return (
-            <li key={n} data-slot={n} className="flex flex-col items-center gap-2">
-              {c ? (
-                <>
-                  <Card card={faceOf(c)} size="grid" count={c.count} isShiny={c.is_shiny} />
-                  <span id={desc} className="sr-only">{faceOf(c).wikipedia_title}</span>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <button type="button" aria-describedby={desc} aria-disabled={busy || undefined}
-                      onClick={() => { if (!busy) setPicker(n) }} className={ghost}>Changer</button>
-                    <button type="button" aria-describedby={desc} aria-disabled={busy || undefined}
-                      onClick={() => { if (!busy) put(n, null) }} className={ghost}>Retirer</button>
-                  </div>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  // Premier contrôle utile de l'écran, pour l'arène qui y mène le focus.
-                  data-first={n === 0 ? '' : undefined}
-                  aria-disabled={busy || undefined}
-                  onClick={() => { if (!busy) setPicker(n) }}
-                  className={`${SIZES.grid.root} inline-flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--color-foreground)]/40 p-3 text-center text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)]`}
-                >
-                  <Plus aria-hidden="true" className="size-6 text-[var(--color-accent)]" />
-                  {`Ajouter une carte à l'emplacement ${n + 1}`}
-                </button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <div className="flex flex-wrap items-center gap-x-3">
-        <p id={`${id}-need`} className={hint}>Il te faut 3 cartes différentes de ta collection.</p>
-        <Link href="/pulls" className={link}>Ouvrir des paquets</Link>
+    <section aria-labelledby={`${id}-title`} className="grid gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 ref={title} id={`${id}-title`} tabIndex={-1} className="font-[family-name:var(--font-heading)] text-lg font-bold outline-none">Choisis tes 3 cartes</h3>
+        <p className={hint}>3 cartes différentes · tes PV = la somme de leurs DEF</p>
       </div>
-      <p className="font-semibold">{`PV de ton deck : ${formatInt(hp)}`}</p>
-      {twice && <p id={`${id}-twice`} className="text-sm font-medium text-red-400">Choisis 3 cartes différentes.</p>}
-      <button
-        type="button"
-        aria-disabled={off || undefined}
-        // Inactif : sa raison (un doublon, sinon moins de 3 cartes).
-        aria-describedby={twice ? `${id}-twice` : picked.length < 3 ? `${id}-need` : undefined}
-        onClick={() => { if (!off) onSubmit(picked.map((c) => c.id)) }}
-        className={primary}
-      >
-        Valider mon deck
-      </button>
-      {picker !== null && (
-        <CardPicker
-          mode="deck"
-          onPick={async (_, c) => {
-            put(picker, c)
-            setPicker(null)
-          }}
-          onClose={() => setPicker(null)}
-        />
+      {/* Grille : le tri prend sa largeur, le champ le reste (w-full de `field` dans une piste auto). */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+        {/* Envoi sur Entrée (un seul champ : soumission implicite). Pas le texte de la recherche de la Collection (règle 9). */}
+        <form role="search" onSubmit={search}>
+          <input ref={query} type="search" name="q" data-first="" aria-label="Filtrer mes cartes" placeholder="Filtrer mes cartes" className={`${field} placeholder:text-[var(--color-foreground)]/60`} />
+        </form>
+        <select aria-label="Trier par" value={sort} onChange={(e) => resort(e.target.value)} className={field}>
+          {DECK_SORTS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+      </div>
+      {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
+      {failed ? (
+        // « Réessayer » disparaît pendant la relecture : le focus passe au titre, jamais sur body.
+        <LoadError onRetry={() => {
+          title.current?.focus()
+          retry()
+        }} />
+      ) : !list ? (
+        <Loading label="Chargement de la collection" />
+      ) : shown.length ? (
+        <>
+          <ul ref={grid} className="flex flex-wrap justify-center gap-3 [&_input]:scroll-mb-64">
+            {shown.map((c) => {
+              const checked = picked.some((x) => x.card_id === c.card_id)
+              const lock = full && !checked
+              return (
+                <li key={c.card_id} className="relative">
+                  <Card card={faceOf(c)} size="grid" count={c.count} isShiny={c.is_shiny} />
+                  <PickBox label={faceOf(c).wikipedia_title} checked={checked} off={busy || lock} dim={lock}
+                    describedBy={lock ? `${id}-full` : undefined} onToggle={() => toggle(c)} />
+                </li>
+              )
+            })}
+          </ul>
+          {more && (
+            <button type="button" aria-disabled={loading || undefined} onClick={() => next(shown.length)} className={`${ghost} justify-center`}>
+              Charger la suite
+            </button>
+          )}
+        </>
+      ) : (
+        <p className={hint}>Aucune carte.</p>
       )}
+      <p id={`${id}-full`} hidden>Tu as tes 3 cartes&nbsp;: décoche-en une pour en changer.</p>
+      {/* Pied collé en bas de la zone qui défile (M .tray) : les cartes retenues, les PV en direct, la validation. */}
+      <div className="sticky bottom-0 z-[60] -mx-4 grid gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:-mx-6 md:px-6 max-sm:-mx-3 max-sm:px-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <ul aria-label="Cartes retenues" className="flex gap-2">
+            {[0, 1, 2].map((n) => (
+              <li key={n}>
+                {picked[n] ? <Card card={faceOf(picked[n])} size="mini" /> : <span aria-hidden="true" className="block h-[78px] w-14 rounded-[9px] border-2 border-dashed border-[var(--color-foreground)]/30" />}
+                {!picked[n] && <span className="sr-only">Libre</span>}
+              </li>
+            ))}
+          </ul>
+          <div className="grid min-w-0 gap-0.5">
+            <p aria-live="polite" className="grid">
+              <span className="eyebrow">PV de ton deck<span className="sr-only">&nbsp;:</span></span>
+              <b className="flex items-center gap-1.5 font-[family-name:var(--font-heading)] text-[26px] leading-tight font-extrabold tabular-nums">
+                <Shield aria-hidden="true" className="size-5 text-blue-300" />{` ${formatInt(hp)}`}
+              </b>
+            </p>
+            {picked.length > 1 && <p className={`${hint} tabular-nums`}>{picked.map((c) => formatInt(def(c))).join(' + ')}</p>}
+          </div>
+          <button
+            type="button"
+            aria-disabled={off || undefined}
+            // Inactif : sa raison (moins de 3 cartes).
+            aria-describedby={full ? undefined : `${id}-need`}
+            onClick={() => { if (!off) onSubmit(picked.map((c) => c.id)) }}
+            className={`${full ? playSm : playSmOff} ml-auto max-sm:w-full`}
+          >
+            <Check aria-hidden="true" className="size-5 shrink-0" />
+            Valider mon deck
+          </button>
+        </div>
+        {full ? (
+          <p className={`flex gap-2 ${hint}`}>
+            <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-400" />
+            {`Après validation\u00a0: en attente de ${against}, puis la bataille commence.`}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-3">
+            <p id={`${id}-need`} className={hint}>Il te faut 3 cartes différentes de ta collection.</p>
+            <Link href="/pulls" className={link}>Ouvrir des paquets</Link>
+          </div>
+        )}
+      </div>
     </section>
   )
 }
