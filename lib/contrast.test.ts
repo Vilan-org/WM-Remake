@@ -114,6 +114,7 @@ const FOND = (r: string) => {
   return over(resolve(m[1] ?? m[2]), 0.07, resolve('--color-background'))
 }
 const ROW = over(resolve('--color-surface'), 0.8, resolve('--color-background'))
+const BILAN = (r: string) => over(resolve('--color-surface'), 0.85, FOND(r))
 const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
   ['compteur « Carte » et libellés, /70 sur la page', fg(0.7, '--color-background'), '--color-background', 4.5],
   ['« paquets disponibles », /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface', 4.5],
@@ -139,7 +140,17 @@ const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [
     [`« Encore N cartes », /70 sur le fond ${r}`, over(resolve('--color-foreground'), 0.7, FOND(r)), FOND(r), 4.5],
     // Nom de rareté en grand texte (30 px, 24 au téléphone, gras) : 3:1.
     [`nom « ${r} » dans sa teinte sur son fond`, `--color-rarity-${r}`, FOND(r), 3],
+    // Récapitulatif (Task 9) : légende « Carte k » sous chaque carte ; « n doublons » sur le bilan (surface à 85 % sur le fond).
+    [`légende « Carte k », /60 sur le fond ${r}`, over(resolve('--color-foreground'), 0.6, FOND(r)), FOND(r), 4.5],
+    [`« n doublons », /80 sur le bilan du fond ${r}`, over(resolve('--color-foreground'), 0.8, BILAN(r)), BILAN(r), 4.5],
+    // Aide « Comment ça marche ? » : nom du palier dans sa teinte sur l'échelle (surface claire).
+    [`nom « ${r} » de l'échelle de l'aide, sur surface claire`, `--color-rarity-${r}`, '--color-surface-light', 4.5],
   ] as [string, string, string, number][]),
+  // Pastilles du bilan : texte /80 sur la teinte de la rareté à 9 %, sur le bilan de n'importe quel fond (celui de la meilleure carte).
+  ...RARITIES.flatMap((r) => RARITIES.map((b) => {
+    const chip = over(resolve(`--color-rarity-${r}`), 0.09, BILAN(b))
+    return [`pastille ${r} du bilan, /80 sur sa teinte à 9 %, fond ${b}`, over(resolve('--color-foreground'), 0.8, chip), chip, 4.5] as [string, string, string, number]
+  })),
 ]
 
 describe('page des paquets', () => {
@@ -215,7 +226,8 @@ describe('boutons « jeu »', () => {
   const surface = resolve('--color-surface')
   const accent = (a: number) => over(resolve('--color-accent'), a, surface)
   it.each([
-    ['claim au repos, émeraude clair sur émeraude à 10 %', '--color-accent-light', accent(0.1)],
+    // Aussi la chip « Paquet standard · 5 cartes » en haut de la scène de /pulls (son fond y est encore --color-surface).
+    ['claim au repos et chip du paquet, émeraude clair sur émeraude à 10 %', '--color-accent-light', accent(0.1)],
     ['claim survolé, émeraude clair sur émeraude à 20 %', '--color-accent-light', accent(0.2)],
     ['pressed, émeraude clair sur émeraude à 15 %', '--color-accent-light', accent(0.15)],
     ['proCta en cours, opacité 80 %', over('#1a1033', 0.8, surface), over('#a78bfa', 0.8, surface)],

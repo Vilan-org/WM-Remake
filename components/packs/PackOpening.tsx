@@ -338,15 +338,15 @@ function Recap({ cards, name, stock, onElapsed, onOpenAnother, onDone, reduced }
               }}
             >
               <span aria-hidden="true"><RarityTag code={r.code} /></span>
-              {r.n}
+              {formatInt(r.n)}
               <span className="sr-only">{` ${r.label.toLowerCase()}${r.n > 1 ? 's' : ''}`}</span>
             </li>
           ))}
         </ul>
         <span aria-hidden="true" className="sep" />
         <p>
-          <Badge tone="solid">{`${fresh} nouvelle${fresh > 1 ? 's' : ''}`}</Badge>
-          {`${twins}\u00a0doublon${twins > 1 ? 's' : ''}`}
+          <Badge tone="solid">{`${formatInt(fresh)} nouvelle${fresh > 1 ? 's' : ''}`}</Badge>
+          {`${formatInt(twins)}\u00a0doublon${twins > 1 ? 's' : ''}`}
         </p>
       </div>
       <div className="recap-actions">

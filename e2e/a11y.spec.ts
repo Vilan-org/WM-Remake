@@ -280,6 +280,24 @@ test('axe /pulls en révélation', async ({ page, login }) => {
   await expectNoSeriousViolations(page)
 })
 
+test('axe /pulls : aide illustrée (une carte par palier), puis récapitulatif « Ton paquet »', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await page.locator('[data-stock-bar]').waitFor()
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  // Vignettes de l'échelle : role=img nommée « titre, Rareté ».
+  await expect(help.locator('ol[data-ready]').getByRole('img', { name: /, (Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)$/ })).toHaveCount(6)
+  await expectNoSeriousViolations(page)
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await page.getByRole('button', { name: 'Ouvrir', exact: true }).click()
+  await expect(page.getByText('Carte 1 / 5', { exact: true })).toBeVisible()
+  for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await expect(page.getByRole('heading', { name: 'Ton paquet' })).toBeFocused()
+  await expectNoSeriousViolations(page)
+})
+
 // Collection garnie : une copie de chaque rareté (2 de C), pour que la grille, les pastilles et la modale aient de quoi s'afficher.
 async function collection(page: Page, login: () => Promise<{ uid: string }>) {
   const { uid } = await login()

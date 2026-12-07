@@ -17,6 +17,8 @@ import { RARITY, threshold } from '@/lib/rarity'
 const RULES_FAILED = 'Les règles n\'ont pas pu être lues.'
 // De C à L, de gauche à droite (M ecran-paquets.js:22-25).
 const SCALE = [...RARITY].reverse()
+// Notes « Nouvelle » et « Membres Pro » sous les tuiles.
+const NOTE = 'flex items-start gap-2.5 rounded-[14px] border border-[var(--color-border)] px-3.5 py-3 text-[13.5px] leading-snug'
 
 function Tile({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
@@ -32,16 +34,17 @@ function Tile({ icon: Icon, title, children }: { icon: LucideIcon; title: string
   )
 }
 
-// Une vraie carte du catalogue par palier (la première de /api/cards?rarity=…), relue à chaque ouverture de l'aide. null : en cours.
+// Une vraie carte du catalogue par palier (la première de /api/cards?rarity=…), relue à chaque ouverture de l'aide. null : en cours ;
+// une carte null : palier sans carte au catalogue (emplacement neutre), ce n'est pas un échec de lecture.
 function useScaleCards() {
-  const [cards, setCards] = useState<CatalogCard[] | 'error' | null>(null)
+  const [cards, setCards] = useState<(CatalogCard | null)[] | 'error' | null>(null)
   useEffect(() => {
     let live = true
     Promise.all(SCALE.map((r) => api<{ cards?: CatalogCard[] } | null>(`/api/cards?rarity=${r.code}`))).then(
       (pages) => {
-        // Un 2xx illisible (null, cards absent ou vide) est un échec.
-        const first = pages.map((p) => (Array.isArray(p?.cards) ? p.cards[0] : undefined))
-        if (live) setCards(first.every(Boolean) ? (first as CatalogCard[]) : 'error')
+        // Un 2xx illisible (null, cards absent ou pas un tableau) est un échec ; une liste vide, un palier sans carte.
+        const first = pages.map((p) => (Array.isArray(p?.cards) ? (p.cards[0] ?? null) : undefined))
+        if (live) setCards(first.includes(undefined) ? 'error' : (first as (CatalogCard | null)[]))
       },
       () => { if (live) setCards('error') },
     )
@@ -72,25 +75,25 @@ function Rules() {
           <>
             <ul className="grid gap-2.5 sm:grid-cols-3">
               <Tile icon={Layers} title="Révélation">
-                {`Un paquet contient ${formatInt(state.rules.pack_size)} cartes, révélées une à une : la meilleure arrive en dernier.`}
+                {`Un paquet contient ${formatInt(state.rules.pack_size)} cartes, révélées une à une\u00a0: la meilleure arrive en dernier.`}
               </Tile>
               <Tile icon={Timer} title="Recharge">
                 {`Tu gagnes un paquet ${every(state.rules.pack_period_s.free)} (${every(state.rules.pack_period_s.pro)} avec Pro), même hors ligne.`}
               </Tile>
               <Tile icon={Puzzle} title="Réserve">
-                {`Ta réserve monte jusqu'à ${formatInt(state.me.pack_cap)} paquets : une fois pleine, elle ne se remplit plus, alors passe les ouvrir.`}
+                {`Ta réserve monte jusqu'à ${formatInt(state.me.pack_cap)} paquets\u00a0: une fois pleine, elle ne se remplit plus, alors passe les ouvrir.`}
               </Tile>
             </ul>
             <div className="grid gap-2.5 sm:grid-cols-2">
-              <p className="flex items-start gap-2.5 rounded-[14px] border border-[var(--color-border)] px-3.5 py-3 text-[13.5px] leading-snug">
+              <p className={NOTE}>
                 <span aria-hidden="true"><Badge tone="solid">Nouvelle</Badge></span>
                 <span>
-                  {'Le badge « Nouvelle » marque ta première copie d\'une carte. Une Légendaire peut aussi sortir « Brillante » : c\'est très rare.'}
+                  {'Le badge « Nouvelle » marque ta première copie d\'une carte. Une Légendaire peut aussi sortir « Brillante »\u00a0: c\'est très rare.'}
                 </span>
               </p>
-              <p className="flex items-start gap-2.5 rounded-[14px] border border-[var(--color-border)] px-3.5 py-3 text-[13.5px] leading-snug">
+              <p className={NOTE}>
                 <Sparkles aria-hidden="true" className="mt-px size-[18px] shrink-0 text-violet-300" />
-                <span>{`Membres Pro : un paquet de ${formatInt(state.rules.pro_daily_size)} cartes chaque jour, sans aucune commune.`}</span>
+                <span>{`Membres Pro\u00a0: un paquet de ${formatInt(state.rules.pro_daily_size)} cartes chaque jour, sans aucune commune.`}</span>
               </p>
             </div>
           </>

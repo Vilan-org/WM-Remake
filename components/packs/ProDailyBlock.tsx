@@ -3,6 +3,7 @@
 import { Lock, Sparkles } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { useShop } from '@/components/shop/ShopProvider'
+import { proLine } from '@/components/ui/button'
 import { api, calendarTz } from '@/lib/api'
 
 type Status = { eligible: boolean; claimed_today: boolean; size?: number; is_pro: boolean; next_claim_at?: string | null }
@@ -57,14 +58,8 @@ export function ProDailyBlock({ busy, onClaim }: { busy: boolean; onClaim: () =>
           </button>
         )}
         {s && !s.is_pro && (
-          // Contour violet de M (.pro-line), les mesures de line (components/ui/button.ts). Dans la colonne de 372 px (dès 1180 px),
-          // sur sa propre ligne : à côté, il réduirait le texte à quelques mots par ligne.
-          <button
-            type="button"
-            onClick={openShop}
-            aria-haspopup="dialog"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-violet-400/55 px-4 text-sm font-semibold text-violet-300 transition-colors hover:bg-violet-500/15 max-sm:w-full min-[1180px]:basis-full"
-          >
+          // Dans la colonne de 372 px (dès 1180 px), sur sa propre ligne : à côté, il réduirait le texte à quelques mots par ligne.
+          <button type="button" onClick={openShop} aria-haspopup="dialog" className={`${proLine} shrink-0 max-sm:w-full min-[1180px]:basis-full`}>
             Voir l&apos;abonnement
           </button>
         )}

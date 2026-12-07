@@ -835,7 +835,7 @@ test('scène : chip du paquet et aide en haut, stock et barre sous « Ouvrir »'
   await expect(page.getByRole('region', { name: 'Paquet PRO du jour' }).locator('[data-stock-bar]')).toHaveCount(0)
 })
 
-test('récapitulatif : sur-titre, « Ton paquet », cartes en vedette avec légendes, bilan, actions ; h1 « Paquets » gardé', async ({ page, login }) => {
+test('récapitulatif : sur-titre, « Ton paquet », cartes avec légendes, bilan, actions ; h1 « Paquets » gardé', async ({ page, login }) => {
   const { uid } = await login({ humanVerified: true })
   sql(`update public.profiles set packs_remaining = 2 where id = :'uid'`, { uid })
   // Nouvelles et doublons posés (les deux premières sont nouvelles) ; les raretés restent celles du tirage, comptées ici.
@@ -912,7 +912,8 @@ test('« Ouvrir un autre paquet » sous vérification requise : la vérification
   await another(page).click()
   const check = page.getByRole('region', { name: 'Vérification humaine' })
   await expect(check).toBeVisible()
-  await expect(check).toContainText('Vérification anti-bot requise pour continuer à ouvrir des paquets.')
+  // Annoncée (comme l'alerte d'avant la Task 9) : le focus reste sur « Ouverture… », le panneau peut être sous le pli.
+  await expect(check.getByRole('alert')).toHaveText('Vérification anti-bot requise pour continuer à ouvrir des paquets.')
   await expect(recapOf(page)).toHaveCount(0)
   // Vue de repos, l'envoi en cours : « Ouvrir » devenu « Ouverture… » garde le focus.
   await expect(page.getByRole('button', { name: 'Ouverture…' })).toBeFocused()
@@ -949,10 +950,12 @@ test('stock vide (E18) : bandeau « Plus de paquets disponibles », aucun « Rec
 })
 
 for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
-  test(`« Comment ça marche ? » : cartes de l'échelle en échec (${label}) → « ${RULES_FAILED} », les seuils restent`, async ({ page, login }) => {
+  test(`« Comment ça marche ? » : carte d'un palier en échec (${label}) → « ${RULES_FAILED} », les seuils restent`, async ({ page, login }) => {
     await login()
-    await page.route('**/api/cards*', (r) => r.fulfill(reply))
     await page.goto('/pulls')
+    await expect(stockFrame(page)).toBeVisible()
+    // Un seul palier (L) en échec, le cas le plus probable : l'échelle entière passe au message, aucune carte.
+    await routeOnce(page, '**/api/cards*', (r) => r.fulfill(reply), (r) => new URL(r.request().url()).searchParams.get('rarity') === 'L')
     await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
     const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
     await expect(help.locator('ol[data-ready]')).toBeAttached()
@@ -984,5 +987,61 @@ test.describe('récapitulatif au téléphone', () => {
       expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
     }
     await noSideScroll(page)
+  })
+})
+
+test('« Comment ça marche ? » : palier sans carte au catalogue (liste vide) → emplacement neutre, les autres cartes restent, aucun échec', async ({ page, login }) => {
+  await login()
+  await page.goto('/pulls')
+  await expect(stockFrame(page)).toBeVisible()
+  await routeOnce(page, '**/api/cards*', (r) => r.fulfill({ json: { cards: [] } }), (r) => new URL(r.request().url()).searchParams.get('rarity') === 'L')
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  await expect(help.locator('ol[data-ready]').getByRole('img', { name: new RegExp(`, ${RARITY_LABEL}$`) })).toHaveCount(5)
+  await expect(help.getByText(RULES_FAILED, { exact: true })).toHaveCount(0)
+  await expect(help).toContainText('L ≥ 20 000')
+})
+
+test('stock en cours de lecture, puis illisible : la scène garde sa chip et « Comment ça marche ? », qui s\'ouvre', async ({ page, login }) => {
+  await login()
+  let fail = () => {}
+  const held = new Promise<void>((r) => { fail = r })
+  await routeOnce(page, '**/rest/v1/rpc/sync_profile_packs', async (route) => { await held; await route.abort() })
+  await page.goto('/pulls')
+  const stage = page.locator('section.pack-stage')
+  const help = stage.getByRole('button', { name: 'Comment ça marche ?' })
+  await expect(stage.getByRole('status').filter({ hasText: 'Chargement du stock de paquets' })).toBeAttached()
+  await expect(help).toBeVisible()
+  await expect(stage.getByText('Paquet standard · 5 cartes', { exact: true })).toBeVisible()
+  fail()
+  await expect(readFailed(page)).toBeVisible()
+  await expect(stockFrame(page)).toHaveCount(0)
+  await help.click()
+  const dialog = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  await expect(dialog).toContainText('Un paquet contient 5 cartes')
+  await dialog.getByRole('button', { name: 'Compris' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(help).toBeFocused()
+})
+
+test.describe('récapitulatif au bureau large', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('cartes en vedette (196 × 286) quand la rangée a la place des cinq, ruban « Nouvelle » au-dessus de la carte', async ({ page, login }) => {
+    await login({ humanVerified: true })
+    await rewriteOpen(page, (body) => { for (const c of body.cards as { is_new: boolean }[]) c.is_new = true })
+    await page.goto('/pulls')
+    await openPack(page)
+    await toRecap(page)
+    const cards = recapOf(page).locator('div[class*="glow-"]')
+    await expect(cards).toHaveCount(5)
+    // Taille de mise en page (offsetWidth/Height) : ni le survol (scale-105) ni le fondu ne la changent.
+    expect(await cards.evaluateAll((els) => els.map((e) => [(e as HTMLElement).offsetWidth, (e as HTMLElement).offsetHeight]))).toEqual(Array(5).fill([196, 286]))
+    // Chaque ruban est le premier élément sous son centre : au-dessus des calques de la carte (jusqu'à z-40).
+    const ribbons = recapOf(page).locator('.ribbon')
+    await expect(ribbons).toHaveCount(5)
+    expect(await ribbons.evaluateAll((els) => els.every((el) => {
+      const b = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+    }))).toBe(true)
   })
 })

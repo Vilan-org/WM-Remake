@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { HumanCheck } from '@/components/auth/HumanCheck'
 import { BonusPacks } from '@/components/packs/BonusPacks'
 import { PackOpening, type CardInPack } from '@/components/packs/PackOpening'
-import { PackStock, type Stock } from '@/components/packs/PackStock'
+import { PackScene, PackStock, type Stock } from '@/components/packs/PackStock'
 import { ProDailyBlock } from '@/components/packs/ProDailyBlock'
 import { useShop } from '@/components/shop/ShopProvider'
 import { ghost } from '@/components/ui/button'
@@ -187,25 +187,28 @@ export function PullsClient() {
   return (
     <div ref={idle} tabIndex={-1} className="grid gap-6 outline-none min-[1180px]:grid-cols-[minmax(0,1fr)_372px]">
       <div className="flex flex-col items-center gap-4">
-        {stock ? (
-          <PackStock {...stock} busy={busy === OPEN} openRef={openBtn} onOpen={() => void claim(OPEN)} onElapsed={elapsed} />
-        ) : (
-          !failed && <Loading label="Chargement du stock de paquets" />
-        )}
-        {/* Région polie toujours présente et vide d'abord (un message déjà là à l'insertion n'est souvent pas lu) ; le bouton hors d'elle. */}
-        <div className={failed ? 'card-frame flex w-full max-w-sm flex-col items-center gap-3 p-6 text-center' : 'contents'}>
-          <p role="status" className={failed ? 'text-sm' : 'sr-only'}>{failed && 'Ton stock de paquets n\'a pas pu être lu.'}</p>
-          {failed && (
-            <button
-              type="button"
-              // Réussite : la note et ce bouton disparaissent ; le focus, tombé sur body, va sur « Ouvrir ».
-              onClick={() => void read().then((ok) => { if (ok) focusIdle() })}
-              className={`${ghost} justify-center`}
-            >
-              Réessayer
-            </button>
+        {/* La scène, sa chip et l'aide restent là pendant la lecture du stock et quand elle échoue. */}
+        <PackScene empty={!!stock && stock.remaining < 1}>
+          {stock ? (
+            <PackStock {...stock} busy={busy === OPEN} openRef={openBtn} onOpen={() => void claim(OPEN)} onElapsed={elapsed} />
+          ) : (
+            !failed && <Loading label="Chargement du stock de paquets" />
           )}
-        </div>
+          {/* Région polie toujours présente et vide d'abord (un message déjà là à l'insertion n'est souvent pas lu) ; le bouton hors d'elle. */}
+          <div className={failed ? 'card-frame mt-4 flex w-full max-w-sm flex-col items-center gap-3 p-6 text-center' : 'contents'}>
+            <p role="status" className={failed ? 'text-sm' : 'sr-only'}>{failed && 'Ton stock de paquets n\'a pas pu être lu.'}</p>
+            {failed && (
+              <button
+                type="button"
+                // Réussite : la note et ce bouton disparaissent ; le focus, tombé sur body, va sur « Ouvrir ».
+                onClick={() => void read().then((ok) => { if (ok) focusIdle() })}
+                className={`${ghost} justify-center`}
+              >
+                Réessayer
+              </button>
+            )}
+          </div>
+        </PackScene>
         {error && <p role="alert" className="max-w-sm text-center text-sm font-medium text-red-400">{error}</p>}
         {verify && <HumanCheck text={verify.text} onToken={(t) => { if (t) void claim(verify.path, t) }} />}
       </div>

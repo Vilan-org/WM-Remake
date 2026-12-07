@@ -1,5 +1,6 @@
-// Contour blanc cassé à 40 % (≥ 3:1) de 44 px ; inactif en aria-disabled : texte /60, contour décoratif. Partagé par ghost, ghostSm, line.
-const outlined = (inner: string) => `inline-flex min-h-11 items-center rounded-xl border border-[var(--color-foreground)]/40 ${inner} transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-not-allowed aria-disabled:border-[var(--color-border)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:hover:bg-transparent`
+// Contour blanc cassé à 40 % (≥ 3:1) de 44 px ; inactif en aria-disabled : texte /60, contour décoratif. Partagé par ghost, ghostSm, line
+// et proLine (tone : contour, texte et survol d'une autre teinte).
+const outlined = (inner: string, tone = 'border-[var(--color-foreground)]/40 hover:bg-[var(--color-surface-light)]') => `inline-flex min-h-11 items-center rounded-xl border ${tone} ${inner} transition-colors aria-disabled:cursor-not-allowed aria-disabled:border-[var(--color-border)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:hover:bg-transparent`
 
 // Bouton secondaire bordé. Sans gap ni alignement : chaque appelant garde le sien.
 export const ghost = outlined('px-4 text-sm font-medium')
@@ -25,6 +26,8 @@ export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// line en violet (M .pro-line : « Voir l'abonnement » du Paquet PRO du jour), violet-300 sur le panneau (lib/contrast.test.ts).
+export const proLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-violet-400/55 text-violet-300 hover:bg-violet-500/15')
 // ghost en petit texte, toujours 44 px de haut.
 export const ghostSm = outlined('px-3 text-xs font-medium')
 // « Réclamer » : accent doux de 44 px ; inactif en aria-disabled pendant sa requête.

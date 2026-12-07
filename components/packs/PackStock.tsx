@@ -1,13 +1,13 @@
 'use client'
 
 import { Layers, Puzzle, Timer } from 'lucide-react'
-import { useEffect, useEffectEvent, useId, useSyncExternalStore, type CSSProperties, type Ref } from 'react'
+import { useEffect, useEffectEvent, useId, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { HowItWorks } from '@/components/packs/HowItWorks'
 import { PackArt } from '@/components/packs/PackArt'
 import { useShop } from '@/components/shop/ShopProvider'
 import { line, play, playOff } from '@/components/ui/button'
 import { serverNow, subscribeClock } from '@/lib/clock'
-import { cartes, every, formatCountdown } from '@/lib/format'
+import { cartes, every, formatCountdown, formatInt } from '@/lib/format'
 
 // period : écart entre deux paquets (next − last), plafond de l'affichage du compte à rebours.
 export type Stock = { remaining: number; cap: number; nextAt: number | null; period: number | null }
@@ -33,8 +33,8 @@ export function StockLine({ remaining, cap, nextAt, period, onElapsed }: Stock &
   const ms = useNextPack(nextAt, period, onElapsed)
   return (
     <p className="text-[13px] text-[var(--color-foreground)]/70">
-      <b className="font-[family-name:var(--font-heading)] text-[15px] font-extrabold text-[var(--color-accent)]">{remaining}</b>
-      {` / ${cap} paquets disponibles · `}
+      <b className="font-[family-name:var(--font-heading)] text-[15px] font-extrabold text-[var(--color-accent)]">{formatInt(remaining)}</b>
+      {` / ${formatInt(cap)} paquets disponibles · `}
       {nextAt === null ? 'réserve pleine' : <>prochain dans <span className={TIMER}>{formatCountdown(ms)}</span></>}
     </p>
   )
@@ -48,19 +48,11 @@ type Props = Stock & {
   openRef: Ref<HTMLButtonElement>
 }
 
-// Scène du repos de /pulls (R§2.2, M paquets.html .stage) : chip du paquet et aide, paquet sur son socle, « Ouvrir », stock avec compte
-// à rebours et barre de 10 segments (le segment en charge suit la régénération), bandeau à stock vide (E18 : sans « Recharger »).
-export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElapsed, openRef }: Props) {
-  const ms = useNextPack(nextAt, period, onElapsed)
+// Scène du repos de /pulls (R§2.2, M paquets.html .stage) : chip du paquet et aide en haut, toujours là (elles ne lisent que la
+// boutique : stock en cours de lecture ou illisible compris), puis children (PackStock, ou le chargement et l'échec du stock).
+export function PackScene({ empty, children }: { empty: boolean; children: ReactNode }) {
   const title = useId()
-  const empty = remaining < 1
-  const notice = empty && !busy
-  // Les WB n'achètent pas de paquets (G7) : seul l'abonnement relance le stock, donc rien pour un Pro ni pour un VIP.
-  const { state, openShop } = useShop()
-  const upsell = notice && state && !state.me.is_pro && !state.me.is_vip ? state.rules.pack_period_s.pro : null
-  // Part déjà régénérée du prochain paquet, dans le segment qui suit les pleins.
-  const charge = nextAt !== null && period ? 1 - ms / period : null
-
+  const { state } = useShop()
   return (
     <section aria-labelledby={title} className={`pack-stage w-full flex-1${empty ? ' vide' : ''}`}>
       <h2 id={title} className="sr-only">Ouvrir un paquet</h2>
@@ -71,6 +63,25 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
         </span>
         <HowItWorks />
       </div>
+      {children}
+    </section>
+  )
+}
+
+// Contenu de la scène, stock lu : paquet sur son socle, « Ouvrir », stock avec compte à rebours et barre de 10 segments (le segment en
+// charge suit la régénération), bandeau à stock vide (E18 : sans « Recharger »).
+export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElapsed, openRef }: Props) {
+  const ms = useNextPack(nextAt, period, onElapsed)
+  const empty = remaining < 1
+  const notice = empty && !busy
+  // Les WB n'achètent pas de paquets (G7) : seul l'abonnement relance le stock, donc rien pour un Pro ni pour un VIP.
+  const { state, openShop } = useShop()
+  const upsell = notice && state && !state.me.is_pro && !state.me.is_vip ? state.rules.pack_period_s.pro : null
+  // Part déjà régénérée du prochain paquet, dans le segment qui suit les pleins.
+  const charge = nextAt !== null && period ? 1 - ms / period : null
+
+  return (
+    <>
       <div aria-hidden="true" className="pack-zone">
         <div className="stage-beam" />
         <div className="stage-pedestal"><i /></div>
@@ -114,7 +125,8 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
           {Array.from({ length: cap }, (_, k) => (
             <span
               key={k}
-              className={k < remaining ? 'on' : k === remaining && charge !== null ? 'charge' : undefined}
+              // flex-1 et rounded-full d'origine gardés (règle 1), neutres : sans effet dans la grille, même rayon que .stock-segs.
+              className={`flex-1 rounded-full${k < remaining ? ' on' : k === remaining && charge !== null ? ' charge' : ''}`}
               style={k === remaining && charge !== null ? { '--p': `${Math.round(charge * 100)}%` } as CSSProperties : undefined}
             />
           ))}
@@ -142,6 +154,6 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
           </button>
         )}
       </div>
-    </section>
+    </>
   )
 }
