@@ -7,7 +7,7 @@ import { BrandText } from '@/components/ui/brand-art'
 import { brand } from '@/lib/brand'
 import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
-import { rarityOf, type RarityCode } from '@/lib/rarity'
+import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 import { LINE, SIZES } from './sizes'
 
 export { SIZES }
@@ -53,8 +53,7 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
   const [broken, setBroken] = useState<string | null>(null)
   const r = rarityOf(card.rarity)
   const color = `var(--color-rarity-${r.css})`
-  // Encre du badge de rareté (R§6.4), dans la carte et la vignette.
-  const ink = { backgroundColor: color, color: 'rgb(13,17,23)' }
+  const ink = rarityInk(r.css)
   const title = card.wikipedia_title
   const image = showsImage(card, hideSensitive) && card.image_url !== broken && card.image_url
   if (size === 'mini') {

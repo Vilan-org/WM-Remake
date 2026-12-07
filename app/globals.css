@@ -256,28 +256,6 @@
 }
 
 @layer components {
-  /* Paquet : notre visuel (D§8.5), jamais l'art d'origine. Feuille nacrée teintée des six raretés, sertissages, mot-marque. */
-  .pack-foil {
-    background:
-      linear-gradient(115deg, transparent 32%, rgb(255 255 255 / 0.7) 46%, transparent 60%) 100% 0 / 260% 100% no-repeat,
-      linear-gradient(
-        165deg,
-        white,
-        color-mix(in oklab, var(--color-rarity-pc) 32%, white) 26%,
-        color-mix(in oklab, var(--color-rarity-r) 28%, white) 50%,
-        color-mix(in oklab, var(--color-rarity-c) 34%, white) 74%,
-        color-mix(in oklab, var(--color-rarity-l) 26%, white)
-      );
-    transition: background-position 0.9s var(--ease-out-expo), rotate 0.3s var(--ease-out-expo), scale 0.3s var(--ease-out-expo);
-  }
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .pack-foil:where(:hover) {
-      background-position: 0 0, 0 0;
-    }
-  }
-  .pack-crimp {
-    background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.1) 0 2px, transparent 2px 5px), rgb(255 255 255 / 0.5);
-  }
   /* Reflet qui traverse le paquet dessiné (PackArt), au repos hors de la feuille ; seulement avec mouvement. */
   .pack-sweep {
     translate: -160px 0;
@@ -287,27 +265,225 @@
       animation: pack-sweep 5.5s var(--ease-out-expo) infinite;
     }
   }
-  /* La bande des six raretés, de C à L. */
-  .pack-band {
-    background: linear-gradient(
-      90deg,
-      var(--color-rarity-c) 0 16.66%,
-      var(--color-rarity-pc) 0 33.33%,
-      var(--color-rarity-r) 0 50%,
-      var(--color-rarity-sr) 0 66.66%,
-      var(--color-rarity-ur) 0 83.33%,
-      var(--color-rarity-l) 0
-    );
+
+  /* Scène du repos de /pulls (M paquets.html .stage, jeu.css:309-326, ecran-paquets.css) : fond émeraude, faisceau, socle lumineux,
+     ombre portée et paquet incliné qui flotte ; plus sombre à stock vide (.vide), sans désaturer. Seuls translate, scale et opacity
+     s'animent, et seulement sans demande de mouvement réduit. */
+  .pack-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 64px 24px 36px;
+    border: 1px solid var(--color-border);
+    border-radius: 24px;
+    background:
+      radial-gradient(60% 48% at 50% 64%, color-mix(in oklab, var(--color-accent) 13%, transparent), transparent 72%),
+      linear-gradient(180deg, var(--color-surface), color-mix(in oklab, var(--color-surface) 50%, var(--color-background)) 75%);
   }
-  /* Lueur nacrée sous le paquet : lavande et bleu pâle, jamais un mélange boueux des six teintes. */
-  .pack-halo {
+  .pack-zone {
+    position: relative;
+    flex-shrink: 0;
+    width: 360px;
+    height: 412px;
+    margin-bottom: 22px;
+  }
+  .stage-beam {
+    position: absolute;
+    left: 50%;
+    bottom: 36px;
+    width: 280px;
+    height: 380px;
+    translate: -50% 0;
+    background: radial-gradient(50% 100% at 50% 100%, color-mix(in oklab, var(--color-accent) 24%, transparent), transparent 78%);
+  }
+  .stage-pedestal {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 360px;
+    height: 90px;
+    translate: -50% 0;
+  }
+  .stage-pedestal::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
     background: radial-gradient(
       closest-side,
-      color-mix(in oklab, var(--color-rarity-r) 34%, transparent),
-      color-mix(in oklab, var(--color-rarity-pc) 16%, transparent) 55%,
+      color-mix(in oklab, var(--color-accent) 50%, transparent),
+      color-mix(in oklab, var(--color-accent) 16%, transparent) 58%,
       transparent
     );
-    filter: blur(24px);
+  }
+  .stage-pedestal::after {
+    content: "";
+    position: absolute;
+    inset: 20px 48px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in oklab, var(--color-accent-light) 65%, transparent);
+    box-shadow:
+      0 0 18px color-mix(in oklab, var(--color-accent) 30%, transparent),
+      inset 0 0 16px color-mix(in oklab, var(--color-accent) 35%, transparent);
+  }
+  .stage-pedestal i {
+    position: absolute;
+    inset: 31px 84px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in oklab, var(--color-accent-light) 35%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  }
+  .stage-shadow {
+    position: absolute;
+    left: 50%;
+    bottom: 30px;
+    width: 170px;
+    height: 22px;
+    margin-left: -85px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(0 0 0 / 0.6), transparent);
+  }
+  .pack-float {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 258px;
+    margin-left: -129px;
+  }
+  .pack-tilt {
+    transform: perspective(900px) rotateY(-16deg) rotateZ(-3.5deg);
+    filter: drop-shadow(0 26px 22px rgb(0 0 0 / 0.55)) drop-shadow(0 0 36px color-mix(in oklab, var(--color-rarity-ur) 28%, transparent));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pack-float {
+      animation: stage-float 5s ease-in-out infinite;
+    }
+    .stage-shadow {
+      animation: stage-shadow 5s ease-in-out infinite;
+    }
+    .stage-pedestal::after {
+      animation: stage-glow 2.5s ease-in-out infinite alternate;
+    }
+  }
+  /* Stock sous « Ouvrir » (card-frame du contrat) ; segment en charge : la part déjà régénérée du prochain paquet (--p). */
+  .stock-box {
+    width: min(100%, 420px);
+    margin-top: 26px;
+    padding: 14px 16px;
+    background: color-mix(in oklab, var(--color-surface) 85%, transparent);
+  }
+  .stock-segs {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 5px;
+  }
+  .stock-segs > span {
+    position: relative;
+    overflow: hidden;
+    height: 10px;
+    border-radius: 99px;
+    background: var(--color-surface-light);
+  }
+  .stock-segs > .on {
+    background: var(--color-accent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+  .stock-segs > .charge::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--p);
+    border-radius: inherit;
+    background: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--color-accent) 60%, transparent) 0 4px,
+      color-mix(in oklab, var(--color-accent) 35%, transparent) 4px 8px
+    );
+  }
+  /* Bandeau à stock vide (M .refill), sans « Recharger » (E18). */
+  .stock-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 480px);
+    margin-top: 12px;
+    padding: 12px 12px 12px 14px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in oklab, var(--color-coin) 50%, transparent);
+    background: var(--color-surface-light);
+  }
+  .pack-stage.vide .pack-tilt {
+    opacity: 0.55;
+    filter: drop-shadow(0 26px 22px rgb(0 0 0 / 0.55));
+  }
+  .pack-stage.vide .stage-beam {
+    opacity: 0.35;
+  }
+  .pack-stage.vide .stage-pedestal {
+    opacity: 0.45;
+  }
+  .pack-stage.vide .pack-zone {
+    height: 372px;
+  }
+  .pack-stage.vide .pack-float {
+    width: 232px;
+    margin-left: -116px;
+  }
+  .pack-stage.vide .stock-box {
+    width: min(100%, 480px);
+  }
+  @media (max-width: 767px) {
+    .pack-stage {
+      padding: 58px 16px 18px;
+      border-radius: 20px;
+    }
+    .pack-zone {
+      width: 300px;
+      height: 300px;
+      margin-bottom: 18px;
+    }
+    .pack-float {
+      width: 182px;
+      margin-left: -91px;
+    }
+    .stage-pedestal {
+      width: 290px;
+      height: 72px;
+    }
+    .stage-pedestal::after {
+      inset: 17px 44px;
+    }
+    .stage-pedestal i {
+      inset: 26px 74px;
+    }
+    .stage-shadow {
+      bottom: 26px;
+      width: 130px;
+      margin-left: -65px;
+    }
+    .stage-beam {
+      bottom: 30px;
+      width: 230px;
+      height: 300px;
+    }
+    .stock-box {
+      margin-top: 22px;
+      padding: 12px 14px;
+    }
+    .pack-stage.vide .pack-zone {
+      height: 250px;
+      margin-bottom: 14px;
+    }
+    .pack-stage.vide .pack-float {
+      width: 156px;
+      margin-left: -78px;
+    }
   }
 
   /* Paliers de révélation (R§6.6) : classes gardées (C4), calque vide ; la lumière des paliers est l'aura de la cérémonie (app/aura.css). */
@@ -341,6 +517,12 @@
     align-items: center;
     justify-content: center;
     padding: 28px 32px 32px;
+  }
+  /* Au bureau, toute la hauteur de main (100dvh dès md, app/(game)/layout.tsx), contenu centré comme M (min-height: 100 %). */
+  @media (min-width: 768px) {
+    .ceremony {
+      min-height: 100dvh;
+    }
   }
   .cer-count,
   .cer-rarity,
@@ -395,8 +577,8 @@
     margin-top: 36px;
   }
   /* Rangée des cartes du paquet : elle défile seule quand elle déborde (paquet Pro du jour), jamais la page. Haut de 14 px (10 dans M) :
-     la carte montrée, relevée de 8 px et cerclée à 3 px, n'est pas rognée par le défilement. */
-  /* scroll-padding : la carte montrée, ramenée au bord par scrollIntoView, garde sa marge et son cerclage visibles. */
+     la carte montrée, relevée de 8 px et cerclée à 3 px, n'est pas rognée par le défilement. scroll-padding : la marge que PackOpening
+     lit et garde en faisant défiler la rangée (scrollLeft) : la carte montrée reste entière, cerclage compris. */
   .pack-row {
     @apply flex min-w-0 items-end gap-3 overflow-x-auto rounded-[18px] border border-[var(--color-border)] bg-[var(--color-surface)]/80 px-3.5 pt-3.5 pb-3;
     scroll-padding-inline: 14px;
@@ -451,6 +633,48 @@
     @apply text-[13px] text-[var(--color-foreground)]/70;
   }
 
+  /* Récapitulatif « Ton paquet » (M revelation.html:13-55, E19) : la scène de la révélation, teintée par la meilleure carte du paquet ;
+     cartes en taille vedette dès que la rangée a la place des cinq (SIZES.recap, requête de conteneur), en taille grille sinon. */
+  .recap .cer-count {
+    @apply inline-flex items-center gap-[7px];
+  }
+  .recap .cer-count svg {
+    @apply size-[18px] shrink-0 text-[var(--color-accent)];
+  }
+  .recap h2 {
+    @apply mt-1.5 mb-[30px] text-[30px] leading-[1.1] font-extrabold tracking-[0.01em] outline-none;
+  }
+  .recap-cards {
+    container-type: inline-size;
+    @apply flex w-full flex-wrap justify-center gap-5;
+  }
+  .recap-cards li {
+    @apply relative flex flex-col items-center;
+  }
+  /* Au-dessus des calques de la carte (jusqu'à z-40 : la racine de Card n'isole pas ses enfants). */
+  .recap .ribbon {
+    z-index: 50;
+    @apply -top-2.5 px-2.5 py-0.5 text-[11.5px];
+  }
+  .recap-cards small {
+    @apply mt-2.5 text-xs font-semibold text-[var(--color-foreground)]/60;
+  }
+  .recap-bilan {
+    @apply mt-[26px] flex flex-wrap items-center justify-center gap-x-3.5 gap-y-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/85 px-[18px] py-3;
+  }
+  .recap-bilan .sep {
+    @apply h-[22px] w-px bg-[var(--color-border)];
+  }
+  .recap-bilan > p:last-child {
+    @apply flex items-center gap-2 text-sm text-[var(--color-foreground)]/80;
+  }
+  .recap-actions {
+    @apply mt-7 flex items-start justify-center gap-4;
+  }
+  .recap-actions > div {
+    @apply flex flex-col items-center gap-2.5;
+  }
+
   @media (min-width: 768px) and (max-height: 820px) {
     .ceremony {
       padding: 16px 32px;
@@ -464,6 +688,13 @@
     }
     .cer-controls {
       margin-top: 22px;
+    }
+    .recap h2 {
+      margin-bottom: 22px;
+    }
+    .recap-bilan,
+    .recap-actions {
+      margin-top: 20px;
     }
   }
   /* Téléphone : « Carte précédente » et la rangée sur une ligne, le grand bouton sur toute la largeur et « Encore N cartes » à sa droite.
@@ -524,16 +755,51 @@
       flex-shrink: 0;
       line-height: 1.25;
     }
+    /* Récapitulatif : deux cartes par rangée en taille grille, bilan et actions sur toute la largeur, sans sur-titre ni légendes. */
+    .recap h2 {
+      margin: 2px 0 20px;
+      font-size: 24px;
+    }
+    .recap-cards {
+      gap: 18px 12px;
+    }
+    .recap .ribbon {
+      top: -9px;
+      padding: 1px 7px;
+      font-size: 10.5px;
+    }
+    .recap-cards small,
+    .recap-bilan :is(.eyebrow, .sep) {
+      display: none;
+    }
+    .recap-bilan {
+      width: 100%;
+      margin-top: 20px;
+      gap: 8px 10px;
+      padding: 10px 12px;
+    }
+    .recap-bilan > p:last-child {
+      width: 100%;
+      justify-content: center;
+      font-size: 13px;
+    }
+    .recap-actions {
+      width: 100%;
+      margin-top: 20px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .recap-actions > div {
+      align-items: stretch;
+    }
   }
 }
 
-/* Pendant la révélation, l'en-tête de la page sort de la vue, comme le h1 sr-only de M : le h1 « Paquets » reste lu (contrat), ses
-   actions (l'aide) se retirent jusqu'au retour au repos, rien de focalisable sans être vu. Hors calque, pour l'emporter sur leurs utilitaires. */
+/* Pendant la révélation et son récapitulatif, l'en-tête de la page sort de la vue, comme le h1 sr-only de M : le h1 « Paquets » reste
+   lu (contrat). L'aide vit dans la scène du repos, démontée pendant ce temps. Hors calque, pour l'emporter sur les utilitaires. */
 main :has(> section.ceremony) > :has(> h1) {
   @apply sr-only;
-}
-main :has(> section.ceremony) > :has(> h1) > :not(h1) {
-  display: none;
 }
 
 /* Hors calque, pour l'emporter sur l'utilitaire animate-card-flip : le contenant du contrat garde sa classe, pas son animation ;
@@ -545,7 +811,7 @@ main :has(> section.ceremony) > :has(> h1) > :not(h1) {
   .retourne {
     animation: card-flip var(--d-carte) var(--t-carte) var(--ease-out-expo) both;
   }
-  .ceremony .ribbon {
+  .cer-stage .ribbon {
     animation: reveal-glow 0.5s calc(var(--t-carte) + var(--d-carte) * 0.7) var(--ease-out-expo) both;
   }
 }
@@ -577,6 +843,25 @@ main :has(> section.ceremony) > :has(> h1) > :not(h1) {
   75%,
   to {
     translate: 260px 0;
+  }
+}
+
+@keyframes stage-float {
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@keyframes stage-shadow {
+  50% {
+    scale: 0.85 1;
+    opacity: 0.7;
+  }
+}
+
+@keyframes stage-glow {
+  to {
+    opacity: 0.6;
   }
 }
 

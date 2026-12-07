@@ -160,6 +160,16 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
     expect(h).toMatch(LAST)
   })
 
+  test('recap : une seule carte, grille par défaut et vedette par requête de conteneur, rendu complet du contrat', () => {
+    const h = html(<Card card={chat} size="recap" />)
+    expect(rootClasses(h)).toEqual(expect.arrayContaining([
+      'w-[clamp(8.4rem,43vw,10rem)]', 'h-[clamp(11.8rem,60vw,14rem)]', '@min-[66.25rem]:w-[196px]', '@min-[66.25rem]:h-[286px]', 'glow-l',
+    ]))
+    expect(h.match(/class="[^"]*glow-/g)).toHaveLength(1)
+    expect(h3Text(h)).toBe('Chat')
+    expect(h).not.toContain('<button')
+  })
+
   test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats', () => {
     const h = html(<Card card={chat} size="mini" owned starred onToggleStar={() => {}} count={3} isShiny onClick={() => {}} />)
     expect(h).toMatch(/^<div class="[^"]*" role="img" aria-label="Chat, Légendaire"/)

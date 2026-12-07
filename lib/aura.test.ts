@@ -3,10 +3,11 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, test } from 'vitest'
 import { Aura } from '@/components/fx/Aura'
-import { NIV, PALIERS, TIMING, ceremonyClass, eclats, rayons, suite, type Rarity } from './aura'
+import type { RarityCss } from '@/lib/rarity'
+import { NIV, PALIERS, TIMING, ceremonyClass, eclats, rayons, suite } from './aura'
 
 // La table de M (M/aura.js:46-73, M/aura.css:48-65), palier par palier.
-const OMBRES: Record<Rarity, string> = {
+const OMBRES: Record<RarityCss, string> = {
   c: '0 0 0 1.5px rgb(184 242 213 / .72), 0 0 26px 2px rgb(184 242 213 / .36), 0 12px 44px -8px rgb(127 224 180 / .36)',
   pc: '0 0 0 1.5px rgb(177 207 242 / .76), 0 0 30px 3px rgb(177 207 242 / .4), 0 14px 50px -8px rgb(111 163 236 / .42)',
   r: '0 0 0 1.5px rgb(198 167 242 / .8), 0 0 34px 4px rgb(198 167 242 / .44), 0 16px 56px -6px rgb(155 120 238 / .48)',
@@ -34,9 +35,9 @@ const TABLE = {
     eclats: 32, eclat: 0.8, temps: [0.5, 1, 0.88], a: A_L, b: B_L, rais: RAIS_L,
   },
 } as const
-const TIERS = Object.keys(TABLE) as Rarity[]
+const TIERS = Object.keys(TABLE) as RarityCss[]
 
-const html = (rarity: Rarity, variant?: 'scene' | 'vedette' | 'vitrine', child?: string) =>
+const html = (rarity: RarityCss, variant?: 'scene' | 'vedette' | 'vitrine', child?: string) =>
   renderToStaticMarkup(createElement(Aura, { rarity, variant }, child && createElement('b', null, child)))
 // Calques rendus, dans l'ordre du DOM (du fond vers la carte), sans les enveloppes ni les éclats eux-mêmes.
 const layers = (h: string) => [...h.matchAll(/class="([^"]+)"/g)].map((m) => m[1]).filter((c) => !['aura', 'scene', 'tourne', 'eti'].includes(c))

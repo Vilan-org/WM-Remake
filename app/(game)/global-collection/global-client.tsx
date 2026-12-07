@@ -9,7 +9,7 @@ import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
 import { RarityChips } from '@/components/ui/RarityChips'
 import { api } from '@/lib/api'
-import { formatInt } from '@/lib/format'
+import { cartes, formatInt } from '@/lib/format'
 import { RARITY, type RarityCode } from '@/lib/rarity'
 
 const LIMIT = 50
@@ -20,9 +20,6 @@ type CardsPage = {
   friendOwners: Record<string, { id: string; username: string }[]>
 }
 type Query = { q?: string; rarity?: RarityCode[]; wishlist?: boolean }
-
-// Singulier pour 0 et 1, comme en français.
-const cartes = (n: number) => `${formatInt(n)} carte${n > 1 ? 's' : ''}`
 
 const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
 const ghost = `${ghostBase} justify-center gap-2`

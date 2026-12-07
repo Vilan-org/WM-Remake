@@ -22,7 +22,7 @@
 :is(.aura, .ceremony)[data-rarete="ur"] { --h: var(--color-rarity-ur); --h2: #ef6a2c; --b1: #fbad55; --b2: #ea6524; --coeur: #ffe3a3; --halo: .94; --sh: 1; --brume: .6; --db: 2.9; --ray: .34; --dr: 3.6;
   --ombres: 0 0 0 1.5px #ffd2a0, 0 0 42px 5px rgb(250 153 49 / .48), 0 18px 66px -6px rgb(239 106 44 / .56);
   --eclat: .65; --t-carte: .35s; --d-carte: .95s; --t-impact: .72s; }
-:is(.aura, .ceremony)[data-rarete="l"] { --h: var(--color-rarity-l); --h2: #fa9931; --b1: #ffcb45; --b2: #f59e2a; --coeur: #fff6c8; --halo: 1; --sh: 1; --brume: .55; --db: 2.85; --ray: .28; --dr: 3.7;
+:is(.aura, .ceremony)[data-rarete="l"] { --h: var(--color-rarity-l); --h2: var(--color-rarity-ur); --b1: #ffcb45; --b2: #f59e2a; --coeur: #fff6c8; --halo: 1; --sh: 1; --brume: .55; --db: 2.85; --ray: .28; --dr: 3.7;
   --ombres: 0 0 0 1.5px #fff1a6, 0 0 46px 6px rgb(255 225 68 / 0.5), 0 18px 70px -6px rgb(250 153 49 / 0.6);
   --eclat: .8; --t-carte: .5s; --d-carte: 1s; --t-impact: .88s; }
 

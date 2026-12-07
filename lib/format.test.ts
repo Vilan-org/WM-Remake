@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, frenchSpaces, ordinal, wikibidous } from './format'
+import { cartes, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -78,4 +78,8 @@ test('frenchSpaces (V11) : espace normale devant ; ! ? → U+202F, devant : → 
   expect(frenchSpaces('https://x.test')).toBe('https://x.test')
   expect(frenchSpaces('12:30')).toBe('12:30')
   expect(frenchSpaces('Bravo!')).toBe('Bravo!') // aucune espace ajoutée
+})
+
+test('cartes : singulier pour 0 et 1, milliers en espace fine', () => {
+  expect([0, 1, 5, 1500].map(cartes)).toEqual(['0 carte', '1 carte', '5 cartes', `1\u202f500 cartes`])
 })

@@ -1,15 +1,17 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { ArrowRight, ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
 import { CardBack } from '@/components/card/CardBack'
 import { Aura } from '@/components/fx/Aura'
-import { Badge } from '@/components/ui/Badge'
-import { play } from '@/components/ui/button'
-import { TIMING, ceremonyClass } from '@/lib/aura'
-import { formatInt } from '@/lib/format'
-import { rarityOf, threshold, type RarityCode } from '@/lib/rarity'
+import { StockLine, type Stock } from '@/components/packs/PackStock'
+import { Badge, RarityTag } from '@/components/ui/Badge'
+import { ghostSm, line, play, playAgain } from '@/components/ui/button'
+import { NIV, TIMING, ceremonyClass } from '@/lib/aura'
+import { cartes, formatInt } from '@/lib/format'
+import { RARITY, rarityOf, threshold, type RarityCode } from '@/lib/rarity'
 import { playFlip, playLegendary } from '@/lib/sounds'
 
 // Carte d'un paquet (wm.draw_cards) : rarity, titre et stats sont déjà ceux du snapshot de la copie.
@@ -37,7 +39,21 @@ const useReducedMotion = () => useSyncExternalStore(onMotionChange, () => matchM
 const spoken = (c: CardInPack) =>
   `${c.wikipedia_title}, ${rarityOf(c.rarity).label}${c.is_shiny ? ', Brillante' : ''}${c.is_new ? ', Nouvelle' : ''}`
 
-type Props = { cards: CardInPack[]; onDone: () => void }
+type Props = {
+  cards: CardInPack[]
+  // Nom du paquet (sur-titre du récapitulatif) : « Paquet standard », « Paquet PRO du jour » ou celui du paquet offert.
+  name: string
+  // Stock du repos, lu par le récapitulatif (null : pas encore lu) ; onElapsed : son échéance passée, le parent le relit.
+  stock: Stock | null
+  onElapsed: () => void
+  // « Ouvrir un autre paquet » : le parent revient au repos et relance l'ouverture (vérification, erreurs et 429 s'y affichent).
+  onOpenAnother: () => void
+  onDone: () => void
+}
+
+// -mt, -mx : le fond de la scène part du haut de main et va d'un bord à l'autre ; ces marges annulent le p-4 md:p-6 de
+// app/(game)/pulls/page.tsx (à changer ensemble). Révélation et récapitulatif.
+const SCENE = '-mx-4 -mt-4 md:-mx-6 md:-mt-6'
 
 // Révélation carte par carte (R§2.2, D§8.5), puis récapitulatif. Paquet vide (variante `cards: []` de R§3.1) : rien à révéler, retour au repos.
 export function PackOpening(props: Props) {
@@ -51,9 +67,9 @@ function Skip({ onDone }: { onDone: () => void }) {
 }
 
 // Classes du relevé d'origine : contrat, ne pas renommer.
-function Reveal({ cards, onDone }: Props) {
+function Reveal(props: Props) {
+  const { cards } = props
   const reduced = useReducedMotion()
-  const recapId = useId()
   const [index, setIndex] = useState(0)
   const [seen, setSeen] = useState(1)
   // La carte affichée vient d'être révélée (et non revue) : seule une révélation joue la cinématique L.
@@ -68,7 +84,6 @@ function Reveal({ cards, onDone }: Props) {
   const nextBtn = useRef<HTMLButtonElement>(null)
   const row = useRef<HTMLOListElement>(null)
   const scene = useRef<HTMLElement>(null)
-  const recapTitle = useRef<HTMLHeadingElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const card = cards[index]
   const code = card.rarity
@@ -152,10 +167,6 @@ function Reveal({ cards, onDone }: Props) {
     return () => document.removeEventListener('keydown', listener)
   }, [])
 
-  useEffect(() => {
-    if (recap) recapTitle.current?.focus()
-  }, [recap])
-
   const release = (e: PointerEvent) => {
     if (!drag) return
     const dx = e.clientX - drag.x
@@ -164,42 +175,16 @@ function Reveal({ cards, onDone }: Props) {
     else if (dx >= SWIPE_PX) go(index - 1)
   }
 
-  if (recap) {
-    return (
-      <section aria-labelledby={recapId} data-motion={reduced ? 'reduced' : 'full'} className="space-y-6 animate-fade-in-up">
-        <h2 id={recapId} ref={recapTitle} tabIndex={-1} className="text-center text-xl font-bold outline-none">
-          Récapitulatif
-        </h2>
-        <ul className="flex flex-wrap justify-center gap-3">
-          {cards.map((c, k) => (
-            <li key={k} className="flex flex-col items-center gap-2">
-              <Card card={c} size="grid" isShiny={c.is_shiny} />
-              <Badges card={c} />
-            </li>
-          ))}
-        </ul>
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={onDone}
-            className="min-h-12 rounded-xl bg-[var(--color-accent)] px-8 py-3 font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)]"
-          >
-            Retour aux paquets
-          </button>
-        </div>
-      </section>
-    )
-  }
+  if (recap) return <Recap {...props} reduced={reduced} />
 
   return (
     // Cérémonie au dessin de M (E7, E19) : isolate, la lumière (z-index -1) passe sous tout son contenu ; clip, l'aura ne fait jamais
-    // défiler la page en largeur ; -mt, -mx : le fond de la scène part du haut de main et va d'un bord à l'autre, ces marges annulent le
-    // p-4 md:p-6 de app/(game)/pulls/page.tsx (à changer ensemble) ; l'en-tête de la page sort de la vue (app/globals.css).
+    // défiler la page en largeur ; SCENE : bord à bord dans main ; l'en-tête de la page sort de la vue (app/globals.css).
     <section
       ref={scene}
       data-rarete={css}
       data-motion={reduced ? 'reduced' : 'full'}
-      className={`ceremony ${ceremonyClass(css)} -mx-4 -mt-4 md:-mx-6 md:-mt-6`}
+      className={`ceremony ${ceremonyClass(css)} ${SCENE}`}
     >
       <p className="cer-count">
         Carte <b>{index + 1}</b> / {cards.length}
@@ -310,16 +295,81 @@ function RoundButton({ ref, label, disabled, onClick, children }: { ref: Ref<HTM
   )
 }
 
-function Badges({ card }: { card: CardInPack }) {
-  if (!card.is_new && !card.is_shiny) return null
+// Récapitulatif « Ton paquet » (M revelation.html:84-101, E19, V10) : la scène teintée par la meilleure carte, sans aura ni enveloppe
+// autour des cartes (un seul div[class*="glow-"] par carte, sans arrêt de tabulation), bilan, puis les actions. Nom de région gardé.
+function Recap({ cards, name, stock, onElapsed, onOpenAnother, onDone, reduced }: Props & { reduced: boolean }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => title.current?.focus(), [])
+  // Meilleur palier du paquet (jamais vide ici : un paquet sans carte ne s'ouvre pas).
+  const best = cards.map((c) => rarityOf(c.rarity).css).reduce((b, r) => (NIV[b] < NIV[r] ? r : b))
+  const fresh = cards.filter((c) => c.is_new).length
+  const twins = cards.length - fresh
+  // Stock vide ou pas encore lu : le bouton reste focalisable, sans effet (aria-disabled et sa garde).
+  const off = !stock || stock.remaining < 1
   return (
-    <div className="flex items-center gap-2">
-      {card.is_new && (
-        <span className="rounded-full bg-[var(--color-accent)]/15 px-2.5 py-0.5 text-xs font-bold text-[var(--color-accent-light)]">Nouvelle</span>
-      )}
-      {card.is_shiny && (
-        <span className="rounded-full bg-amber-300/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">Brillante</span>
-      )}
-    </div>
+    <section aria-label="Récapitulatif" data-rarete={best} data-motion={reduced ? 'reduced' : 'full'} className={`ceremony ${ceremonyClass(best)} recap ${SCENE} animate-fade-in-up`}>
+      <p className="cer-count">
+        <Layers aria-hidden="true" />
+        {`${name} · ${cartes(cards.length)} ${cards.length > 1 ? 'vues' : 'vue'}`}
+      </p>
+      <h2 ref={title} tabIndex={-1}>Ton paquet</h2>
+      <ol aria-label={`Les ${cards.length} cartes du paquet, dans l'ordre de l'ouverture`} className="recap-cards">
+        {cards.map((c, k) => (
+          <li key={k}>
+            <Card card={c} size="recap" isShiny={c.is_shiny} />
+            {c.is_new && <span className="ribbon">Nouvelle</span>}
+            <small>{`Carte ${k + 1}${c.is_new ? '' : ' · doublon'}`}</small>
+          </li>
+        ))}
+      </ol>
+      <div className="recap-bilan">
+        <p className="eyebrow">
+          <Layers aria-hidden="true" />
+          Bilan
+        </p>
+        <ul aria-label="Cartes par rareté" className="flex flex-wrap justify-center gap-2">
+          {RARITY.map((r) => ({ ...r, n: cards.filter((c) => c.rarity === r.code).length })).filter((r) => r.n > 0).map((r) => (
+            <li
+              key={r.code}
+              className="inline-flex h-[34px] items-center gap-[7px] rounded-full border pr-[13px] pl-2 text-[13px] font-semibold text-[var(--color-foreground)]/80 tabular-nums"
+              style={{
+                borderColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 38%, transparent)`,
+                backgroundColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 9%, transparent)`,
+              }}
+            >
+              <span aria-hidden="true"><RarityTag code={r.code} /></span>
+              {r.n}
+              <span className="sr-only">{` ${r.label.toLowerCase()}${r.n > 1 ? 's' : ''}`}</span>
+            </li>
+          ))}
+        </ul>
+        <span aria-hidden="true" className="sep" />
+        <p>
+          <Badge tone="solid">{`${fresh} nouvelle${fresh > 1 ? 's' : ''}`}</Badge>
+          {`${twins}\u00a0doublon${twins > 1 ? 's' : ''}`}
+        </p>
+      </div>
+      <div className="recap-actions">
+        <div>
+          <button
+            type="button"
+            aria-disabled={off || undefined}
+            onClick={() => { if (!off) onOpenAnother() }}
+            className={`${playAgain} md:min-w-[300px] max-md:min-h-14 max-md:min-w-0 max-md:text-xl`}
+          >
+            Ouvrir un autre paquet
+          </button>
+          {stock && <StockLine {...stock} onElapsed={onElapsed} />}
+        </div>
+        <Link href="/collection" className={`${line} md:min-h-[60px] md:rounded-2xl md:px-[22px] md:text-[15px] max-md:min-h-12`}>
+          Voir dans la collection
+          <ArrowRight aria-hidden="true" className="size-[18px]" />
+        </Link>
+      </div>
+      {/* Absent de M, gardé (aucune fonction ne disparaît) : rend le focus à « Ouvrir ». */}
+      <button type="button" onClick={onDone} className={`${ghostSm} mt-5`}>
+        Retour aux paquets
+      </button>
+    </section>
   )
 }

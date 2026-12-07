@@ -1,17 +1,46 @@
 'use client'
 
-import { useEffect, useEffectEvent, useSyncExternalStore, type Ref } from 'react'
+import { Layers, Puzzle, Timer } from 'lucide-react'
+import { useEffect, useEffectEvent, useId, useSyncExternalStore, type CSSProperties, type Ref } from 'react'
+import { HowItWorks } from '@/components/packs/HowItWorks'
+import { PackArt } from '@/components/packs/PackArt'
 import { useShop } from '@/components/shop/ShopProvider'
-import { link } from '@/components/ui/button'
-import { brand } from '@/lib/brand'
+import { line, play, playOff } from '@/components/ui/button'
 import { serverNow, subscribeClock } from '@/lib/clock'
-import { every, formatCountdown } from '@/lib/format'
+import { cartes, every, formatCountdown } from '@/lib/format'
 
-type Props = {
-  remaining: number
-  cap: number
-  nextAt: number | null
-  period: number | null
+// period : écart entre deux paquets (next − last), plafond de l'affichage du compte à rebours.
+export type Stock = { remaining: number; cap: number; nextAt: number | null; period: number | null }
+
+// Temps avant le prochain paquet (ms), à l'horloge partagée (lib/clock.ts) ; onElapsed à l'échéance : le parent relit le stock.
+// Seule horloge du stock : la scène et la ligne du récapitulatif la lisent (jamais ensemble, l'une remplace l'autre).
+function useNextPack(nextAt: number | null, period: number | null, onElapsed: () => void) {
+  // Date est tronquée à la seconde : le serveur est en moyenne 500 ms après serverNow(). L'affichage vise ce milieu,
+  // la relecture du stock attend la borne basse (lib/clock.ts) : elle ne demande jamais un paquet pas encore régénéré.
+  const left = useSyncExternalStore(subscribeClock, () => (nextAt === null ? 0 : Math.ceil((nextAt - serverNow() - 500) / 1000)), () => 0)
+  const elapsed = useEffectEvent(onElapsed)
+  useEffect(() => {
+    if (nextAt !== null && serverNow() >= nextAt) elapsed()
+  }, [left, nextAt])
+  // Jamais plus que la période : l'estimation peut retarder d'une seconde (« 10:01 » sinon).
+  return Math.min(left * 1000, period ?? Infinity)
+}
+
+const TIMER = 'font-mono font-semibold text-[var(--color-accent)]'
+
+// Ligne de stock du récapitulatif (M .stock-mini) : « 3 / 10 paquets disponibles · prochain dans 1:31 ».
+export function StockLine({ remaining, cap, nextAt, period, onElapsed }: Stock & { onElapsed: () => void }) {
+  const ms = useNextPack(nextAt, period, onElapsed)
+  return (
+    <p className="text-[13px] text-[var(--color-foreground)]/70">
+      <b className="font-[family-name:var(--font-heading)] text-[15px] font-extrabold text-[var(--color-accent)]">{remaining}</b>
+      {` / ${cap} paquets disponibles · `}
+      {nextAt === null ? 'réserve pleine' : <>prochain dans <span className={TIMER}>{formatCountdown(ms)}</span></>}
+    </p>
+  )
+}
+
+type Props = Stock & {
   busy: boolean
   onOpen: () => void
   // Échéance du prochain paquet atteinte : le parent relit le stock.
@@ -19,103 +48,100 @@ type Props = {
   openRef: Ref<HTMLButtonElement>
 }
 
-// État repos de /pulls (R§2.2) : visuel du paquet, « Ouvrir », card-frame « n / 10 », compte à rebours et barre de 10 segments.
+// Scène du repos de /pulls (R§2.2, M paquets.html .stage) : chip du paquet et aide, paquet sur son socle, « Ouvrir », stock avec compte
+// à rebours et barre de 10 segments (le segment en charge suit la régénération), bandeau à stock vide (E18 : sans « Recharger »).
 export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElapsed, openRef }: Props) {
-  // Date est tronquée à la seconde : le serveur est en moyenne 500 ms après serverNow(). L'affichage vise ce milieu,
-  // la relecture du stock attend la borne basse (lib/clock.ts) : elle ne demande jamais un paquet pas encore régénéré.
-  const left = useSyncExternalStore(subscribeClock, () => (nextAt === null ? 0 : Math.ceil((nextAt - serverNow() - 500) / 1000)), () => 0)
+  const ms = useNextPack(nextAt, period, onElapsed)
+  const title = useId()
   const empty = remaining < 1
+  const notice = empty && !busy
   // Les WB n'achètent pas de paquets (G7) : seul l'abonnement relance le stock, donc rien pour un Pro ni pour un VIP.
   const { state, openShop } = useShop()
-  const upsell = empty && !busy && state && !state.me.is_pro && !state.me.is_vip ? state.rules.pack_period_s.pro : null
-  const elapsed = useEffectEvent(onElapsed)
-  useEffect(() => {
-    if (nextAt !== null && serverNow() >= nextAt) elapsed()
-  }, [left, nextAt])
+  const upsell = notice && state && !state.me.is_pro && !state.me.is_vip ? state.rules.pack_period_s.pro : null
+  // Part déjà régénérée du prochain paquet, dans le segment qui suit les pleins.
+  const charge = nextAt !== null && period ? 1 - ms / period : null
 
   return (
-    <div className="flex w-full flex-col items-center gap-6">
-      <PackArt opening={busy} empty={empty} />
-      <div className="flex flex-col items-center gap-2">
-        {/* Jamais disabled pendant la requête (le focus tomberait sur body) : aria-disabled et la garde du parent. */}
-        <button
-          ref={openRef}
-          type="button"
-          disabled={empty}
-          aria-disabled={busy || undefined}
-          onClick={onOpen}
-          // Visible sans mouvement (le tremblement du paquet est coupé en motion-reduce) : libellé et opacité.
-          className="min-h-12 min-w-44 rounded-xl bg-[var(--color-accent)] px-8 py-3 text-base font-semibold text-[var(--color-accent-foreground)] transition-colors hover:enabled:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80 disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60"
-        >
-          {busy ? 'Ouverture…' : 'Ouvrir'}
-        </button>
-        {/* Le libellé d'un bouton déjà focalisé n'est pas toujours relu : l'état passe aussi par une région polie,
-            stock vide compris (dernier paquet ouvert dans un autre onglet : la réponse 403 le dit ici). */}
-        <p role="status" className={empty && !busy ? 'text-sm font-medium text-[var(--color-foreground)]/80' : 'sr-only'}>
-          {busy ? 'Ouverture du paquet…' : empty ? 'Plus de paquets disponibles' : ''}
-        </p>
-        {upsell !== null && (
-          <div className="flex flex-col items-center">
-            <p className="text-sm text-[var(--color-foreground)]/70">{`Avec Pro, un paquet revient ${every(upsell)}.`}</p>
-            <button type="button" onClick={openShop} className={link}>Voir l&apos;abonnement</button>
-          </div>
-        )}
+    <section aria-labelledby={title} className={`pack-stage w-full flex-1${empty ? ' vide' : ''}`}>
+      <h2 id={title} className="sr-only">Ouvrir un paquet</h2>
+      <div className="absolute top-4 right-3.5 left-[18px] flex items-center justify-between gap-3 max-md:top-2.5 max-md:right-1 max-md:left-3">
+        <span className="inline-flex h-8 items-center gap-[7px] rounded-full bg-[var(--color-accent)]/10 px-3 text-[13px] font-semibold text-[var(--color-accent-light)]">
+          <Layers className="size-4 shrink-0" />
+          {state ? `Paquet standard · ${cartes(state.rules.pack_size)}` : 'Paquet standard'}
+        </span>
+        <HowItWorks />
       </div>
-      <div className="card-frame w-full max-w-sm space-y-3 p-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-2xl font-bold tabular-nums">
-            <span className="text-[var(--color-accent)]">{remaining}</span>
-            <span className="text-[var(--color-foreground)]/60"> / {cap}</span>
+      <div aria-hidden="true" className="pack-zone">
+        <div className="stage-beam" />
+        <div className="stage-pedestal"><i /></div>
+        <div className="stage-shadow" />
+        <div className="pack-float">
+          {/* Le paquet tremble pendant l'ouverture (rotate, jamais en mouvement réduit). */}
+          <div className={`pack-tilt${busy ? ' motion-safe:animate-pack-shake' : ''}`}>
+            <PackArt size="fill" />
+          </div>
+        </div>
+      </div>
+      {/* Jamais disabled pendant la requête (le focus tomberait sur body) : aria-disabled et la garde du parent. */}
+      <button
+        ref={openRef}
+        type="button"
+        disabled={empty}
+        aria-disabled={busy || undefined}
+        onClick={onOpen}
+        className={`${play} ${playOff} max-md:w-full max-md:max-w-[360px] max-md:min-h-[58px]`}
+      >
+        {busy ? 'Ouverture…' : 'Ouvrir'}
+      </button>
+      <div className="card-frame stock-box">
+        <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
+          <p className="text-[15px] font-bold text-[var(--color-foreground)]/70">
+            <b className={`font-[family-name:var(--font-heading)] text-[26px] font-extrabold tabular-nums max-md:text-2xl ${empty ? '' : 'text-[var(--color-accent)]'}`}>{remaining}</b>
+            <span className="font-[family-name:var(--font-heading)] text-xl text-[var(--color-foreground)]/60">{` / ${cap}`}</span>
+            {' paquets disponibles'}
           </p>
-          <p className="text-sm text-[var(--color-foreground)]/70">paquets disponibles</p>
+          <p className="inline-flex items-center gap-1.5 text-sm text-[var(--color-foreground)]/70">
+            {nextAt === null ? 'Réserve pleine' : (
+              <>
+                <Timer className="size-4 shrink-0 text-[var(--color-accent)]" />
+                Prochain dans <span className={`${TIMER} text-[15px]`}>{formatCountdown(ms)}</span>
+              </>
+            )}
+          </p>
         </div>
         {/* Doublon visuel du nombre ci-dessus : caché aux lecteurs d'écran. */}
-        <div data-stock-bar="" aria-hidden="true" className="flex gap-1">
+        <div data-stock-bar="" aria-hidden="true" className="stock-segs">
           {Array.from({ length: cap }, (_, k) => (
             <span
               key={k}
-              className={`h-2 flex-1 rounded-full transition-colors duration-500 ${k < remaining ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-surface-light)]'}`}
+              className={k < remaining ? 'on' : k === remaining && charge !== null ? 'charge' : undefined}
+              style={k === remaining && charge !== null ? { '--p': `${Math.round(charge * 100)}%` } as CSSProperties : undefined}
             />
           ))}
         </div>
-        <p className="text-sm text-[var(--color-foreground)]/70">
-          {nextAt === null ? 'Réserve pleine' : (
-            <>
-              Prochain dans{' '}
-              {/* Jamais plus que la période : l'estimation peut retarder d'une seconde (« 10:01 » sinon). */}
-              <span className="font-mono font-semibold text-[var(--color-accent)]">{formatCountdown(Math.min(left * 1000, period ?? Infinity))}</span>
-            </>
-          )}
-        </p>
       </div>
-    </div>
-  )
-}
-
-// Notre paquet : feuille nacrée aux teintes des raretés, bande C → L, mot-marque de la marque configurée (jamais l'art d'origine).
-function PackArt({ opening, empty }: { opening: boolean; empty: boolean }) {
-  return (
-    <div aria-hidden="true" className={`relative isolate h-64 w-44 select-none ${empty ? 'opacity-50 grayscale' : ''}`}>
-      <div className="pack-halo absolute -inset-10 -z-10" />
-      <div
-        className={`pack-foil relative flex h-full w-full flex-col overflow-hidden rounded-xl shadow-[0_18px_40px_-12px_rgb(0_0_0/0.7)] ${opening ? 'motion-safe:animate-pack-shake' : 'motion-safe:hover:-rotate-2 motion-safe:hover:scale-[1.03]'}`}
-      >
-        <div className="pack-crimp h-5 shrink-0" />
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-3">
-          <span className="pack-band h-1.5 w-28 rounded-full" />
-          {/* Taille selon la longueur du nom de marque : il tient toujours sur une ligne, dans les 152 px de la feuille. */}
-          <span
-            className="text-center leading-none font-extrabold tracking-tight text-black"
-            style={{ fontFamily: 'var(--font-heading)', fontSize: `min(2.25rem, ${17 / brand.name.length}rem)` }}
-          >
-            {brand.prefix && <span className="text-[var(--color-accent-foreground)]">{brand.prefix}</span>}
-            {brand.rest}
+      {/* Le libellé d'un bouton déjà focalisé n'est pas toujours relu : l'état passe aussi par une région polie, toujours présente,
+          stock vide compris (dernier paquet ouvert dans un autre onglet : la réponse 403 le dit ici). À stock vide, elle titre le
+          bandeau de M (.refill), rendu sans « Recharger » (E18, V8). */}
+      <div className={notice ? 'stock-notice' : 'contents'}>
+        {notice && (
+          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--color-coin)]/15 text-[var(--color-coin)]">
+            <Puzzle className="size-5" />
           </span>
-          <span className="pack-band h-1.5 w-28 rounded-full" />
-          <span className="text-[10px] font-bold tracking-[0.3em] text-black/70">5 CARTES</span>
+        )}
+        <div className={notice ? 'min-w-0 flex-1' : 'contents'}>
+          <p role="status" className={notice ? 'font-[family-name:var(--font-heading)] text-[14.5px] leading-[1.3] font-bold' : 'sr-only'}>
+            {busy ? 'Ouverture du paquet…' : empty ? 'Plus de paquets disponibles' : ''}
+          </p>
+          {notice && <p className="mt-0.5 text-[12.5px] leading-[1.35] text-[var(--color-foreground)]/70">Attends le prochain paquet gratuit.</p>}
+          {upsell !== null && <p className="mt-0.5 text-[12.5px] leading-[1.35] text-[var(--color-foreground)]/70">{`Avec Pro, un paquet revient ${every(upsell)}.`}</p>}
         </div>
-        <div className="pack-crimp h-5 shrink-0" />
+        {upsell !== null && (
+          <button type="button" onClick={openShop} aria-haspopup="dialog" className={`${line} bg-[var(--color-surface)] max-sm:w-full`}>
+            Voir l&apos;abonnement
+          </button>
+        )}
       </div>
-    </div>
+    </section>
   )
 }

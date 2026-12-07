@@ -12,9 +12,14 @@ export const danger = 'inline-flex min-h-11 items-center rounded-xl bg-red-700 p
 
 // Interface « jeu » (M6c, E10). Bouton de jeu (M .btn-play), une fois par écran, en Rubik comme les titres : relief de 5 px qui
 // s'enfonce de 3 px à l'appui ; inactif en aria-disabled pendant sa requête. Les classes restent écrites en entier : Tailwind ne génère que ce qu'il lit.
-const raised = (size: string, look: string) => `inline-flex ${size} items-center justify-center gap-2 rounded-2xl ${look} px-6 font-[family-name:var(--font-heading)] font-extrabold transition-transform active:translate-y-[3px] aria-disabled:cursor-progress aria-disabled:opacity-80 motion-reduce:transition-none`
+const raised = (size: string, look: string, off = 'aria-disabled:cursor-progress aria-disabled:opacity-80') => `inline-flex ${size} items-center justify-center gap-2 rounded-2xl ${look} px-6 font-[family-name:var(--font-heading)] font-extrabold transition-transform active:translate-y-[3px] ${off} motion-reduce:transition-none`
 const accentRelief = 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-[0_5px_0_var(--color-accent-edge)] active:shadow-[0_2px_0_var(--color-accent-edge)]'
 export const play = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief)
+// play hors service, à stock vide (M .btn-play:disabled) : surface grise cerclée, sans relief. À ajouter à play quand le bouton passe
+// en disabled (« Ouvrir » : aria-disabled y reste « en cours ») ; playAgain le porte en aria-disabled (« Ouvrir un autre paquet »,
+// jamais en cours : la vue de repos reprend l'envoi).
+export const playOff = 'disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60 disabled:shadow-[inset_0_0_0_1px_var(--color-border)]'
+export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief, 'aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0')
 export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
 // « Passer Pro » : playSm en violet (#1a1033 sur #a78bfa, lib/contrast.test.ts).
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')

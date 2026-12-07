@@ -7,6 +7,13 @@ export const SIZES = {
     h3: 'text-xs', p: 'text-[9px] line-clamp-3', stats: 'text-[10px]', icon: 'size-3', star: 'size-[1.375rem]',
   },
   vedette: { root: 'w-[196px] h-[286px]', h3: 'text-[13px]', p: 'text-[10px] line-clamp-3', stats: 'text-[11px]', icon: 'size-3', star: 'size-[1.375rem]' },
+  // Récapitulatif d'un paquet (E19) : une seule carte par copie, grille par défaut, vedette dès que son conteneur (la rangée, @container)
+  // a la place de cinq vedettes côte à côte (5 × 196 + 4 × 20 px = 66,25rem). Classes écrites en entier : Tailwind ne génère que ce qu'il lit.
+  recap: {
+    root: 'w-[clamp(8.4rem,43vw,10rem)] h-[clamp(11.8rem,60vw,14rem)] @min-[66.25rem]:w-[196px] @min-[66.25rem]:h-[286px]',
+    h3: 'text-xs @min-[66.25rem]:text-[13px]', p: 'text-[9px] line-clamp-3 @min-[66.25rem]:text-[10px]', stats: 'text-[10px] @min-[66.25rem]:text-[11px]',
+    icon: 'size-3', star: 'size-[1.375rem]',
+  },
   // Vignette de 56 × 78 (rangées, lignes, notifications) : rendue à part, hors du contrat R§6.4, d'où son rayon dans root.
   mini: { root: 'w-14 h-[78px] rounded-[9px]' },
 }

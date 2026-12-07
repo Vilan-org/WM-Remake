@@ -63,6 +63,9 @@ test('repos : stock, compte à rebours, barre de 10, Ouvrir, Pro du jour, aide',
   await expect(help).toContainText('L ≥ 20 000')
   await expect(help).toContainText('C < 50')
   await expect(help).toContainText('vues par mois')
+  // Une vraie carte du catalogue par palier, vignette sans h3 (role=img), lue à l'ouverture de l'aide.
+  await expect(help.locator('ol[data-ready]').getByRole('img', { name: new RegExp(`, ${RARITY_LABEL}$`) })).toHaveCount(6)
+  await expect(help).toContainText('Brillante')
   await page.keyboard.press('Escape')
   await expect(help).toBeHidden()
 })
@@ -186,10 +189,14 @@ async function fitsOnArrival(page: Page) {
   await expect(help).toBeVisible()
 }
 
-test('la cérémonie tient dans main à 1280 × 720, sans défiler, en-tête de la page hors de la vue', async ({ page, login }) => {
-  await login({ humanVerified: true })
-  await page.goto('/pulls')
-  await fitsOnArrival(page)
+test.describe('bureau bas', () => {
+  // Épinglé : la taille par défaut du projet peut changer, ce test porte sur 1280 × 720.
+  test.use({ viewport: { width: 1280, height: 720 } })
+  test('la cérémonie tient dans main à 1280 × 720, sans défiler, en-tête de la page hors de la vue', async ({ page, login }) => {
+    await login({ humanVerified: true })
+    await page.goto('/pulls')
+    await fitsOnArrival(page)
+  })
 })
 
 test.describe('commandes au téléphone', () => {
@@ -228,7 +235,12 @@ test('parcours au clavier : ouvrir, révéler, récapitulatif, retour sur « Ouv
   for (let k = 0; k < 4; k++) await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Continuer' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Récapitulatif' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Ton paquet' })).toBeFocused()
+  // Les cartes du récapitulatif ne sont pas des arrêts de tabulation.
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Ouvrir un autre paquet' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Voir dans la collection' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Retour aux paquets' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -793,3 +805,184 @@ for (const path of ['special', 'grace']) {
     })
   }
 }
+
+// --- M6c Task 9 : scène de repos (chip, aide, stock sous « Ouvrir »), récapitulatif « Ton paquet » (E19), bandeau à stock vide (E18) ---
+
+const recapOf = (page: Page) => page.getByRole('region', { name: 'Récapitulatif' })
+const another = (page: Page) => page.getByRole('button', { name: 'Ouvrir un autre paquet' })
+const RULES_FAILED = 'Les règles n\'ont pas pu être lues.'
+
+// Révélation de n cartes jusqu'au récapitulatif.
+async function toRecap(page: Page, n = 5) {
+  for (let k = 1; k < n; k++) await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await expect(page.getByRole('heading', { name: 'Ton paquet' })).toBeFocused()
+}
+
+test('scène : chip du paquet et aide en haut, stock et barre sous « Ouvrir »', async ({ page, login }) => {
+  onePack((await login()).uid)
+  await page.goto('/pulls')
+  const stage = page.locator('section.pack-stage')
+  await expect(stage.getByText('Paquet standard · 5 cartes', { exact: true })).toBeVisible()
+  await expect(stage.getByRole('button', { name: 'Comment ça marche ?' })).toBeVisible()
+  // Le stock vit dans la scène, sous « Ouvrir » ; ni lui ni l'aide dans la colonne.
+  const open = (await stage.getByRole('button', { name: 'Ouvrir', exact: true }).boundingBox())!
+  const frame = stage.locator('div.card-frame').filter({ hasText: 'paquets disponibles' })
+  await expect(frame).toHaveCount(1)
+  await expect(frame).toContainText('1 / 10 paquets disponibles')
+  expect((await frame.boundingBox())!.y).toBeGreaterThanOrEqual(open.y + open.height)
+  await expect(stage.locator('[data-stock-bar] > *')).toHaveCount(10)
+  await expect(page.getByRole('region', { name: 'Paquet PRO du jour' }).locator('[data-stock-bar]')).toHaveCount(0)
+})
+
+test('récapitulatif : sur-titre, « Ton paquet », cartes en vedette avec légendes, bilan, actions ; h1 « Paquets » gardé', async ({ page, login }) => {
+  const { uid } = await login({ humanVerified: true })
+  sql(`update public.profiles set packs_remaining = 2 where id = :'uid'`, { uid })
+  // Nouvelles et doublons posés (les deux premières sont nouvelles) ; les raretés restent celles du tirage, comptées ici.
+  const drawn: { rarity: string; is_new: boolean }[] = []
+  await rewriteOpen(page, (body) => {
+    for (const [k, c] of (body.cards as { rarity: string; is_new: boolean }[]).entries()) {
+      c.is_new = k < 2
+      drawn.push(c)
+    }
+  })
+  await page.goto('/pulls')
+  await openPack(page)
+  await toRecap(page)
+  const recap = recapOf(page)
+  await expect(page.locator('main h1')).toHaveText('Paquets')
+  await expect(recap.locator('p.cer-count')).toHaveText('Paquet standard · 5 cartes vues')
+  // Une seule carte (un seul glow) par copie, aucune n'est un arrêt de tabulation.
+  await expect(recap.locator('div[class*="glow-"]')).toHaveCount(5)
+  const cards = recap.getByRole('list', { name: 'Les 5 cartes du paquet, dans l\'ordre de l\'ouverture' })
+  await expect(cards.locator('button, a, [tabindex]')).toHaveCount(0)
+  await expect(cards.locator('.ribbon')).toHaveText(['Nouvelle', 'Nouvelle'])
+  await expect(cards.locator('small')).toHaveText(['Carte 1', 'Carte 2', 'Carte 3 · doublon', 'Carte 4 · doublon', 'Carte 5 · doublon'])
+  // Bilan : une pastille par rareté tirée (code visible, nom pour les lecteurs d'écran), puis nouvelles et doublons.
+  const labels: Record<string, string> = { L: 'légendaire', UR: 'ultra rare', SR: 'super rare', R: 'rare', PC: 'peu commune', C: 'commune' }
+  const chips = Object.keys(labels).map((code) => [code, drawn.filter((c) => c.rarity === code).length] as const).filter(([, n]) => n > 0)
+  await expect(recap.getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem'))
+    .toHaveText(chips.map(([code, n]) => `${code}${n} ${labels[code]}${n > 1 ? 's' : ''}`))
+  await expect(recap.locator('.recap-bilan')).toContainText('2 nouvelles')
+  await expect(recap.locator('.recap-bilan')).toContainText('3 doublons')
+  // Ligne de stock sous « Ouvrir un autre paquet » : le paquet ouvert est décompté.
+  await expect(recap).toContainText('1 / 10 paquets disponibles · prochain dans')
+  await expect(recap.getByRole('link', { name: 'Voir dans la collection' })).toHaveAttribute('href', '/collection')
+})
+
+test('« Ouvrir un autre paquet » ouvre un deuxième paquet ; à stock vide, il reste focalisable et sans effet', async ({ page, login }) => {
+  const { uid } = await login({ humanVerified: true })
+  sql(`update public.profiles set packs_remaining = 2 where id = :'uid'`, { uid })
+  const opens: string[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/packs/open')) opens.push(r.url()) })
+  await page.goto('/pulls')
+  await openPack(page)
+  await toRecap(page)
+  await expect(another(page)).not.toHaveAttribute('aria-disabled', 'true')
+  // Une seconde au moins entre deux ouvertures (open_min_interval_s) : le clavier va plus vite, la dernière ouverture est reculée.
+  sql(`update wm.user_state set last_open_at = now() - interval '2 seconds' where user_id = :'uid'`, { uid })
+  await another(page).click()
+  await expect(counter(page, 1)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Carte suivante' })).toBeFocused()
+  await toRecap(page)
+  expect(opens).toHaveLength(2)
+  await expect(recapOf(page)).toContainText('0 / 10 paquets disponibles')
+  await expect(another(page)).toHaveAttribute('aria-disabled', 'true')
+  // Focalisable (aria-disabled), sa garde ne relance rien.
+  await another(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(another(page)).toBeFocused()
+  await expect(recapOf(page)).toBeVisible()
+  expect(opens).toHaveLength(2)
+  await recapOf(page).getByRole('button', { name: 'Retour aux paquets' }).click()
+  await expect(openButton(page)).toBeDisabled()
+})
+
+test('« Ouvrir un autre paquet » sous vérification requise : la vérification s\'affiche dans la vue de repos, puis la révélation', async ({ page, login }) => {
+  const { uid } = await login({ humanVerified: true })
+  sql(`update public.profiles set packs_remaining = 2 where id = :'uid'`, { uid })
+  await page.goto('/pulls')
+  await openPack(page)
+  await toRecap(page)
+  // Vérification échue entre deux paquets (wm.pack_guard), dernière ouverture reculée (open_min_interval_s) ; le contrôle est retenu pour voir le panneau.
+  sql(`update wm.user_state set human_verified_until = now(), last_open_at = now() - interval '2 seconds' where user_id = :'uid'`, { uid })
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await routeOnce(page, '**/api/human-check', async (route) => { await held; await route.continue() })
+  await another(page).click()
+  const check = page.getByRole('region', { name: 'Vérification humaine' })
+  await expect(check).toBeVisible()
+  await expect(check).toContainText('Vérification anti-bot requise pour continuer à ouvrir des paquets.')
+  await expect(recapOf(page)).toHaveCount(0)
+  // Vue de repos, l'envoi en cours : « Ouvrir » devenu « Ouverture… » garde le focus.
+  await expect(page.getByRole('button', { name: 'Ouverture…' })).toBeFocused()
+  release()
+  await expect(counter(page, 1)).toBeVisible()
+})
+
+test('« Voir dans la collection » mène à /collection', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await openPack(page)
+  await toRecap(page)
+  await recapOf(page).getByRole('link', { name: 'Voir dans la collection' }).click()
+  await expect(page).toHaveURL('/collection')
+})
+
+test('limite quotidienne (429) : un toast dit le message de l\'API, aucune alerte dans la page', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await routeOnce(page, '**/api/packs/open', (r) => r.fulfill({ status: 429, json: { error: 'Limite quotidienne de paquets atteinte' } }))
+  await page.goto('/pulls')
+  await openButton(page).click()
+  await expect(page.locator('#wm-toasts')).toContainText('Limite quotidienne de paquets atteinte')
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+  await expect(openButton(page)).toBeEnabled()
+})
+
+test('stock vide (E18) : bandeau « Plus de paquets disponibles », aucun « Recharger »', async ({ page, login }) => {
+  empty((await login({ humanVerified: true })).uid)
+  await page.goto('/pulls')
+  await expect(page.getByRole('status').filter({ hasText: 'Plus de paquets disponibles' })).toBeVisible()
+  await expect(page.getByText('Attends le prochain paquet gratuit.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Recharger/ })).toHaveCount(0)
+  await expect(page.getByText(/Recharger/)).toHaveCount(0)
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`« Comment ça marche ? » : cartes de l'échelle en échec (${label}) → « ${RULES_FAILED} », les seuils restent`, async ({ page, login }) => {
+    await login()
+    await page.route('**/api/cards*', (r) => r.fulfill(reply))
+    await page.goto('/pulls')
+    await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+    const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+    await expect(help.locator('ol[data-ready]')).toBeAttached()
+    await expect(help.getByText(RULES_FAILED, { exact: true })).toBeVisible()
+    await expect(help.locator('[role="img"]')).toHaveCount(0)
+    await expect(help).toContainText('L ≥ 20 000')
+    await expect(help).toContainText('Un paquet contient 5 cartes')
+    await help.getByRole('button', { name: 'Compris' }).click()
+    await expect(help).toBeHidden()
+  })
+}
+
+test.describe('récapitulatif au téléphone', () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
+  test('Pro du jour de 15 cartes : deux cartes par rangée, cibles de 44 px, aucun défilement en largeur', async ({ page, login }) => {
+    await login({ pro: true, humanVerified: true })
+    await page.goto('/pulls')
+    await proBlock(page).getByRole('button', { name: 'Récupérer' }).click()
+    await expect(counter(page, 1, 15)).toBeVisible()
+    await toRecap(page, 15)
+    const recap = recapOf(page)
+    await expect(recap.locator('p.cer-count')).toHaveText('Paquet PRO du jour · 15 cartes vues')
+    await expect(recap.locator('div[class*="glow-"]')).toHaveCount(15)
+    const items = recap.getByRole('list', { name: /^Les 15 cartes du paquet/ }).getByRole('listitem')
+    const [a, b, c] = await Promise.all([0, 1, 2].map(async (k) => (await items.nth(k).boundingBox())!))
+    expect(Math.abs(a.y - b.y)).toBeLessThan(1)
+    expect(c.y).toBeGreaterThan(a.y + a.height)
+    for (const t of [another(page), recap.getByRole('link', { name: 'Voir dans la collection' }), recap.getByRole('button', { name: 'Retour aux paquets' })]) {
+      expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
+    }
+    await noSideScroll(page)
+  })
+})

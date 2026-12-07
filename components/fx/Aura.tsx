@@ -1,5 +1,6 @@
 import { memo, type CSSProperties, type ReactNode } from 'react'
-import { PALIERS, eclats, rayons, type Rarity, type Rayons } from '@/lib/aura'
+import { PALIERS, eclats, rayons, type Rayons } from '@/lib/aura'
+import type { RarityCss } from '@/lib/rarity'
 
 // Variables CSS posées en style ; une valeur absente n'est pas écrite.
 const vars = (v: Record<`--${string}`, string | undefined>) => v as CSSProperties
@@ -17,7 +18,7 @@ function Tourne({ r }: { r: Rayons }) {
 // l'aura adoucie de la vitrine de M (profil.html:138-142), nappes et halo seulement. Rayons et éclats de M à départs fixes : les mêmes
 // pour toutes les cartes d'un palier. Sans enfant, elle couvre son parent positionné, derrière la carte (app/aura.css).
 // memo : la révélation se rend à chaque pas du glisser, l'aura ne change pas.
-export const Aura = memo(function Aura({ rarity, variant = 'scene', children }: { rarity: Rarity; variant?: 'scene' | 'vedette' | 'vitrine'; children?: ReactNode }) {
+export const Aura = memo(function Aura({ rarity, variant = 'scene', children }: { rarity: RarityCss; variant?: 'scene' | 'vedette' | 'vitrine'; children?: ReactNode }) {
   const p = PALIERS[rarity]
   const full = variant === 'scene'
   return (

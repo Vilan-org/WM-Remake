@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { BrandText, PUZZLE } from '@/components/ui/brand-art'
-import type { RARITY } from '@/lib/rarity'
+import type { RarityCss } from '@/lib/rarity'
 
 // Feuille de 200 × 290 crantée en haut et en bas (dents de 8 unités).
 const EDGE = (() => {
@@ -12,7 +12,7 @@ const EDGE = (() => {
 })()
 
 // Pièces pastel des six raretés, posées en bordure : [rareté, x, y, échelle, angle].
-const PIECES: [(typeof RARITY)[number]['css'], number, number, number, number][] = [
+const PIECES: [RarityCss, number, number, number, number][] = [
   ['r', 16, 14, 0.56, -18], ['c', 144, 30, 0.55, 24], ['ur', -14, 112, 0.56, 12],
   ['l', 152, 146, 0.56, -30], ['pc', -8, 208, 0.56, 30], ['sr', 148, 222, 0.55, -8],
 ]
@@ -20,13 +20,13 @@ const PIECES: [(typeof RARITY)[number]['css'], number, number, number, number][]
 const pearl = (css: string, p: number) => ({ stopColor: `color-mix(in oklab, var(--color-rarity-${css}) ${p}%, white)` })
 
 // Notre paquet (M pack()), dessiné à la main : feuille nacrée, pièces de puzzle, mot-marque de la marque configurée, sertissages.
-// Décor seulement : le nombre de cartes est dit par l'appelant, jamais écrit dans le dessin.
-export function PackArt({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
+// Décor seulement : le nombre de cartes est dit par l'appelant, jamais écrit dans le dessin. fill : la largeur du parent (socle de /pulls).
+export function PackArt({ size = 'lg' }: { size?: 'lg' | 'sm' | 'fill' }) {
   // Identifiants propres à chaque paquet : deux paquets d'une même page ne partagent pas leurs dégradés.
   const id = useId()
   const url = (name: string) => `url(#${id}${name})`
   return (
-    <svg viewBox="0 0 200 290" aria-hidden="true" className={`block h-auto overflow-visible ${size === 'lg' ? 'w-[258px]' : 'w-[156px]'}`}>
+    <svg viewBox="0 0 200 290" aria-hidden="true" className={`block h-auto overflow-visible ${{ lg: 'w-[258px]', sm: 'w-[156px]', fill: 'w-full' }[size]}`}>
       <defs>
         <clipPath id={`${id}clip`}>
           <path d={EDGE} />

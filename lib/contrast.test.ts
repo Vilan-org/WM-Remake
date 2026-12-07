@@ -108,9 +108,10 @@ const fg = (a: number, bg: string) => over(resolve('--color-foreground'), a, res
 // Fond de la cérémonie au centre (app/aura.css) : la teinte extérieure --h2 de la rareté à 7 % sur le graphite ; rangée des cartes à 80 %.
 const aura = readFileSync(new URL('../app/aura.css', import.meta.url), 'utf8')
 const FOND = (r: string) => {
-  const h2 = aura.match(new RegExp(`\\[data-rarete="${r}"\\]\\s*\\{[^}]*--h2:\\s*(#[0-9a-f]{6})`))?.[1]
-  if (!h2) throw new Error(`--h2 de ${r} absent de app/aura.css`)
-  return over(h2, 0.07, resolve('--color-background'))
+  // En hex, ou un jeton du thème (var(--color-…)).
+  const m = aura.match(new RegExp(`\\[data-rarete="${r}"\\]\\s*\\{[^}]*--h2:\\s*(?:(#[0-9a-f]{6})|var\\((--[\\w-]+)\\))`))
+  if (!m) throw new Error(`--h2 de ${r} absent de app/aura.css`)
+  return over(resolve(m[1] ?? m[2]), 0.07, resolve('--color-background'))
 }
 const ROW = over(resolve('--color-surface'), 0.8, resolve('--color-background'))
 const pullsPairs: [label: string, fg: string, bg: string, min: number][] = [

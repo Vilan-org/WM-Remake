@@ -1,11 +1,8 @@
 // Aura « brume » de la révélation (M6c, V5), portée de la maquette validée (M/aura.js:10-64, M/aura.css:44-65) : calcul pur,
 // sans DOM. Rendue par components/fx/Aura.tsx, dessinée par app/aura.css. Effet sur les règles du jeu : aucun.
-import type { RARITY } from '@/lib/rarity'
+import type { RarityCss } from '@/lib/rarity'
 
-// Palier en minuscules, suffixe des classes glow-* (lib/rarity.ts).
-export type Rarity = (typeof RARITY)[number]['css']
-
-export const NIV: Record<Rarity, number> = { c: 1, pc: 2, r: 3, sr: 4, ur: 5, l: 6 }
+export const NIV: Record<RarityCss, number> = { c: 1, pc: 2, r: 3, sr: 4, ur: 5, l: 6 }
 
 // Suite pseudo-aléatoire fixe (Park-Miller) : mêmes rayons et mêmes éclats à chaque rendu, au serveur comme au client.
 export function suite(depart: number): () => number {
@@ -61,7 +58,7 @@ export type Palier = {
 
 // La table de M, recopiée telle quelle : chaque palier ajoute des couches à celui d'avant ; les mêmes valeurs dans app/aura.css
 // (--ombres, --t-*, --eclat) sont tenues égales par lib/aura.test.ts.
-export const PALIERS: Record<Rarity, Palier> = {
+export const PALIERS: Record<RarityCss, Palier> = {
   c: {
     ceremonie: 'lumiere', nappes: 0, coeur: false, onde: false, eclats: 0, tCarte: 0, dCarte: 0.55, tImpact: 0.22,
     ombres: '0 0 0 1.5px rgb(184 242 213 / .72), 0 0 26px 2px rgb(184 242 213 / .36), 0 12px 44px -8px rgb(127 224 180 / .36)',
@@ -94,6 +91,6 @@ export const PALIERS: Record<Rarity, Palier> = {
 }
 
 // Instant de l'impact (s) pour caler le son (playFlip, playLegendary) sur le --t-impact de la feuille.
-export const TIMING = Object.fromEntries(Object.entries(PALIERS).map(([r, p]) => [r, p.tImpact])) as Record<Rarity, number>
+export const TIMING = Object.fromEntries(Object.entries(PALIERS).map(([r, p]) => [r, p.tImpact])) as Record<RarityCss, number>
 
-export const ceremonyClass = (rarity: Rarity) => PALIERS[rarity].ceremonie
+export const ceremonyClass = (rarity: RarityCss) => PALIERS[rarity].ceremonie

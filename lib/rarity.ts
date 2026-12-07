@@ -9,8 +9,12 @@ export const RARITY = [
 ] as const
 
 export type RarityCode = (typeof RARITY)[number]['code']
+// Palier en minuscules (glow-*, data-rarete, aura).
+export type RarityCss = (typeof RARITY)[number]['css']
 
 export const rarityOf = (code: RarityCode) => RARITY.find((r) => r.code === code) ?? RARITY[5]
+// Encre du badge de rareté (R§6.4) sur la teinte du palier : badge de la carte, vignette, pastille RarityTag (lib/contrast.test.ts).
+export const rarityInk = (css: RarityCss) => ({ backgroundColor: `var(--color-rarity-${css})`, color: 'rgb(13,17,23)' })
 
 // Vues humaines mensuelles de l'article fr.wikipedia (R§5.2). Partagé par le pipeline catalog/ (lancé
 // par Node sans alias), « Comment ça marche ? » et /credits : ce fichier reste sans import.
