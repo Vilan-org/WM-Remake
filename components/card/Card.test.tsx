@@ -170,6 +170,16 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
     expect(h).not.toContain('<button')
   })
 
+  test('scene : largeur du conteneur aux proportions de la vedette ; stats inconnues en « — », jamais 0 ; rendu complet du contrat', () => {
+    const h = html(<Card card={{ wikipedia_title: 'Chat', rarity: 'SR', image_url: null }} size="scene" />)
+    expect(rootClasses(h)).toEqual(expect.arrayContaining(['w-full', 'aspect-[196/286]', 'glow-sr']))
+    expect(h3Text(h)).toBe('Chat')
+    expect(h).toMatch(/<span class="sr-only">ATK<\/span><svg .*?<\/svg><span class="font-bold[^"]*">—<\/span>/)
+    expect(h).toMatch(/<span class="sr-only">DEF<\/span><svg .*?<\/svg><span class="font-bold[^"]*">—<\/span>/)
+    expect(h).toMatch(LAST)
+    expect(html(<Card card={{ ...chat, atk: 0 }} size="scene" />)).toMatch(/ATK<\/span><svg .*?<\/svg><span class="font-bold[^"]*">0<\/span>/)
+  })
+
   test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats ; des span seulement', () => {
     const h = html(<Card card={chat} size="mini" owned starred onToggleStar={() => {}} count={3} isShiny onClick={() => {}} />)
     // Contenu phrasé (MDN, button) : la vignette se pose dans le bouton d'une offre d'échange.

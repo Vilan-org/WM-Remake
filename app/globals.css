@@ -1170,3 +1170,14 @@ main :has(> section.ceremony) > :has(> h1) {
     font-size: 14px;
   }
 }
+
+/* Face-à-face du détail d'un échange (M .scene, ecran-echanges.css) : le cadre du duel (.duel, même bord, rayon, marges et voiles au
+   téléphone), éclairé d'émeraude en haut à gauche et d'or en bas à droite. Posée avec .duel, après lui : son fond l'emporte. */
+@layer components {
+  .trade-scene {
+    background:
+      radial-gradient(60% 90% at 25% 0%, rgb(52 211 153 / 0.1), transparent 65%),
+      radial-gradient(60% 90% at 75% 100%, rgb(252 211 77 / 0.06), transparent 70%),
+      linear-gradient(180deg, #18201c, #121614);
+  }
+}

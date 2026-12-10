@@ -17,6 +17,13 @@ export const SIZES = {
     root: `${grid.root} @min-[66.25rem]:w-[196px] @min-[66.25rem]:h-[286px]`,
     h3: `${grid.h3} @min-[66.25rem]:text-[13px]`, p: `${grid.p} @min-[66.25rem]:text-[10px]`, stats: `${grid.stats} @min-[66.25rem]:text-[11px]`,
   },
+  // Face-à-face d'un échange (M .gcarte) : largeur donnée par son conteneur (@container), aux proportions de la vedette ; le texte de la
+  // vedette dès 180 px de large, celui de la grille en dessous (deux cartes par côté, téléphone).
+  scene: {
+    root: 'w-full aspect-[196/286]',
+    h3: 'text-xs @min-[180px]:text-[13px]', p: 'text-[9px] line-clamp-3 @min-[180px]:text-[10px]', stats: 'text-[10px] @min-[180px]:text-[11px]',
+    icon: 'size-3', star: 'size-[1.375rem]',
+  },
   // Vignette de 56 × 78 (rangées, lignes, notifications) : rendue à part, hors du contrat R§6.4, d'où son rayon dans root.
   mini: { root: 'w-14 h-[78px] rounded-[9px]' },
 }

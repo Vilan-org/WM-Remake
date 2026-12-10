@@ -28,3 +28,15 @@ export function TradeRules() {
   ]
   return <RuleList rules={items} />
 }
+
+// Aide du détail d'une offre (M echange--aide) : « Avant de répondre » sur une offre reçue, « Bon à savoir » sur une offre envoyée
+// (titre posé par l'appelant). `peer` : l'autre joueur, qui peut répondre par une contre-offre à une offre envoyée.
+// Guillemets à insécables : la citation ne se coupe pas de son guillemet (M .nw).
+export function TradeDetailRules({ received, peer }: { received: boolean; peer: string }) {
+  const items: Rule[] = [
+    [Check, 'accent', rule('Tout s\'échange d\'un coup.', 'Les cartes et les W des deux côtés, ou rien.')],
+    [Lock, 'accent', rule('Vérifié à l\'acceptation.', 'Si une carte a quitté une collection entre-temps (dans un autre échange accepté, par exemple), l\'échange échoue\u00a0: «\u00a0Vous ne possédez pas cette carte\u00a0».')],
+    [ArrowRightLeft, 'accent', rule('Contre-offre.', `${received ? 'Tu proposes' : `${peer} peut proposer`} autre chose\u00a0: c'est une nouvelle offre, et celle-ci passe en «\u00a0Contre-offre\u00a0».`)],
+  ]
+  return <RuleList rules={items} />
+}

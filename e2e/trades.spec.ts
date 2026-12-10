@@ -34,7 +34,8 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name })
 const offers = (page: Page) => page.getByRole('tabpanel').locator('div.card-frame.p-4')
 const offerButton = (page: Page) => offers(page).locator(':scope > button')
 const toasts = (page: Page) => page.locator('#wm-toasts')
-const ACTIONS = /^(Accepter|Refuser|Annuler|Contre-offre)$/
+// « Accepter l'échange » : le bouton de jeu du détail (M echange) ; « Accepter » : l'action en ligne de la liste.
+const ACTIONS = /^(Accepter(?: l'échange)?|Refuser|Annuler|Contre-offre)$/
 const actions = (page: Page) => page.locator('main').getByRole('button', { name: ACTIONS }).or(page.locator('main').getByRole('link', { name: 'Contre-offre', exact: true }))
 // Statut du détail (p[tabIndex=-1]) ; une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const status = (page: Page) => page.locator('main p[tabindex="-1"]').filter({ visible: true })
@@ -140,7 +141,10 @@ test('Review Focus, échéance passée sans cron : « · Expiré » sous « Hist
 
   await open(page, `/trades/${id}`)
   await expect(status(page)).toHaveText('Expiré')
-  await expect(page.locator('main time')).toHaveText('Terminée')
+  // Plus de délai sur une offre close (M echange--e10) : la phrase de fin le dit, et l'appel à proposer un autre échange.
+  await expect(page.locator('main time.text-amber-600')).toHaveCount(0)
+  await expect(page.locator('main')).toContainText('Cette offre a expiré sans ta réponse.')
+  await expect(page.getByRole('link', { name: 'Proposer un autre échange' })).toHaveAttribute('href', `/trades/new?with=${other.uid}`)
   await expect(actions(page)).toHaveCount(0)
 
   // Échu mais encore pending (P3) ; le compte rendu porte aussi les échus des autres workers (base partagée), d'où « au moins 1 ».
@@ -209,11 +213,18 @@ test('détail en destinataire : compte à rebours, « Contre-offre » ; « Accep
   await expect(page.locator('main')).toContainText(`De ${other.username} à ${me.username}`)
   await expect(status(page)).toHaveText('En attente')
   await expect(page.locator('main')).toContainText('Expire dans')
-  await expect(page.locator('main time')).toHaveText(/^1[67]\dh \d\dm \d\ds$/)
+  // Une seule échéance ciblable (time.text-amber-600, R§6.8) ; la date de l'offre est un autre time.
+  await expect(page.locator('main time.text-amber-600')).toHaveText(/^1[67]\dh \d\dm \d\ds$/)
   await expect(page.locator('main')).toContainText(`${other.username} offre`)
   await expect(page.locator('main')).toContainText('50 wikibidous')
+  // Face-à-face (M echange) : ce que je reçois, ce que je donne ; ma carte verrouillée tant que l'offre attend.
+  const scene = page.getByRole('region', { name: 'Contenu de l\'offre' })
+  await expect(scene).toContainText('tu reçois')
+  await expect(scene).toContainText('tu donnes')
+  await expect(scene).toContainText(`${titleOf(mine[0])} est verrouillée tant que cette offre est en attente`)
   await expect(page.getByRole('link', { name: 'Contre-offre', exact: true })).toHaveAttribute('href', `/trades/new?with=${other.uid}&parent=${id}`)
-  await expect(page.getByRole('button', { name: ACTIONS })).toHaveText(['Accepter', 'Refuser'])
+  // Ordre de la maquette : Refuser, Contre-offre, puis le bouton de jeu.
+  await expect(page.getByRole('button', { name: ACTIONS })).toHaveText(['Refuser', 'Accepter l\'échange'])
   await page.getByRole('button', { name: 'Accepter' }).focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('Échange accepté.')
@@ -222,6 +233,11 @@ test('détail en destinataire : compte à rebours, « Contre-offre » ; « Accep
   await expect(status(page)).toBeFocused()
   expect(await onBody(page)).toBe(false)
   expect(sql(`select user_id from public.user_cards where id = :'c'`, { c: theirs[0] })).toBe(me.uid)
+  // Accepté : au passé, sans verrou ; la phrase de fin et « Proposer un autre échange ».
+  await expect(scene).toContainText('tu as reçu')
+  await expect(scene).not.toContainText('verrouillée')
+  await expect(scene).toContainText('Tu as accepté cette offre')
+  await expect(page.getByRole('link', { name: 'Proposer un autre échange' })).toHaveAttribute('href', `/trades/new?with=${other.uid}`)
 
   const second = proposeTrade(other, me, [theirs[1], mine[1]])
   await open(page, `/trades/${second}`)
@@ -247,6 +263,7 @@ test('détail en initiateur : seul « Annuler » → « Échange annulé. »', a
   const { me, other, mine, theirs } = await friends(login)
   const id = proposeTrade(me, other, [mine[0], theirs[0]])
   await open(page, `/trades/${id}`)
+  await expect(page.locator('main')).toContainText(`En attente de la réponse de ${other.username}.`)
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveText(['Annuler'])
   await expect(page.getByRole('link', { name: 'Contre-offre', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Annuler' }).click()
@@ -392,22 +409,90 @@ test('cloche : le lien d\'une trade_received réelle mène au détail', async ({
   await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Détail de l\'échange')
 })
 
-test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir la contre-offre », l\'enfant revient par « Voir l\'offre d\'origine »', async ({ page, login }) => {
+// Lien contre-offre ↔ offre d'origine (M echange--e2, --e9) : « Voir sa contre-offre » sous la phrase de fin du parent ; l'enfant le dit
+// dans son sous-titre, le lien sur l'offre d'origine (« ton offre » quand l'ami répond à la mienne).
+const toOrigin = (page: Page) => page.locator('main').getByRole('link', { name: /^(ton offre|l'offre de .+)$/ })
+test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir sa contre-offre », l\'enfant revient par « l\'offre de X »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   const parent = proposeTrade(other, me, [theirs[0], mine[0]])
   const child = proposeTrade(me, other, [mine[0], theirs[0]], { parent })
   await open(page, `/trades/${parent}`)
   await expect(status(page)).toHaveText('Contre-offre')
   await expect(actions(page)).toHaveCount(0)
-  const toChild = page.getByRole('link', { name: 'Voir la contre-offre' })
+  await expect(page.locator('main')).toContainText('Tu as répondu à cette offre par une contre-offre.')
+  const toChild = page.getByRole('link', { name: 'Voir sa contre-offre' })
   await expect(toChild).toHaveAttribute('href', `/trades/${child}`)
-  await expect(page.getByRole('link', { name: 'Voir l\'offre d\'origine' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Proposer un autre échange' })).toHaveCount(0)
+  await expect(toOrigin(page)).toHaveCount(0)
   await hydrated(toChild)
   await toChild.click()
   await expect(page).toHaveURL(`/trades/${child}`)
   await expect(status(page)).toHaveText('En attente')
-  await expect(page.getByRole('link', { name: 'Voir l\'offre d\'origine' })).toHaveAttribute('href', `/trades/${parent}`)
+  await expect(page.locator('main')).toContainText(`Ta contre-offre à l'offre de ${other.username}`)
+  await expect(toOrigin(page)).toHaveText(`l'offre de ${other.username}`)
+  await expect(toOrigin(page)).toHaveAttribute('href', `/trades/${parent}`)
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveText(['Annuler'])
+})
+
+test('contre-offre reçue : « Contre-offre de X à ton offre », « ton offre » vers l\'origine ; mon offre d\'origine dit « X a répondu » et mène à la contre-offre', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  const parent = proposeTrade(me, other, [mine[0], theirs[0]])
+  const child = proposeTrade(other, me, [theirs[0], mine[0]], { parent })
+  await open(page, `/trades/${child}`)
+  await expect(page.locator('main')).toContainText(`Contre-offre de ${other.username} à ton offre`)
+  await expect(page.locator('main')).not.toContainText(`De ${other.username} à ${me.username}`)
+  await expect(toOrigin(page)).toHaveText('ton offre')
+  await expect(toOrigin(page)).toHaveAttribute('href', `/trades/${parent}`)
+  await open(page, `/trades/${parent}`)
+  await expect(page.locator('main')).toContainText(`De ${me.username} à ${other.username}`)
+  await expect(page.locator('main')).toContainText(`${other.username} a répondu à cette offre par une contre-offre.`)
+  await expect(page.getByRole('link', { name: 'Voir sa contre-offre' })).toHaveAttribute('href', `/trades/${child}`)
+})
+
+test('aide de l\'en-tête : « Avant de répondre » sur une offre reçue, « Bon à savoir » sur une offre envoyée ; trois règles, dont la phrase d\'échec exacte', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  const help = page.locator('main').getByRole('button', { name: 'Comment ça marche ?' })
+  for (const [id, title, counter] of [
+    [proposeTrade(other, me, [theirs[0], mine[0]]), 'Avant de répondre', 'Tu proposes autre chose'],
+    [proposeTrade(me, other, [mine[1], theirs[1]]), 'Bon à savoir', `${other.username} peut proposer autre chose`],
+  ] as const) {
+    await open(page, `/trades/${id}`)
+    await help.click()
+    const dialog = page.getByRole('dialog', { name: title })
+    await expect(dialog.getByRole('listitem')).toHaveCount(3)
+    await expect(dialog).toContainText('Tout s\'échange d\'un coup.')
+    await expect(dialog).toContainText('« Vous ne possédez pas cette carte »')
+    await expect(dialog).toContainText(counter)
+    await dialog.getByRole('button', { name: 'Compris' }).click()
+    await expect(help).toBeFocused()
+  }
+})
+
+test('avertissements : ma seule copie partie au marché → l\'alerte de vente (role=alert), une autre offre sans elle ; wikibidous seuls de mon côté → « Tes 60 W ne sont pas mis de côté »', async ({ page, login }) => {
+  const me = await login({ balance: 1000, humanVerified: true })
+  trash.push(me.uid)
+  const other = player({ balance: 1000 })
+  befriend(me, other)
+  const [mine, kept] = giveCopies(me, 'PC', 2)
+  const theirs = giveCopies(other, 'C', 3)
+  const sold = proposeTrade(other, me, [theirs[0], mine])
+  const title = titleOf(mine)
+  // Le verrou d'échange refuse la vente d'une carte promise (M4-2) : l'offre passe un instant échue, la copie part au marché (séquestre,
+  // 1610), puis l'offre revient en attente. Ma copie n'est plus dans ma collection : l'acceptation échouerait.
+  sql(`update public.trades set expires_at = now() - interval '1 minute' where id = :'id';
+select wm.create_auction(:'u', :'c', 10, 60) \\g /dev/null
+update public.trades set expires_at = now() + interval '1 day' where id = :'id'`, { id: sold, u: me.uid, c: mine })
+  await open(page, `/trades/${sold}`)
+  const alert = page.locator('main').getByRole('alert')
+  await expect(alert).toHaveText(`${title} est en vente au marché et tu n'en as plus d'autre copie : l'échange échouera s'il est accepté.`)
+
+  await open(page, `/trades/${proposeTrade(other, me, [theirs[1], kept])}`)
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+  await expect(page.locator('main')).toContainText('est verrouillée tant que cette offre est en attente')
+
+  await open(page, `/trades/${proposeTrade(me, other, [theirs[2]], { iwb: 60 })}`)
+  await expect(page.getByRole('region', { name: 'Contenu de l\'offre' })).toContainText(`Tes 60 W ne sont pas mis de côté : ils sont revérifiés quand ${other.username} accepte.`)
+  await expect(page.locator('main')).not.toContainText('verrouillée')
 })
 
 test('/trades/<uuid inconnu> : « Échange introuvable » et « Retour aux échanges »', async ({ page, login }) => {

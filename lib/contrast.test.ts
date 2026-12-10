@@ -383,3 +383,31 @@ describe('liste des échanges', () => {
     expect(contrast('#ffffff', '#e7000b')).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+// Détail de /trades/[id] (trade-client.tsx) : sous-titre et pastille de statut sur le fond de page ; scène (.duel.trade-scene) au plus
+// clair de son dégradé (émeraude à 10 % sur #18201c, or à 6 % sur #121614) : sens, phrase de fin, avertissements (verrou ambre-400 à 7 %,
+// info sur surface claire, vente red-400 à 8 %), jeton des wikibidous (pièce à 8 %), Refuser (dangerLine).
+describe('détail d\'un échange', () => {
+  const page = resolve('--color-background')
+  it.each([
+    ['« · En attente », amber-600', '#e17100'],
+    ['« Accepté », green-400', '#05df72'],
+    ['« Refusé », red-400', '#ff6467'],
+    ['« Contre-offre », sky-400', '#00bcff'],
+    ['« Annulé » et « Expiré », /60', fg(0.6, '--color-background')],
+    ['sous-titre, /70', fg(0.7, '--color-background')],
+    ['lien « ton offre », émeraude clair', resolve('--color-accent-light')],
+  ])('%s sur le fond de page ≥ 4,5:1', (_label, c) => expect(contrast(c, page)).toBeGreaterThanOrEqual(4.5))
+  it.each([over('#34d399', 0.1, '#18201c'), over('#fcd34d', 0.06, '#121614')].flatMap((bg) => [
+    ['libellé d\'un côté, texte', resolve('--color-foreground'), bg],
+    ['sens donné, « Rien », /70', over(resolve('--color-foreground'), 0.7, bg), bg],
+    ['sens reçu, émeraude clair', resolve('--color-accent-light'), bg],
+    ['phrase de fin et « En attente de la réponse », /80', over(resolve('--color-foreground'), 0.8, bg), bg],
+    ['verrou, /80 sur ambre-400 à 7 %', over(resolve('--color-foreground'), 0.8, over('#ffb900', 0.07, bg)), over('#ffb900', 0.07, bg)],
+    ['info, /80 sur surface claire', fg(0.8, '--color-surface-light'), resolve('--color-surface-light')],
+    ['vente, /80 sur red-400 à 8 %', over(resolve('--color-foreground'), 0.8, over('#ff6467', 0.08, bg)), over('#ff6467', 0.08, bg)],
+    ['jeton, pièce sur pièce à 8 %', resolve('--color-coin'), over(resolve('--color-coin'), 0.08, bg)],
+    ['jeton, « wikibidous » /70 sur pièce à 8 %', over(resolve('--color-foreground'), 0.7, over(resolve('--color-coin'), 0.08, bg)), over(resolve('--color-coin'), 0.08, bg)],
+    ['Refuser, red-300 sur red-400 à 8 %', '#ffa2a2', over('#ff6467', 0.08, bg)],
+  ]))('scène : %s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
+})

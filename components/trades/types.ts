@@ -46,6 +46,14 @@ export const STATUS_LABEL: Record<TradeStatus, { text: string; className: string
   countered: { text: 'Contre-offre', className: 'text-sky-400' },
 }
 
+// Sens pour le joueur `me` (M ECH.sens) : au présent tant que l'offre attend, au passé une fois acceptée, rien sinon (rien n'a changé de
+// main) ; `gets` : le côté de `who` est celui que `me` reçoit (en émeraude clair). Liste et détail.
+const SENS: Partial<Record<TradeStatus, [string, string]>> = { pending: ['tu reçois', 'tu donnes'], accepted: ['tu as reçu', 'tu as donné'] }
+export function sensOf(t: Pick<Trade, 'status'>, who: string, me: string | undefined): { text: string; gets: boolean } | null {
+  const s = me && SENS[t.status]
+  return s ? { text: s[who === me ? 1 : 0], gets: who !== me } : null
+}
+
 // Puce (P15) : « SR · <titre tronqué à 20 caractères>… », rareté figée à la création (P2).
 export function chipText(item: TradeItem): string {
   const t = item.card.wikipedia_title

@@ -6,29 +6,30 @@ import { dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatAgo, formatInt, wikibidous } from '@/lib/format'
 import { ItemChips } from './ItemChips'
-import { counterHref, peerOf, STATUS_LABEL, type Trade, type TradeStatus } from './types'
+import { counterHref, peerOf, sensOf, STATUS_LABEL, type Trade, type TradeStatus } from './types'
 import type { TradeAction } from './useTradeAction'
 
-// Icône de la pastille de statut (M .badge) : décorative, le texte « · Statut » porte le sens.
-const STATUS_ICON: Record<TradeStatus, LucideIcon> = {
+// Icône de la pastille de statut (M .badge) : décorative, le texte porte le sens.
+export const STATUS_ICON: Record<TradeStatus, LucideIcon> = {
   pending: Hourglass, accepted: Check, declined: X, cancelled: Undo2, expired: Clock, countered: ArrowRightLeft,
 }
-// Sens pour le joueur (M .sens) : au présent tant que l'offre attend, au passé une fois acceptée, rien sinon (rien n'a changé de main).
-const SENS: Partial<Record<TradeStatus, [string, string]>> = { pending: ['tu reçois', 'tu donnes'], accepted: ['tu as reçu', 'tu as donné'] }
+// Pastille de statut (M .badge) : l'élément coloré du contrat (P17), à contour seul ; sur un fond teinté, l'ambre de « En attente »
+// passerait sous 4,5:1 au survol (lib/contrast.test.ts). La liste la préfixe de « · », le détail non (son statut focalisable).
+export const statusPill = (s: TradeStatus) =>
+  `${STATUS_LABEL[s].className} inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full border border-current/30 px-2 text-[11.5px] font-bold`
 
 // Les deux côtés d'un échange, « <pseudo> offre » ⇄ « En échange de » (M .offre-b) : vignettes et puces, wikibidous (au-dessus de 0),
 // et, quand le joueur `me` est connu, ce qu'il reçoit (en accent clair) ou donne. Des span seulement : la carte de la liste les rend
-// dans son bouton ; le détail les reprend.
-export function TradeSides({ trade: t, me }: { trade: Trade; me?: string }) {
+// dans son bouton (le détail a son face-à-face, trade-client.tsx).
+function TradeSides({ trade: t, me }: { trade: Trade; me?: string }) {
   const side = (who: string, title: string, wb: number) => {
-    const sens = me && SENS[t.status]
-    const gets = !!sens && who !== me
-    const tone = gets ? 'text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'
+    const sens = sensOf(t, who, me)
+    const tone = sens?.gets ? 'text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'
     return (
       <span className="flex min-w-0 flex-col gap-2.5 max-md:gap-2">
         <span className="flex items-baseline justify-between gap-2 max-md:flex-col max-md:gap-0">
           <span className={`min-w-0 text-[11.5px] leading-4 font-semibold tracking-[0.07em] uppercase wrap-anywhere ${tone}`}>{title}</span>
-          {sens && <span className={`shrink-0 text-xs font-semibold ${tone}`}>{sens[gets ? 0 : 1]}</span>}
+          {sens && <span className={`shrink-0 text-xs font-semibold ${tone}`}>{sens.text}</span>}
         </span>
         <ItemChips items={t.items.filter((i) => i.offered_by === who)} />
         {wb > 0 && (
@@ -84,9 +85,8 @@ export function TradeCard({ trade: t, me, onOpen, onAct, busy }: {
             <span className="basis-full font-[family-name:var(--font-heading)] text-base leading-tight font-bold text-[var(--color-foreground)] wrap-anywhere">
               {`De ${t.initiator.username}`}
             </span>
-            {/* L'élément coloré du contrat (P17) est la pastille ; « · » gardé, l'icône avant lui. Contour seul : sur un fond teinté, l'ambre
-                de « En attente » passerait sous 4,5:1 au survol (lib/contrast.test.ts). */}
-            <span className={`${status.className} inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full border border-current/30 px-2 text-[11.5px] font-bold`}>
+            {/* L'élément coloré du contrat (P17) est la pastille ; « · » gardé, l'icône avant lui. */}
+            <span className={statusPill(t.status)}>
               <Icon aria-hidden className="size-[13px]" />
               {`· ${status.text}`}
             </span>

@@ -169,17 +169,18 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
               </span>
             </Link>
           )}
-          {/* svg puis span.font-bold, côte à côte (R§6.4) : l'étiquette sr-only passe avant l'icône. */}
+          {/* svg puis span.font-bold, côte à côte (R§6.4) : l'étiquette sr-only passe avant l'icône. Stat inconnue (carte d'un échange, sans
+              ses stats avant la Task 21) : « — », jamais un 0 inventé. */}
           <div className={`flex w-full items-center justify-between border-t border-black/20 pt-1 py-1 ${s.stats}`}>
             <span className="inline-flex items-center gap-1">
               <span className="sr-only">ATK</span>
               <Swords className={`${s.icon} text-red-800`} />
-              <span className="font-bold text-black/90 tabular-nums">{formatInt(card.atk ?? 0)}</span>
+              <span className="font-bold text-black/90 tabular-nums">{card.atk == null ? '—' : formatInt(card.atk)}</span>
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="sr-only">DEF</span>
               <Shield className={`${s.icon} text-blue-800`} />
-              <span className="font-bold text-black/90 tabular-nums">{formatInt(card.def ?? 0)}</span>
+              <span className="font-bold text-black/90 tabular-nums">{card.def == null ? '—' : formatInt(card.def)}</span>
             </span>
           </div>
         </div>

@@ -6,11 +6,12 @@ import { link, primary } from '@/components/ui/button'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatLongDate, formatTime } from '@/lib/format'
+import { formatInt, formatLongDate } from '@/lib/format'
 import { unreadStore } from '@/lib/notifications'
 import { usePoll } from '@/lib/poll'
 import { PeerParams } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { Bubble } from './Bubble'
 import type { GuildChat, Message, Thread as Data } from './types'
 
 const MAX = 2000
@@ -233,18 +234,11 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
                   {(i === 0 || formatLongDate(messages[i - 1].created_at) !== day) && (
                     <li className="py-2 text-center text-xs font-medium text-[var(--color-foreground)]/70">{day}</li>
                   )}
-                  <li className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`min-w-0 max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'bg-[var(--color-accent)]/15' : 'bg-[var(--color-surface-light)]'}`}>
-                      {guild && !mine && (
-                        <Link href={`/profile/${encodeURIComponent(name)}`} className={`${link} wrap-anywhere`}>{name}</Link>
-                      )}
-                      <p className="whitespace-pre-wrap wrap-anywhere text-sm">
-                        <span className="sr-only">{mine ? 'Toi : ' : `${name} : `}</span>
-                        {m.content}
-                      </p>
-                      <time dateTime={m.created_at} className="mt-1 block text-right text-xs text-[var(--color-foreground)]/70">{formatTime(m.created_at)}</time>
-                    </div>
-                  </li>
+                  <Bubble mine={mine} name={name} content={m.content} at={m.created_at}>
+                    {guild && !mine && (
+                      <Link href={`/profile/${encodeURIComponent(name)}`} className={`${link} wrap-anywhere`}>{name}</Link>
+                    )}
+                  </Bubble>
                 </Fragment>
               )
             })}
