@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makeCard, makePlayer, noSideScroll, proposeTrade, routeOnce, sql, test, tradeAction } from './fixtures'
+import { befriend, credit, expect, giveCopies, hydrated, makeCard, makePlayer, noSideScroll, proposeTrade, routeOnce, sql, test, tradeAction } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (échanges, éléments, amitiés et notifications
 // suivent en cascade), et ses cartes ajoutées.
@@ -800,17 +800,22 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   expect(Math.abs(arrow.y + arrow.height / 2 - (face.y + 0.7 * face.width))).toBeLessThan(1)
 })
 
-// Composer /trades/new (P18) : panneaux « Tu offres » (mes copies, des PC) et « Tu demandes » (celles de l'ami, des C), sélecteurs bornés
-// à leur panneau.
+
+// Composer /trades/new (P18, M6c : M echange?etat=proposer) : ses cartes (« Tu demandes », celles de l'ami, des C) puis les miennes
+// (« Tu offres », des PC), comme la maquette ; une case par copie (la tuile entière, PickBox), « Donner X » chez moi, « Demander X » chez
+// l'ami ; le pas à pas « Quantité de X » sur une pile cochée de plusieurs exemplaires. Sélecteurs bornés à leur panneau.
 const offerPanel = (page: Page) => page.getByRole('region', { name: /^Tu offres/ })
 const askPanel = (page: Page) => page.getByRole('region', { name: /^Tu demandes/ })
-const qty = (panel: Locator, copy: string) => panel.getByLabel(`Quantité de ${titleOf(copy)}`, { exact: true })
+const give = (page: Page, copy: string) => offerPanel(page).getByRole('checkbox', { name: `Donner ${titleOf(copy)}`, exact: true })
+const take = (page: Page, copy: string) => askPanel(page).getByRole('checkbox', { name: `Demander ${titleOf(copy)}`, exact: true })
+const qty = (panel: Locator, copy: string) => panel.getByRole('group', { name: `Quantité de ${titleOf(copy)}`, exact: true })
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/trades'
 const TRADE_URL = /\/trades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const UNSURE_SEND = 'L\'envoi n\'a pas été confirmé : l\'échange a peut-être été proposé. Réessaie, il ne sera pas créé deux fois.'
-// La ligne d'une copie dans son panneau (le `has` est relatif à la ligne).
-const copyRow = (panel: Locator, copy: string) =>
-  panel.getByRole('listitem').filter({ has: panel.page().getByLabel(`Quantité de ${titleOf(copy)}`, { exact: true }) })
+const FRIEND_PICKER = 'Ami à qui proposer l\'échange'
+// La tuile d'une copie dans son panneau (le `has` est relatif à la tuile) : la case de la carte, le pas à pas et les marques dessous.
+const tile = (panel: Locator, copy: string) =>
+  panel.getByRole('listitem').filter({ has: panel.page().getByRole('checkbox', { name: new RegExp(` ${titleOf(copy).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
 const LOCKED = 'Déjà dans un échange'
 // Première requête de `url` qui vérifie `when`, retenue jusqu'à release() ; `arrived` se résout à son arrivée.
 async function holdOnce(page: Page, url: Parameters<Page['route']>[0], when: (r: Route) => boolean = () => true) {
@@ -830,19 +835,25 @@ async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeFocused()
 }
 
-test('composer au clavier : une copie de chaque côté, 10 wikibidous offerts, « Proposer l\'échange » → POST à 2 éléments et l\'en-tête du fuseau, détail, toast', async ({ page, login }) => {
+test('composer au clavier : ses cartes puis les miennes (M) ; une case de chaque côté, 10 wikibidous offerts, « Proposer l\'échange » → POST à 2 éléments et l\'en-tête du fuseau, détail, toast', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   await open(page, `/trades/new?with=${other.uid}`)
   await expect(page.locator('main h1')).toHaveText('Nouvel échange')
   await expect(page.locator('main')).toContainText(`Échange avec ${other.username}`)
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (0/100)')
-  await expect(askPanel(page).getByRole('heading')).toHaveText('Tu demandes (0/100)')
-  await tabTo(page, qty(offerPanel(page), mine[2]))
-  await page.keyboard.type('1')
-  await tabTo(page, qty(askPanel(page), theirs[1]))
-  await page.keyboard.type('1')
+  await expect(page.getByRole('combobox', { name: FRIEND_PICKER })).toHaveValue(other.uid)
+  await expect(page.getByRole('link', { name: 'Retour aux échanges' })).toHaveAttribute('href', '/trades')
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (0/100)')
+  await expect(askPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu demandes (0/100)')
+  await tabTo(page, take(page, theirs[1]))
+  await page.keyboard.press('Space')
   await tabTo(page, page.getByLabel('Wikibidous offerts'))
   await page.keyboard.type('10')
+  await tabTo(page, give(page, mine[2]))
+  await page.keyboard.press('Space')
+  // Récapitulatif collé en bas (M .recap) : ce que chacun donne.
+  const recap = page.getByRole('region', { name: 'Récapitulatif' })
+  await expect(recap).toContainText(`${other.username} te donne`)
+  await expect(recap).toContainText('1 carte + 10 W')
   const posted = page.waitForRequest(posts)
   await tabTo(page, page.getByRole('button', { name: 'Proposer l\'échange' }))
   await page.keyboard.press('Enter')
@@ -859,33 +870,51 @@ test('composer au clavier : une copie de chaque côté, 10 wikibidous offerts, �
   await expect(toasts(page)).toContainText(`Échange proposé à ${other.username}.`)
 })
 
-test('compteur : une pile de 3, quantité 3 → « Tu offres (3/100) » ; 5 saisi, ramené à 3 en quittant le champ', async ({ page, login }) => {
-  const { other, mine } = await friends(login, 1)
+test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, inactif au-delà ; « Un de moins » → 2 ; une pile d\'un exemplaire sans pas à pas ; décochée → 0', async ({ page, login }) => {
+  const { other, mine } = await friends(login, 2)
   sql(`update public.user_cards set count = 3 where id = :'c'`, { c: mine[0] })
   await open(page, `/trades/new?with=${other.uid}`)
-  const input = qty(offerPanel(page), mine[0])
-  await expect(input).toHaveAttribute('max', '3')
-  await expect(offerPanel(page)).toContainText('×3')
-  await input.fill('3')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (3/100)')
-  await input.fill('5')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (3/100)')
-  await input.blur()
-  await expect(input).toHaveValue('3')
+  const heading = offerPanel(page).getByRole('heading', { level: 2 })
+  await expect(tile(offerPanel(page), mine[0])).toContainText('x3')
+  await expect(qty(offerPanel(page), mine[0])).toHaveCount(0)
+  await give(page, mine[0]).check()
+  await expect(heading).toHaveText('Tu offres (1/100)')
+  const steps = qty(offerPanel(page), mine[0])
+  const less = steps.getByRole('button', { name: 'Un de moins' })
+  const more = steps.getByRole('button', { name: 'Un de plus' })
+  await expect(less).toHaveAttribute('aria-disabled', 'true')
+  await more.click()
+  await more.click()
+  await expect(heading).toHaveText('Tu offres (3/100)')
+  await expect(steps).toContainText('3 / 3')
+  await expect(more).toHaveAttribute('aria-disabled', 'true')
+  // Inactif : Playwright n'y clique pas (aria-disabled), le clavier si (il garde le focus).
+  await expect(more).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading).toHaveText('Tu offres (3/100)')
+  await less.click()
+  await expect(heading).toHaveText('Tu offres (2/100)')
+  await give(page, mine[1]).check()
+  await expect(qty(offerPanel(page), mine[1])).toHaveCount(0)
+  await expect(heading).toHaveText('Tu offres (3/100)')
+  await give(page, mine[0]).uncheck()
+  await expect(steps).toHaveCount(0)
+  await expect(heading).toHaveText('Tu offres (1/100)')
 })
 
-test('sans carte : « Proposer l\'échange » en aria-disabled, Entrée n\'envoie rien ; une carte choisie, Entrée → un POST', async ({ page, login }) => {
+test('sans carte : « Proposer l\'échange » en aria-disabled, décrit par la règle, Entrée n\'envoie rien ; une carte choisie, Entrée → un POST', async ({ page, login }) => {
   const { other, mine } = await friends(login, 1)
   await open(page, `/trades/new?with=${other.uid}`)
   await page.getByLabel('Wikibidous offerts').fill('5')
   const send = page.getByRole('button', { name: 'Proposer l\'échange' })
   await expect(send).toHaveAttribute('aria-disabled', 'true')
+  await expect(send).toHaveAccessibleDescription('Ajoute au moins une carte.')
   await send.focus()
   // Une absence ne se prouve qu'avec une borne (settings.spec.ts) : un envoi partirait aussitôt après Entrée.
   const sent = page.waitForRequest(posts, { timeout: 2000 }).catch(() => null)
   await page.keyboard.press('Enter')
   expect(await sent).toBeNull()
-  await qty(offerPanel(page), mine[0]).fill('1')
+  await give(page, mine[0]).check()
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
   const witness = page.waitForRequest(posts)
   await send.focus()
@@ -894,19 +923,43 @@ test('sans carte : « Proposer l\'échange » en aria-disabled, Entrée n\'envoi
   await expect(page).toHaveURL(TRADE_URL)
 })
 
-test('verrou (M4-2) : ma copie déjà dans un échange en attente porte « Déjà dans un échange » et reste choisissable', async ({ page, login }) => {
+test('verrou (M4-2) : ma copie déjà dans un échange en attente porte « Déjà dans un échange », qui décrit sa case, et reste choisissable', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login, 2)
   proposeTrade(me, other, [mine[0], theirs[0]])
   await open(page, `/trades/new?with=${other.uid}`)
-  await expect(copyRow(offerPanel(page), mine[0])).toContainText(LOCKED)
-  await expect(copyRow(offerPanel(page), mine[1])).not.toContainText(LOCKED)
-  await qty(offerPanel(page), mine[0]).fill('1')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(tile(offerPanel(page), mine[0])).toContainText(LOCKED)
+  await expect(give(page, mine[0])).toHaveAccessibleDescription(LOCKED)
+  await expect(tile(offerPanel(page), mine[1])).not.toContainText(LOCKED)
+  await give(page, mine[0]).check()
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
   await expect(page).toHaveURL(TRADE_URL)
 })
 
-test('contre-offre : quantités et WB inversés, préremplis ; copie du parent sans « Déjà dans un échange », celle d\'un autre échange marquée ; « Envoyer la contre-offre » → l\'enfant, toast ; le parent « Contre-offre » ; rouvert → « déjà traité »', async ({ page, login }) => {
+test('liste de souhaits : une carte de l\'ami que je souhaite porte « Dans ta liste de souhaits » ; les autres non', async ({ page, login }) => {
+  const { me, other, theirs } = await friends(login, 2)
+  sql(`insert into public.wishlist_items (user_id, card_id) select :'me', card_id from public.user_cards where id = :'c'`, { me: me.uid, c: theirs[1] })
+  await open(page, `/trades/new?with=${other.uid}`)
+  await expect(tile(askPanel(page), theirs[1])).toContainText('Dans ta liste de souhaits')
+  await expect(take(page, theirs[1])).toHaveAccessibleDescription('Dans ta liste de souhaits')
+  await expect(tile(askPanel(page), theirs[0])).not.toContainText('Dans ta liste de souhaits')
+})
+
+test('rappel du solde : « 1 000 W disponibles » décrit « Wikibidous offerts » ; après un achat à la boutique (retour de Checkout), « 3 500 W disponibles », la composition gardée', async ({ page, login }) => {
+  const { me, other, mine } = await friends(login, 1)
+  const session = `cs_test_bench_${randomUUID().replaceAll('-', '')}`
+  await open(page, `/trades/new?with=${other.uid}&shop=success&session=${session}`)
+  const wb = page.getByLabel('Wikibidous offerts')
+  await expect(wb).toHaveAccessibleDescription(/^1\s000\sW disponibles$/)
+  await give(page, mine[0]).check()
+  credit(me.uid, session)
+  await expect(toasts(page)).toContainText('2 500 wikibidous crédités.')
+  await expect(wb).toHaveAccessibleDescription(/^3\s500\sW disponibles$/)
+  await expect(give(page, mine[0])).toBeChecked()
+  await expect(page).toHaveURL(`/trades/new?with=${other.uid}`)
+})
+
+test('contre-offre : cases et WB inversés, préremplis ; bandeau « En réponse à l\'offre de X » et « Voir son offre », ami figé ; copie du parent sans « Déjà dans un échange », celle d\'un autre échange marquée ; « Envoyer la contre-offre » → l\'enfant, toast ; le parent « Contre-offre » ; rouvert → « déjà traité »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   const parent = proposeTrade(other, me, [theirs[0], mine[0]], { iwb: 300 })
   proposeTrade(me, other, [mine[1], theirs[2]])
@@ -914,16 +967,19 @@ test('contre-offre : quantités et WB inversés, préremplis ; copie du parent s
   await open(page, path)
   await expect(page.locator('main h1')).toHaveText('Contre-offre')
   await expect(page.locator('main')).toContainText(`Échange avec ${other.username}`)
-  await expect(qty(offerPanel(page), mine[0])).toHaveValue('1')
-  await expect(qty(offerPanel(page), mine[1])).toHaveValue('0')
-  await expect(qty(askPanel(page), theirs[0])).toHaveValue('1')
+  await expect(page.locator('main')).toContainText(`En réponse à l'offre de ${other.username}`)
+  await expect(page.getByRole('link', { name: 'Voir son offre' })).toHaveAttribute('href', `/trades/${parent}`)
+  await expect(page.getByRole('combobox', { name: FRIEND_PICKER })).toHaveCount(0)
+  await expect(give(page, mine[0])).toBeChecked()
+  await expect(give(page, mine[1])).not.toBeChecked()
+  await expect(take(page, theirs[0])).toBeChecked()
   // La contre-offre clôt son parent : sa copie n'est pas engagée ailleurs ; celle d'un autre échange en attente, si.
-  await expect(copyRow(offerPanel(page), mine[0])).not.toContainText(LOCKED)
-  await expect(copyRow(offerPanel(page), mine[1])).toContainText(LOCKED)
+  await expect(tile(offerPanel(page), mine[0])).not.toContainText(LOCKED)
+  await expect(tile(offerPanel(page), mine[1])).toContainText(LOCKED)
   await expect(page.getByLabel('Wikibidous offerts')).toHaveValue('')
   await expect(page.getByLabel('Wikibidous demandés')).toHaveValue('300')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
-  await expect(askPanel(page).getByRole('heading')).toHaveText('Tu demandes (1/100)')
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
+  await expect(askPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu demandes (1/100)')
   const posted = page.waitForRequest(posts)
   await page.getByRole('button', { name: 'Envoyer la contre-offre' }).click()
   const body = (await posted).postDataJSON()
@@ -939,22 +995,22 @@ test('contre-offre : quantités et WB inversés, préremplis ; copie du parent s
   await expect(page.getByRole('button', { name: 'Envoyer la contre-offre' })).toHaveCount(0)
 })
 
-test('contre-offre hors de la première page : la copie demandée sort en 51e, listée sous « Tu offres » ; le POST porte un card_id uuid par élément', async ({ page, login }) => {
+test('contre-offre hors de la première page : la copie demandée sort en 13e, listée sous « Tu offres » ; le POST porte un card_id uuid par élément', async ({ page, login }) => {
   const me = await login({ balance: 1000 })
   trash.push(me.uid)
   const other = player({ balance: 1000 })
   befriend(me, other)
-  giveCopies(me, 'C', 51)
+  giveCopies(me, 'C', 13)
   const theirs = giveCopies(other, 'PC', 1)
-  // Ordre de wm.my_collection (tri par défaut) : la 51e est en page 2.
-  const far = sql(`select id from public.user_cards where user_id = :'me' order by snapshot_rarity desc, obtained_at desc, id offset 50 limit 1`, { me: me.uid })
+  // Ordre de wm.my_collection (tri par défaut) : la 13e est en page 2 (12 par page, M).
+  const far = sql(`select id from public.user_cards where user_id = :'me' order by snapshot_rarity desc, obtained_at desc, id offset 12 limit 1`, { me: me.uid })
   const parent = proposeTrade(other, me, [theirs[0], far])
   await open(page, `/trades/new?with=${other.uid}&parent=${parent}`)
   const offer = offerPanel(page)
-  await expect(offer.getByRole('spinbutton')).toHaveCount(50)
-  await expect(qty(offer, far)).toHaveCount(0)
+  await expect(offer.getByRole('checkbox')).toHaveCount(12)
+  await expect(give(page, far)).toHaveCount(0)
   await expect(offer.getByRole('list', { name: 'Tes choix' })).toContainText(titleOf(far))
-  await expect(offer.getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(offer.getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   const posted = page.waitForRequest(posts)
   await page.getByRole('button', { name: 'Envoyer la contre-offre' }).click()
   const { items } = (await posted).postDataJSON() as { items: { user_card_id: string; card_id: string }[] }
@@ -963,7 +1019,7 @@ test('contre-offre hors de la première page : la copie demandée sort en 51e, l
   await expect(page).toHaveURL(TRADE_URL)
 })
 
-test('contre-offre : le parent demandait 2 unités d\'une pile qui n\'en a plus qu\'une → ramené à 1 dès que la copie s\'affiche, et le POST en porte une', async ({ page, login }) => {
+test('contre-offre : le parent demandait 2 unités d\'une pile qui n\'en a plus qu\'une → ramené à 1 dès que la copie s\'affiche, sans pas à pas, et le POST en porte une', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login, 1)
   sql(`update public.user_cards set count = 2 where id = :'c'`, { c: mine[0] })
   const unit = `jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id)`
@@ -972,9 +1028,9 @@ from (select ${unit} x from public.user_cards where id = :'m') a, (select ${unit
   { a: other.uid, b: me.uid, m: mine[0], t: theirs[0] })
   sql(`update public.user_cards set count = 1 where id = :'c'`, { c: mine[0] })
   await open(page, `/trades/new?with=${other.uid}&parent=${parent}`)
-  await expect(qty(offerPanel(page), mine[0])).toHaveAttribute('max', '1')
-  await expect(qty(offerPanel(page), mine[0])).toHaveValue('1')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(give(page, mine[0])).toBeChecked()
+  await expect(qty(offerPanel(page), mine[0])).toHaveCount(0)
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   const posted = page.waitForRequest(posts)
   await page.getByRole('button', { name: 'Envoyer la contre-offre' }).click()
   const { items } = (await posted).postDataJSON() as { items: { user_card_id: string }[] }
@@ -982,43 +1038,52 @@ from (select ${unit} x from public.user_cards where id = :'m') a, (select ${unit
   await expect(page).toHaveURL(TRADE_URL)
 })
 
-test('pages et filtre : « Charger la suite » → 51 copies, le focus sur la 51e ; un filtre revient en page 0 et garde le choix qu\'il cache ; quantité de l\'ancienne liste cliquée pendant sa lecture → le focus au filtre ; « Retirer »', async ({ page, login }) => {
+test('pages (E15) et filtre : « Suivant » → la page 2 (12 par page), le choix de la page 1 gardé, « Suivant » inactif et focalisé ; « Précédent » ; un filtre revient en page 1 et garde le choix qu\'il cache ; case de l\'ancienne liste focalisée pendant sa lecture → le focus au filtre ; « Retirer »', async ({ page, login }) => {
   const me = await login({ balance: 1000 })
   trash.push(me.uid)
   const other = player()
   befriend(me, other)
-  const mine = giveCopies(me, 'C', 51)
+  const mine = giveCopies(me, 'C', 13)
   giveCopies(other, 'PC', 1)
   await open(page, `/trades/new?with=${other.uid}`)
   const offer = offerPanel(page)
-  await expect(offer.getByRole('spinbutton')).toHaveCount(50)
-  await offer.getByRole('spinbutton').first().fill('1')
-  const more = offer.getByRole('button', { name: 'Charger la suite' })
-  await more.focus()
+  await expect(offer.getByRole('checkbox')).toHaveCount(12)
+  await expect(offer.getByRole('button', { name: 'Charger la suite' })).toHaveCount(0)
+  await offer.getByRole('checkbox').first().check()
+  const pager = offer.getByRole('navigation', { name: 'Pagination' })
+  await expect(pager).toContainText('Page 1 / 2')
+  const next = pager.getByRole('button', { name: 'Suivant' })
+  await next.focus()
   await page.keyboard.press('Enter')
-  await expect(offer.getByRole('spinbutton')).toHaveCount(51)
-  await expect(more).toHaveCount(0)
-  await expect(offer.getByRole('spinbutton').nth(50)).toBeFocused()
+  await expect(offer.getByRole('checkbox')).toHaveCount(1)
+  await expect(pager).toContainText('Page 2 / 2')
+  await expect(next).toHaveAttribute('aria-disabled', 'true')
+  await expect(next).toBeFocused()
+  await expect(offer.getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
+  await pager.getByRole('button', { name: 'Précédent' }).click()
+  await expect(offer.getByRole('checkbox')).toHaveCount(12)
+  await expect(offer.getByRole('checkbox').first()).toBeChecked()
   // Le filtre garde une autre copie que celle choisie ; un titre du seed se termine par un numéro unique (contract/spec/collection.ts).
-  const picked = (await offer.getByRole('spinbutton').first().getAttribute('aria-label'))!.replace('Quantité de ', '')
+  const picked = (await offer.getByRole('checkbox').first().getAttribute('aria-label'))!.replace('Donner ', '')
   const kept = titleOf(mine[0]) === picked ? mine[1] : mine[0]
   const filter = offer.getByRole('searchbox', { name: 'Filtrer mes cartes' })
   const { release, arrived } = await holdOnce(page, (url) => url.pathname === '/api/my-collection' && url.searchParams.has('q'))
   await filter.fill(titleOf(kept).slice(-4))
   await filter.press('Enter')
   await arrived
-  // Pendant la lecture, une quantité de l'ancienne liste prend le focus ; elle disparaît avec elle.
-  await offer.getByRole('spinbutton').first().click()
+  // Pendant la lecture, une case de l'ancienne liste prend le focus ; elle disparaît avec elle.
+  await offer.getByRole('checkbox').nth(1).focus()
   release()
-  await expect(offer.getByRole('spinbutton')).toHaveCount(1)
+  await expect(offer.getByRole('checkbox')).toHaveCount(1)
   await expect(filter).toBeFocused()
-  await expect(qty(offer, kept)).toBeVisible()
-  await expect(offer.getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(give(page, kept)).toBeVisible()
+  await expect(pager).toHaveCount(0)
+  await expect(offer.getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   const choices = offer.getByRole('list', { name: 'Tes choix' })
   await expect(choices.getByRole('listitem')).toHaveCount(1)
   await expect(choices).toContainText(`${picked} ×1`)
   await choices.getByRole('button', { name: 'Retirer' }).click()
-  await expect(offer.getByRole('heading')).toHaveText('Tu offres (0/100)')
+  await expect(offer.getByRole('heading', { level: 2 })).toHaveText('Tu offres (0/100)')
   await expect(choices).toHaveCount(0)
   expect(await onBody(page)).toBe(false)
 })
@@ -1027,34 +1092,34 @@ test('réaffichage par Activity : le choix d\'avant reste ; un filtre posé pend
   const { other, mine } = await friends(login, 3)
   const path = `/trades/new?with=${other.uid}`
   await open(page, path)
-  await qty(offerPanel(page), mine[1]).fill('1')
+  await give(page, mine[1]).check()
   const nav = page.locator('nav a[href="/pulls"]').first()
   await hydrated(nav)
   // Marqueur du document : un rechargement complet l'efface, et la page gardée par Activity avec lui.
   await page.evaluate(() => void Object.assign(window, { __spa: true }))
   await nav.click()
   await expect(page).toHaveURL('/pulls')
-  // Relecture du retour : la page 0 de mes cartes, sans filtre, retenue jusqu'à release().
-  const unfiltered = (url: URL) => url.pathname === '/api/my-collection' && url.search === '?page=0'
+  // Relecture du retour : la page 1 de mes cartes, sans filtre, retenue jusqu'à release().
+  const unfiltered = (url: URL) => url.pathname === '/api/my-collection' && !url.searchParams.has('owned_by') && !url.searchParams.has('q')
   const { release, arrived } = await holdOnce(page, unfiltered)
   await page.goBack()
   await expect(page).toHaveURL(path)
   expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
   await arrived
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   const filter = offerPanel(page).getByRole('searchbox', { name: 'Filtrer mes cartes' })
   await filter.fill(titleOf(mine[0]).slice(-4))
   await filter.press('Enter')
-  await expect(offerPanel(page).getByRole('spinbutton')).toHaveCount(1)
+  await expect(offerPanel(page).getByRole('checkbox')).toHaveCount(1)
   const done = page.waitForResponse((r) => unfiltered(new URL(r.url())))
   release()
   await done
   // Le temps que la page applique la relecture si elle l'écrivait encore.
   await page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
-  await expect(offerPanel(page).getByRole('spinbutton')).toHaveCount(1)
-  await expect(qty(offerPanel(page), mine[0])).toBeVisible()
+  await expect(offerPanel(page).getByRole('checkbox')).toHaveCount(1)
+  await expect(give(page, mine[0])).toBeVisible()
   await expect(filter).toHaveValue(titleOf(mine[0]).slice(-4))
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
 })
 
 test('lecture en échec : « Impossible de charger cette page. » et « Réessayer », qui rend le composer ; un 200 illisible de même', async ({ page, login }) => {
@@ -1065,13 +1130,48 @@ test('lecture en échec : « Impossible de charger cette page. » et « Réessay
   await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
   await page.getByRole('button', { name: 'Réessayer' }).click()
   await expect(page.locator('main')).toContainText(`Échange avec ${other.username}`)
-  await expect(offerPanel(page).getByRole('searchbox', { name: 'Filtrer mes cartes' })).toBeFocused()
+  // Le premier champ de recherche de la page : celui de ses cartes (M : ses cartes d'abord).
+  await expect(askPanel(page).getByRole('searchbox', { name: 'Filtrer ses cartes' })).toBeFocused()
 
   await routeOnce(page, (url) => url.pathname === '/api/my-collection', (r) => r.fulfill({ status: 200, body: 'x' }))
   await open(page, path)
   await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
   await page.getByRole('button', { name: 'Réessayer' }).click()
-  await expect(askPanel(page).getByRole('heading')).toHaveText('Tu demandes (0/100)')
+  await expect(askPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu demandes (0/100)')
+})
+
+test('sans ?with : l\'ami se choisit dans la liste (« Choisis un ami »), aucun panneau avant ; un ami choisi → ?with, ses cartes et les miennes ; un autre ami → ses cartes, mes choix vidés', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login, 1)
+  const second = player()
+  befriend(me, second)
+  const [hers] = giveCopies(second, 'R', 1)
+  await open(page, '/trades/new')
+  const picker = page.getByRole('combobox', { name: FRIEND_PICKER })
+  await expect(picker).toHaveValue('')
+  await expect(picker.getByRole('option')).toHaveCount(3)
+  await expect(picker.getByRole('option').first()).toHaveText('Choisis un ami')
+  await expect(offerPanel(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Proposer l\'échange' })).toHaveCount(0)
+  await picker.selectOption(other.uid)
+  await expect(page).toHaveURL(`/trades/new?with=${other.uid}`)
+  await expect(page.locator('main')).toContainText(`Échange avec ${other.username}`)
+  await expect(take(page, theirs[0])).toBeVisible()
+  await give(page, mine[0]).check()
+  await page.getByRole('combobox', { name: FRIEND_PICKER }).selectOption(second.uid)
+  await expect(page).toHaveURL(`/trades/new?with=${second.uid}`)
+  await expect(take(page, hers)).toBeVisible()
+  await expect(take(page, theirs[0])).toHaveCount(0)
+  await expect(give(page, mine[0])).not.toBeChecked()
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (0/100)')
+})
+
+test('sans ?with et sans ami : « Vous devez être amis pour échanger » et « Amis »', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  await open(page, '/trades/new')
+  await expect(page.locator('main')).toContainText('Vous devez être amis pour échanger')
+  await expect(page.locator('main').getByRole('link', { name: 'Amis', exact: true })).toHaveAttribute('href', '/friends')
+  await expect(page.getByRole('combobox', { name: FRIEND_PICKER })).toHaveCount(0)
 })
 
 test('?with= d\'un non-ami → « Vous devez être amis pour échanger » et « Amis » ; parent dont `with` n\'est pas l\'initiateur, de même ; parent échu → « déjà traité »', async ({ page, login }) => {
@@ -1119,7 +1219,7 @@ test('wikibidous : chiffres seuls, 5 au plus ; « 10 000 » collé (espace fine 
   await wb.fill('')
   await wb.pressSequentially('1a00012')
   await expect(wb).toHaveValue('10001')
-  await qty(offerPanel(page), mine[0]).fill('1')
+  await give(page, mine[0]).check()
   await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
   await expect(page.locator('main').getByRole('alert')).toHaveText('Entre 0 et 10 000 wikibidous par côté')
   await expect(page).toHaveURL(/\/trades\/new\?/)
@@ -1137,17 +1237,17 @@ test('clé gardée (M4-8) : POST passé au serveur puis 503, l\'incertitude dite
   const alert = page.locator('main').getByRole('alert')
   await lose()
   await open(page, `/trades/new?with=${other.uid}`)
-  const input = qty(offerPanel(page), mine[0])
-  await input.fill('1')
+  const box = give(page, mine[0])
+  await box.check()
   const send = page.getByRole('button', { name: 'Proposer l\'échange' })
   await send.click()
   await expect(alert).toHaveText(UNSURE_SEND)
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
   // Une modification fait un autre corps, donc une autre clé : la promesse « pas créé deux fois » ne tient plus, l'alerte part.
-  await input.fill('0')
+  await box.uncheck()
   await expect(alert).toHaveCount(0)
   // Revenu au même corps : la même intention, sa clé gardée ; la réponse rejouée est encore perdue.
-  await input.fill('1')
+  await box.check()
   await lose()
   await send.click()
   await expect(alert).toHaveText(UNSURE_SEND)
@@ -1161,8 +1261,9 @@ test('clé gardée (M4-8) : POST passé au serveur puis 503, l\'incertitude dite
   expect(sql(`select count(*) from public.trades where initiator_id = :'me'`, { me: me.uid })).toBe('1')
 })
 
-test('envoi en vol : quantité, « Retirer », wikibidous et filtre figés pendant le POST ; le 503 qui suit vaut pour le corps envoyé, la relance garde sa clé, un seul échange', async ({ page, login }) => {
+test('envoi en vol : case, pas à pas, « Retirer », wikibidous et filtre figés pendant le POST ; le 503 qui suit vaut pour le corps envoyé, la relance garde sa clé, un seul échange', async ({ page, login }) => {
   const { me, other, mine } = await friends(login, 1)
+  sql(`update public.user_cards set count = 2 where id = :'c'`, { c: mine[0] })
   const keys: string[] = []
   page.on('request', (r) => { if (posts(r)) keys.push(r.headers()['idempotency-key'] ?? '') })
   // Le POST passe au serveur et s'y fait ; sa réponse est retenue jusqu'à release(), puis remplacée par un 503.
@@ -1177,29 +1278,33 @@ test('envoi en vol : quantité, « Retirer », wikibidous et filtre figés penda
     await r.fulfill({ status: 503, body: '' })
   }, (r) => r.request().method() === 'POST')
   await open(page, `/trades/new?with=${other.uid}`)
-  const input = qty(offerPanel(page), mine[0])
+  const box = give(page, mine[0])
+  const more = qty(offerPanel(page), mine[0]).getByRole('button', { name: 'Un de plus' })
   const wb = page.getByLabel('Wikibidous offerts')
-  await input.fill('1')
+  await box.check()
   await wb.fill('5')
   await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
   await arrived
-  await expect(input).toHaveAttribute('readonly', '')
+  await expect(box).toHaveAttribute('aria-disabled', 'true')
+  await expect(more).toHaveAttribute('aria-disabled', 'true')
   await expect(wb).toHaveAttribute('readonly', '')
-  // Au clavier : fill attendrait un champ modifiable.
-  for (const [field, text] of [[input, '0'], [wb, '7']] as const) {
-    await field.focus()
-    await page.keyboard.press('ControlOrMeta+A')
-    await page.keyboard.type(text)
-  }
+  // Au clavier : fill et check attendraient un champ modifiable.
+  await box.focus()
+  await page.keyboard.press('Space')
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await wb.focus()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.type('7')
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.evaluate(() => navigator.clipboard.writeText('42'))
   await wb.focus()
   await page.keyboard.press('ControlOrMeta+V')
   await offerPanel(page).getByRole('list', { name: 'Tes choix' }).getByRole('button', { name: 'Retirer' }).focus()
   await page.keyboard.press('Enter')
-  await expect(input).toHaveValue('1')
+  await expect(box).toBeChecked()
   await expect(wb).toHaveValue('5')
-  await expect(offerPanel(page).getByRole('heading')).toHaveText('Tu offres (1/100)')
+  await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (1/100)')
   // Filtre envoyé pendant l'envoi : aucune lecture, qui bornerait un choix (une absence se prouve avec une borne).
   const filtered = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/my-collection', { timeout: 1000 }).catch(() => null)
   await offerPanel(page).getByRole('searchbox', { name: 'Filtrer mes cartes' }).fill('zz')
@@ -1207,7 +1312,7 @@ test('envoi en vol : quantité, « Retirer », wikibidous et filtre figés penda
   expect(await filtered).toBeNull()
   release()
   await expect(page.locator('main').getByRole('alert')).toHaveText(UNSURE_SEND)
-  await expect(input).not.toHaveAttribute('readonly')
+  await expect(box).not.toHaveAttribute('aria-disabled', 'true')
   await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
   await expect(page).toHaveURL(TRADE_URL)
   expect(keys).toHaveLength(2)
@@ -1215,7 +1320,7 @@ test('envoi en vol : quantité, « Retirer », wikibidous et filtre figés penda
   expect(sql(`select count(*) from public.trades where initiator_id = :'me'`, { me: me.uid })).toBe('1')
 })
 
-test('composer à 360 px, ami au pseudo de 24 caractères et carte au titre long : aucun défilement horizontal ; champs et boutons ≥ 44 px', async ({ page, login }) => {
+test('composer à 360 px, ami au pseudo de 24 caractères et carte au titre long : un côté à la fois (onglets « Ses cartes », « Tes cartes ») ; aucun défilement horizontal ; champs, boutons et cases (la tuile entière) ≥ 44 px ; l\'envoi à l\'écran', async ({ page, login }) => {
   const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
   expect(long.username).toHaveLength(24)
   const { other } = await friends(login, 2, long)
@@ -1226,13 +1331,38 @@ test('composer à 360 px, ami au pseudo de 24 caractères et carte au titre long
   await page.setViewportSize({ width: 360, height: 800 })
   await open(page, `/trades/new?with=${other.uid}`)
   await expect(page.locator('main')).toContainText(`Échange avec ${long.username}`)
-  await askPanel(page).getByLabel(`Quantité de ${t}`, { exact: true }).fill('1')
+  const sides = page.getByRole('tablist', { name: 'Côté de l\'échange' })
+  await expect(sides.getByRole('tab', { name: /^Ses cartes/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(offerPanel(page)).toBeHidden()
+  await askPanel(page).getByRole('checkbox', { name: `Demander ${t}`, exact: true }).check()
   await expect(askPanel(page).getByRole('list', { name: 'Tes choix' })).toContainText(t)
-  await noSideScroll(page)
-  const targets = page.locator('main').locator('input, button')
-  expect(await targets.count()).toBeGreaterThan(8)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height), await target.evaluate((e) => e.outerHTML.slice(0, 80))).toBeGreaterThanOrEqual(44)
+  await expect(sides.getByRole('tab', { name: /^Ses cartes/ })).toHaveText('Ses cartes 1')
+  await expect(page.getByRole('button', { name: 'Proposer l\'échange' })).toBeInViewport()
+  const check = async () => {
+    await noSideScroll(page)
+    const targets = page.locator('main').locator('input:not([type=checkbox]), button, label:has(> span > input[type=checkbox])').filter({ visible: true })
+    expect(await targets.count()).toBeGreaterThan(6)
+    for (const target of await targets.all()) {
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height), await target.evaluate((e) => e.outerHTML.slice(0, 80))).toBeGreaterThanOrEqual(44)
+    }
   }
+  await check()
+  await sides.getByRole('tab', { name: /^Tes cartes/ }).click()
+  await expect(askPanel(page)).toBeHidden()
+  await expect(offerPanel(page)).toBeVisible()
+  await check()
+})
+
+test('aide « Comment ça marche ? » au téléphone : la feuille passe au-dessus du récapitulatif collé (ses règles se cliquent)', async ({ page, login }) => {
+  const { other } = await friends(login, 1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, `/trades/new?with=${other.uid}`)
+  await expect(page.getByRole('region', { name: 'Récapitulatif' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Comment ça marche ?', exact: true }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  // Essai de clic : Playwright refuse un élément recouvert par un autre (ici, le récapitulatif collé, s'il passait devant).
+  for (const rule of ['Cartes verrouillées.', 'Pas de message.']) await help.getByText(rule, { exact: true }).click({ trial: true, timeout: 3000 })
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await expect(help).toHaveCount(0)
 })

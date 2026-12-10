@@ -40,18 +40,22 @@ type Props<T extends string> = {
   alert?: Partial<Record<T, string>>
   // Classes de l'onglet choisi, ajoutées au dessin commun : le contrat du marché (border-amber-500 text-amber-600) les lit.
   classNameActive?: string
+  // Contenus montés ailleurs par l'appelant, tous gardés dans le DOM (côtés d'un échange) : l'id de chacun ; seule la liste d'onglets
+  // est rendue. `className` s'ajoute à la liste (lg:hidden : onglets du téléphone seulement).
+  controls?: Record<T, string>
+  className?: string
   // Le contenu de l'onglet choisi : rendu dans le role=tabpanel relié à son onglet.
-  children: ReactNode
+  children?: ReactNode
 }
 
 // Onglets ARIA (tablist, tab, tabpanel) : flèches, Début et Fin par tabKey, ids tirés d'un useId ; l'appelant retrouve l'onglet
 // choisi par [role=tab][aria-selected=true] (guild-client.tsx) et le contenu par un ref posé dans children.
-export function Tabs<T extends string>({ label, tabs, value, onChange, counts, alert, classNameActive = ACTIVE, children }: Props<T>) {
+export function Tabs<T extends string>({ label, tabs, value, onChange, counts, alert, classNameActive = ACTIVE, controls, className, children }: Props<T>) {
   const id = useId()
   const ids = tabs.map((t) => t.id)
   return (
     <>
-      <div role="tablist" aria-label={label} className={ROW}>
+      <div role="tablist" aria-label={label} className={className ? `${ROW} ${className}` : ROW}>
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -59,7 +63,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, counts, a
             type="button"
             role="tab"
             aria-selected={t.id === value}
-            aria-controls={`${id}-panel`}
+            aria-controls={controls?.[t.id] ?? `${id}-panel`}
             tabIndex={t.id === value ? 0 : -1}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => tabKey(e, ids, value, id, onChange)}
@@ -70,9 +74,11 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, counts, a
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${value}`}>
-        {children}
-      </div>
+      {!controls && (
+        <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${value}`}>
+          {children}
+        </div>
+      )}
     </>
   )
 }

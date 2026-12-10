@@ -69,6 +69,12 @@ export const proposeTrade = (from: Pick<User, 'uid'>, to: Pick<User, 'uid'>, cop
 export const tradeAction = (by: Pick<User, 'uid'>, trade: string, action: string): string =>
   sql(`select wm.trade_action(:'u', :'t', :'a') ->> 'status'`, { u: by.uid, t: trade, a: action })
 
+// Achat de 2 500 wikibidous posé comme le ferait le webhook de Stripe (G18) : la ligne d'achat de la session de Checkout et son crédit en
+// une seule instruction, invariants intacts (shop.spec.ts, rappel du solde de trades.spec.ts).
+export const credit = (uid: string, session: string): string => sql(`with p as (
+  insert into wm.purchases (session_id, user_id, item, amount, currency, wb) values (:'s', :'u', 'wb_2500', 499, 'cad', 2500) returning user_id
+) select wm.wallet_apply(:'u', 2500, 'stripe', 'stripe:' || :'s') from p`, { u: uid, s: session })
+
 // Cible tactile de 44 px à 0,01 près (D§8.6).
 export const MIN_TARGET = 44 - 0.01
 

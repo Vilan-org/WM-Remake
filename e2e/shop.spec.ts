@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect, routeOnce, sql, test } from './fixtures'
+import { credit, expect, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (achats, grand livre et notifications suivent en cascade).
 const trash: string[] = []
@@ -92,10 +92,7 @@ test('une URL qui n\'est pas celle de Stripe n\'est jamais suivie', async ({ pag
   await expect(page).toHaveURL(/\/pulls$/)
 })
 
-// Achat posé comme le ferait le webhook (G18) : la ligne d'achat et son crédit en une seule instruction, invariants intacts.
-const credit = (uid: string, session: string) => sql(`with p as (
-  insert into wm.purchases (session_id, user_id, item, amount, currency, wb) values (:'s', :'u', 'wb_2500', 499, 'cad', 2500) returning user_id
-) select wm.wallet_apply(:'u', 2500, 'stripe', 'stripe:' || :'s') from p`, { u: uid, s: session })
+// Écarts d'invariants du joueur (check_invariants) après un achat posé par credit().
 const violations = (uid: string) => sql(`select count(*) from jsonb_array_elements(wm.check_invariants()) e where e ->> 'user_id' = :'u'`, { u: uid })
 
 test('retour de Checkout : confirmation attendue du serveur, toast, solde relu, adresse nettoyée', async ({ page, login }) => {

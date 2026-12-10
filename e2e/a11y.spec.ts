@@ -672,7 +672,7 @@ test('axe /trades/new?with=<id> : deux panneaux garnis, une copie engagée, un c
     await page.locator(READY['/trades/new']).waitFor()
     await expect(page.locator('main').getByText('Déjà dans un échange')).toBeVisible()
     await expectNoSeriousViolations(page)
-    await page.getByRole('region', { name: /^Tu demandes/ }).getByRole('spinbutton').fill('1')
+    await page.getByRole('region', { name: /^Tu demandes/ }).getByRole('checkbox').check()
     await expect(page.getByRole('list', { name: 'Tes choix' })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {

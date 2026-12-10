@@ -1,9 +1,9 @@
 'use client'
 
-import { ArrowLeftRight, ArrowRight, ArrowRightLeft, Check, CircleAlert, Info, Lock, MessageCircle, Plus, Undo2, User, X, type LucideIcon } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Check, MessageCircle, Plus, Undo2, User, X } from 'lucide-react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type Ref } from 'react'
 import { Card } from '@/components/card/Card'
 import { Bubble } from '@/components/dms/Bubble'
 import type { Thread } from '@/components/dms/types'
@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { useShop } from '@/components/shop/ShopProvider'
 import { navEntry } from '@/components/shell/nav'
 import { Chip, itemFace } from '@/components/trades/ItemChips'
+import { Notice, Swap } from '@/components/trades/parts'
 import { STATUS_ICON, statusPill } from '@/components/trades/TradeCard'
 import { TradeDetailRules } from '@/components/trades/TradeRules'
 import { counterHref, peerOf, sensOf, STATUS_LABEL, type Trade, type TradeItem, type TradeStatus } from '@/components/trades/types'
@@ -40,22 +41,6 @@ const END: Record<Exclude<TradeStatus, 'pending'>, (received: boolean, p: string
   cancelled: (r, p) => (r ? `${p} a annulé son offre.` : 'Tu as annulé cette offre avant sa réponse.'),
   countered: (r, p) => `${r ? 'Tu as répondu' : `${p} a répondu`} à cette offre par une contre-offre.`,
   expired: (r, p) => (r ? 'Cette offre a expiré sans ta réponse.' : `Cette offre a expiré sans réponse de ${p}.`),
-}
-
-// Avertissements de la scène (M .avis) : verrou (ambre), wikibidous seuls (info), vente (rouge, role=alert). Icône décorative.
-const NOTICE: Record<'lock' | 'info' | 'sale', [LucideIcon, string, string]> = {
-  lock: [Lock, 'bg-amber-400/7 shadow-[inset_0_0_0_1px_rgb(251_191_36/0.28)]', 'text-amber-400'],
-  info: [Info, 'bg-[var(--color-surface-light)]', 'text-[var(--color-accent-light)]'],
-  sale: [CircleAlert, 'bg-red-400/8 shadow-[inset_0_0_0_1px_rgb(248_113_113/0.35)]', 'text-red-400'],
-}
-function Notice({ kind, children }: { kind: keyof typeof NOTICE; children: ReactNode }) {
-  const [Icon, box, tone] = NOTICE[kind]
-  return (
-    <div role={kind === 'sale' ? 'alert' : undefined} className={`flex gap-2.5 rounded-[14px] px-3.5 py-3 text-[13.5px] leading-[1.45] text-[var(--color-foreground)]/80 [&_b]:font-semibold [&_b]:text-[var(--color-foreground)] ${box}`}>
-      <Icon aria-hidden="true" className={`mt-px size-[19px] shrink-0 ${tone}`} />
-      <p className="min-w-0 flex-1 wrap-anywhere">{children}</p>
-    </div>
-  )
 }
 
 // « A », « A et B », « A, B et C » : titres de cartes en gras.
@@ -438,9 +423,7 @@ function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined;
         aria-hidden="true"
         className={`col-start-2 row-start-2 grid place-items-center self-start ${several ? 'mt-[76px]' : 'mt-[109px]'} max-md:mt-[calc(min(160px,(100cqi_-_36px)/2)*0.7_-_18px)]`}
       >
-        <span className={`grid size-14 place-items-center rounded-full bg-[var(--color-background)] text-[var(--color-accent-light)] shadow-[inset_0_0_0_2px_rgb(52_211_153/0.45),0_0_24px_-6px_rgb(52_211_153/0.5)] ${several ? 'md:size-11' : ''} max-md:relative max-md:z-[1] max-md:-mx-1 max-md:size-9`}>
-          <ArrowLeftRight className="size-[26px] max-md:size-5" />
-        </span>
+        <Swap className={`size-14 ${several ? 'md:size-11' : ''} max-md:relative max-md:z-[1] max-md:-mx-1 max-md:size-9`} icon="size-[26px] max-md:size-5" />
       </div>
     </div>
   )

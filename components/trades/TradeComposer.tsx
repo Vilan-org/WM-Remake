@@ -1,33 +1,53 @@
 'use client'
 
+import { ArrowRightLeft, Bookmark, Layers, Lock, Minus, Plus, Search, Send, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
+import { Card, type CardFace } from '@/components/card/Card'
+import { faceOf, type OwnedItem } from '@/components/card/CardModal'
+import { PickBox } from '@/components/card/PickBox'
+import { SIZES } from '@/components/card/sizes'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { ghost, link, primary } from '@/components/ui/button'
+import { useShop } from '@/components/shop/ShopProvider'
+import { Avatar } from '@/components/ui/Avatar'
+import { BackLink } from '@/components/ui/BackLink'
+import { ghost, iconBtn, link, playAgain } from '@/components/ui/button'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { Pagination } from '@/components/ui/Pagination'
+import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
+import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
-import { formatInt } from '@/lib/format'
+import { cartes, formatAgo, formatInt } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
-import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { buildBody, invertTrade, sideCount, type Picks } from './compose'
-import { MAX_CARDS, type Trade } from './types'
+import { itemFace } from './ItemChips'
+import { Notice, Swap } from './parts'
+import { TradeRules } from './TradeRules'
+import { MAX_CARDS, MAX_WB, type Trade } from './types'
 
 const entry = navEntry('/trades')
-const field = 'min-h-11 min-w-0 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm placeholder:text-[var(--color-foreground)]/60'
-const PAGE = 50
+// Champ de la maquette (M .input-w, .search, .selectw) : cadre de 46 px, anneau de focus sur le cadre, contrôle de 44 px dedans.
+const box = 'flex h-[46px] min-w-0 items-center gap-2 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-accent)]'
+const inBox = 'h-11 min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--color-foreground)]/60'
+const fieldLabel = 'text-[13px] font-semibold text-[var(--color-foreground)]/80'
+const hint = 'text-[12.5px] text-[var(--color-foreground)]/70'
+// 12 cartes par page (M PAR_PAGE, E15) : quatre rangées de trois au bureau.
+const PAGE = 12
 const LOAD_FAILED = 'Impossible de charger cette page.'
 // Réponse perdue, 5xx ou corps illisible : l'échange a pu être créé ; relancé avec le même corps, il garde sa clé (apiOnce) et le serveur
 // rejoue sa réponse.
-const UNSURE = 'L\'envoi n\'a pas été confirmé : l\'échange a peut-être été proposé. Réessaie, il ne sera pas créé deux fois.'
+const UNSURE = 'L\'envoi n\'a pas été confirmé\u00a0: l\'échange a peut-être été proposé. Réessaie, il ne sera pas créé deux fois.'
 
-type Copy = { id: string; card_id: string; count: number; snapshot_rarity: RarityCode; card: { wikipedia_title: string } }
+type Copy = OwnedItem & { count: number }
 type Collection = { collection: Copy[]; total: number; pendingTradeCardIds: string[] }
-// Un panneau : filtre appliqué, dernière page lue (base 0), copies des pages lues.
+// Un panneau : filtre appliqué, page affichée (base 0), ses copies.
 type Side = { q: string; page: number; items: Copy[]; total: number; pending: string[] }
 type Which = 'offer' | 'ask'
 // Composer refusé : son texte et sa sortie.
@@ -36,16 +56,26 @@ type Blocked = { text: string; href: string; label: string }
 const NOT_FRIENDS: Blocked = { text: 'Vous devez être amis pour échanger', href: '/friends', label: 'Amis' }
 const CLOSED: Blocked = { text: 'Cet échange n\'est plus en attente (déjà traité)', href: '/trades', label: 'Retour aux échanges' }
 const MISSING: Blocked = { text: 'Échange introuvable', href: '/trades', label: 'Retour aux échanges' }
+// Côtés (M .side-tabs) : ses cartes d'abord, comme la maquette.
+const SIDES = [{ id: 'ask', label: 'Ses cartes' }, { id: 'offer', label: 'Tes cartes' }] as const
 
-// Page de 50 de /api/my-collection : la mienne, ou celle de l'ami (owned_by). Échec ou 2xx au corps illisible (api() rend null) → null.
+// /api/my-collection : la mienne, ou celle d'un ami (owned_by). Échec ou 2xx au corps illisible (api() rend null) → null.
+const readCollection = (params: Record<string, string>) =>
+  api<Collection | null>(`/api/my-collection?${new URLSearchParams(params)}`).then((r) => (Array.isArray(r?.collection) ? r : null), () => null)
+// Une page d'un côté, sous son filtre.
 const readPage = (owner: string | null, q: string, page: number) =>
-  api<Collection | null>(`/api/my-collection?${new URLSearchParams({ ...(owner === null ? {} : { owned_by: owner }), ...(q ? { q } : {}), page: String(page) })}`)
-    .then((r) => (Array.isArray(r?.collection) ? r : null), () => null)
+  readCollection({ ...(owner === null ? {} : { owned_by: owner }), ...(q ? { q } : {}), page: String(page), limit: String(PAGE) })
+// card_id des cartes de l'ami qui sont dans ma liste de souhaits (wishlisted_by, 1710_wm_friends.sql).
+// shortcut: 50 copies au plus (plafond de wm.my_collection) ; au-delà, des marques manquent : lire la suite si une liste de souhaits dépasse.
+const readWished = (owner: string, me: string) =>
+  readCollection({ owned_by: owner, wishlisted_by: me, limit: '50' }).then((r) => r && r.collection.map((c) => c.card_id))
 const sideOf = (q: string, r: Collection): Side => ({ q, page: 0, items: r.collection, total: r.total, pending: r.pendingTradeCardIds })
-const titles = (items: Copy[]) => Object.fromEntries(items.map((c) => [c.id, c.card.wikipedia_title]))
+// « 1 carte + 20 W », « rien » (M .recap-c).
+const what = (n: number, w: number) => [n ? cartes(n) : '', w ? `${formatInt(w)}\u202fW` : ''].filter(Boolean).join(' + ') || 'rien'
 
-// /trades/new?with=<ami>[&parent=<échange>] (M4-15, P18). Remonté pour un autre ami ou un autre parent. Cachée par Activity, la page se rend
-// avec l'adresse de la page visible, sans `with` : elle garde alors les siens, et son brouillon avec.
+// /trades/new[?with=<ami>[&parent=<échange>]] (M4-15, P18 ; M6c : M echange?etat=proposer). Remonté pour un autre ami ou un autre parent
+// (l'ami choisi dans la liste passe par ?with : ses choix repartent de zéro, comme la maquette). Cachée par Activity, la page se rend avec
+// l'adresse de la page visible, sans `with` : elle garde alors les siens, et son brouillon avec.
 export function TradeComposer() {
   const params = useSearchParams()
   const w = params.get('with') ?? ''
@@ -58,20 +88,23 @@ export function TradeComposer() {
 function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
   const id = useId()
   const router = useRouter()
-  const [head, setHead] = useState<{ me: string; friend: Player } | null>(null)
+  const { state: shop, reload } = useShop()
+  // Moi, mes amis, l'ami de ?with (null sans lui : la liste le fait choisir), l'offre à laquelle répond la contre-offre.
+  const [head, setHead] = useState<{ me: string; friends: Player[]; friend: Player | null; parent: Trade | null } | null>(null)
   const [blocked, setBlocked] = useState<Blocked | null>(null)
   const [failed, setFailed] = useState(false)
   const [sides, setSides] = useState<Record<Which, Side> | null>(null)
   const [picks, setPicks] = useState<Record<Which, Picks>>({ offer: {}, ask: {} })
-  // Quantité en cours de saisie, affichée telle quelle jusqu'à la sortie du champ ; le choix, lui, est déjà borné à [0, count].
-  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null)
   const [wb, setWb] = useState<Record<Which, string>>({ offer: '', ask: '' })
-  // user_card_id → card_id et titre, des pages lues et des éléments du parent ; jamais d'entrée retirée (P18).
-  const [known, setKnown] = useState<{ cardOf: Record<string, string>; titleOf: Record<string, string> }>({ cardOf: {}, titleOf: {} })
+  // user_card_id → card_id et face, des pages lues et des éléments du parent ; jamais d'entrée retirée (P18).
+  const [known, setKnown] = useState<{ cardOf: Record<string, string>; faces: Record<string, CardFace> }>({ cardOf: {}, faces: {} })
   // Copies du parent : la contre-offre le clôt, son verrou ne compte pas pour elles.
   const [parentCopies, setParentCopies] = useState<string[]>([])
-  // Lecture d'un panneau en cours (filtre, « Charger la suite ») ; envoi en cours. aria-disabled et garde, jamais disabled.
-  const [loading, setLoading] = useState<Record<Which, boolean>>({ offer: false, ask: false })
+  // card_id des cartes de l'ami que je souhaite.
+  const [wished, setWished] = useState<string[]>([])
+  // Côté montré au téléphone (M .side-tabs) ; les deux au bureau.
+  const [side, setSide] = useState<Which>('ask')
+  // Envoi en cours : aria-disabled et garde, jamais disabled. Lecture d'un panneau en cours (filtre, page) : busy, une garde.
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef({ offer: false, ask: false })
@@ -80,18 +113,18 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
   // Générations : une lecture tardive n'écrase pas une plus récente ; la lecture de la page relance les deux panneaux en page 0.
   const gens = useRef({ head: 0, offer: 0, ask: 0 })
   const prefilled = useRef(false)
-  // Cible du focus quand l'élément focalisé disparaît (« Réessayer », dernier « Charger la suite », « Retirer ») : gardée jusqu'à ce
+  // Cible du focus quand l'élément focalisé disparaît (« Réessayer », case d'une liste remplacée, « Retirer ») : gardée jusqu'à ce
   // qu'elle existe, prise seulement si le focus est tombé sur body.
   const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const exit = useRef<HTMLAnchorElement>(null)
 
-  const learn = (cardOf: Record<string, string>, titleOf: Record<string, string>) =>
-    setKnown((k) => ({ cardOf: { ...k.cardOf, ...cardOf }, titleOf: { ...k.titleOf, ...titleOf } }))
-  // Une page lue : card_id et titres retenus ; un choix au-delà de sa pile (parent prérempli, pile réduite depuis) ramené à son count.
+  const learn = (cardOf: Record<string, string>, faces: Record<string, CardFace>) =>
+    setKnown((k) => ({ cardOf: { ...k.cardOf, ...cardOf }, faces: { ...k.faces, ...faces } }))
+  // Une page lue : card_id et faces retenus ; un choix au-delà de sa pile (parent prérempli, pile réduite depuis) ramené à son count.
   const reveal = (w: Which, items: Copy[]) => {
-    learn(Object.fromEntries(items.map((c) => [c.id, c.card_id])), titles(items))
+    learn(Object.fromEntries(items.map((c) => [c.id, c.card_id])), Object.fromEntries(items.map((c) => [c.id, faceOf(c)])))
     // Pendant l'envoi, les choix restent ceux envoyés ; la lecture suivante bornera.
     if (inflight.current) return
     // Un choix ramené change le corps, donc la clé : l'alerte d'un envoi incertain (« pas créé deux fois ») ne vaut plus.
@@ -99,43 +132,48 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     setPicks((p) => ({ ...p, [w]: { ...p[w], ...Object.fromEntries(items.filter((c) => (p[w][c.id] ?? 0) > c.count).map((c) => [c.id, c.count])) } }))
   }
 
-  // Lue à chaque affichage (Activity compris) et sur « Réessayer » : l'ami (session du navigateur, P16), le parent, la page 0 de chaque
-  // panneau sous son filtre. Les choix restent ; la contre-offre n'est préremplie qu'une fois.
+  // Lue à chaque affichage (Activity compris) et sur « Réessayer » : mes amis (session du navigateur, P16), le parent, la page 0 de chaque
+  // panneau sous son filtre, mes souhaits chez l'ami. Sans ?with, les amis seuls. Les choix restent ; la contre-offre n'est préremplie qu'une fois.
   const load = () => {
     const g = ++gens.current.head
     // Un panneau relu ou filtré après ce départ garde sa lecture, plus récente : celle-ci ne l'écrase pas.
     const go = ++gens.current.offer
     const ga = ++gens.current.ask
     const qs = { offer: sides?.offer.q ?? '', ask: sides?.ask.q ?? '' }
+    const session = createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null)
     void Promise.all([
       api<{ friendships: Friendship<Player>[] } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null),
-      createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null),
+      session,
       parentId
         ? api<{ trade: Trade } | null>(`/api/trades/${encodeURIComponent(parentId)}`).then((r) => r?.trade ?? null,
           (e) => (e instanceof ApiError && (e.status === 404 || e.status === 400) ? 'missing' as const : null))
         : undefined,
-      readPage(null, qs.offer, 0),
-      readPage(withId, qs.ask, 0),
-    ]).then(([rows, me, parent, offer, ask]) => {
+      withId ? readPage(null, qs.offer, 0) : undefined,
+      withId ? readPage(withId, qs.ask, 0) : undefined,
+      withId ? session.then((me) => (me ? readWished(withId, me) : null)) : undefined,
+    ]).then(([rows, me, parent, offer, ask, wish]) => {
       if (g !== gens.current.head) return
       const fresh = { offer: go === gens.current.offer, ask: ga === gens.current.ask }
       for (const w of ['offer', 'ask'] as const) if (fresh[w]) busy.current[w] = false
-      setLoading((l) => ({ offer: !fresh.offer && l.offer, ask: !fresh.ask && l.ask }))
-      const friend = rows && me ? acceptedFriends(rows, me).find((p) => p.id === withId) : undefined
+      const friends = rows && me ? acceptedFriends(rows, me) : null
+      const friend = friends?.find((p) => p.id === withId) ?? null
       const stop = (b: Blocked) => {
         setBlocked(b)
         setFailed(false)
       }
-      if (rows && me && !friend) return stop(NOT_FRIENDS)
+      // Aucun ami, ou ?with d'un non-ami : rien à proposer.
+      if (friends && (!friends.length || (withId && !friend))) return stop(NOT_FRIENDS)
       if (parent === 'missing') return stop(MISSING)
-      if (!rows || !me || !friend || parent === null || !offer || !ask) return setFailed(true)
+      if (!friends || !me || parent === null || (withId && (!offer || !ask || !wish))) return setFailed(true)
       // Une contre-offre va à l'initiateur du parent : un autre `with` est traité comme un non-ami.
       if (parent && parent.initiator_id !== withId) return stop(NOT_FRIENDS)
       // P3 : un pending échu arrive déjà en expired.
       if (parent && parent.status !== 'pending') return stop(CLOSED)
       setBlocked(null)
       setFailed(false)
-      setHead({ me, friend })
+      setHead({ me, friends, friend, parent: parent ?? null })
+      if (!offer || !ask || !wish) return
+      setWished(wish)
       setSides((s) => ({
         offer: s && !fresh.offer ? s.offer : sideOf(qs.offer, offer),
         ask: s && !fresh.ask ? s.ask : sideOf(qs.ask, ask),
@@ -144,8 +182,8 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
       if (parent && !prefilled.current) {
         prefilled.current = true
         const inv = invertTrade(parent, me)
-        // Copies du parent hors des pages lues comprises : leur card_id vient de lui.
-        learn(inv.cardOf, Object.fromEntries(parent.items.map((i) => [i.user_card_id, i.card.wikipedia_title])))
+        // Copies du parent hors des pages lues comprises : leur card_id et leur face viennent de lui.
+        learn(inv.cardOf, Object.fromEntries(parent.items.map((i) => [i.user_card_id, itemFace(i)])))
         setPicks({ offer: inv.offer, ask: inv.ask })
         setWb({ offer: inv.wbOffer ? String(inv.wbOffer) : '', ask: inv.wbAsk ? String(inv.wbAsk) : '' })
       }
@@ -164,54 +202,39 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     if (document.activeElement === document.body) target.focus()
   })
 
-  // Filtre (page 0, choix gardés) ou page suivante d'un panneau. Échec : un toast, le panneau reste tel quel.
+  // Filtre (page 0, choix gardés) ou autre page d'un panneau : la liste remplacée. Échec : un toast, le panneau reste tel quel.
   async function readSide(w: Which, q: string, page: number) {
     const g = ++gens.current[w]
     busy.current[w] = true
-    setLoading((l) => ({ ...l, [w]: true }))
     const r = await readPage(w === 'offer' ? null : withId, q, page)
     if (g !== gens.current[w]) return
     busy.current[w] = false
-    setLoading((l) => ({ ...l, [w]: false }))
     if (!r) return toast(LOAD_FAILED)
     reveal(w, r.collection)
-    // Dernière page : « Charger la suite » disparaît sous le focus, qui va à la première copie arrivée. Filtre : une quantité de l'ancienne
-    // liste focalisée pendant la lecture disparaît avec elle, le focus revient au filtre.
-    const first = page ? (sides?.[w].items.length ?? 0) : -1
-    refocus.current = () => {
-      const panel = root.current?.querySelector(`[data-side="${w}"]`)
-      const inputs = panel?.querySelectorAll<HTMLElement>('input[type="number"]')
-      return first < 0 ? panel?.querySelector<HTMLElement>('input[type="search"]') : (inputs?.[first] ?? inputs?.[inputs.length - 1])
-    }
-    setSides((s) => s && {
-      ...s,
-      [w]: {
-        q, page, total: r.total, pending: r.pendingTradeCardIds,
-        // Pages par décalage : une copie arrivée entre deux lectures décale la suite, une copie déjà listée n'est pas reprise.
-        items: page ? [...s[w].items, ...r.collection.filter((c) => !s[w].items.some((x) => x.id === c.id))] : r.collection,
-      },
-    })
+    // Une case de l'ancienne liste focalisée pendant la lecture disparaît avec elle : le focus revient au filtre. Le bouton de page
+    // pressé, lui, reste (Pagination, aria-disabled sur la dernière page).
+    refocus.current = () => root.current?.querySelector<HTMLElement>(`[data-side="${w}"] input[type="search"]`)
+    setSides((s) => s && { ...s, [w]: { q, page, total: r.total, pending: r.pendingTradeCardIds, items: r.collection } })
   }
 
-  // Ni filtre ni suite pendant l'envoi : leur lecture bornerait un choix, donc changerait le corps envoyé.
+  // Ni filtre ni page pendant l'envoi : leur lecture bornerait un choix, donc changerait le corps envoyé.
   function filter(e: FormEvent<HTMLFormElement>, w: Which) {
     e.preventDefault()
     if (inflight.current) return
     void readSide(w, String(new FormData(e.currentTarget).get('q') ?? '').trim(), 0)
   }
 
-  function more(w: Which) {
+  function turn(w: Which, page: number) {
     if (busy.current[w] || inflight.current || !sides) return
-    void readSide(w, sides[w].q, sides[w].page + 1)
+    void readSide(w, sides[w].q, page)
   }
 
   // Toute modification fait un autre corps, donc une autre clé : l'alerte d'un envoi incertain (« pas créé deux fois ») ne vaut plus.
   // Rien pendant l'envoi : une issue inconnue doit valoir pour le corps envoyé, que la relance renvoie sous la même clé.
-  const setQty = (w: Which, copy: string, text: string, max: number) => {
+  const setQty = (w: Which, copy: string, n: number) => {
     if (inflight.current) return
     setError(null)
-    setDraft({ id: copy, text })
-    setPicks((p) => ({ ...p, [w]: { ...p[w], [copy]: Math.min(Math.max(Math.trunc(Number(text)) || 0, 0), max) } }))
+    setPicks((p) => ({ ...p, [w]: { ...p[w], [copy]: n } }))
   }
 
   const remove = (w: Which, copy: string, i: number) => {
@@ -222,8 +245,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
       const buttons = panel?.querySelectorAll<HTMLElement>('[data-picks] button')
       return buttons?.[Math.min(i, buttons.length - 1)] ?? panel?.querySelector<HTMLElement>('input[type="search"]')
     }
-    setError(null)
-    setPicks((p) => ({ ...p, [w]: { ...p[w], [copy]: 0 } }))
+    setQty(w, copy, 0)
   }
 
   const setAmount = (w: Which, text: string) => {
@@ -232,15 +254,17 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     setWb((x) => ({ ...x, [w]: text.replace(/\D/g, '') }))
   }
 
+  // Au moins une carte (règle de wm.create_trade, 1720_wm_trade_create.sql).
   const empty = !sideCount(picks.offer) && !sideCount(picks.ask)
 
   async function send() {
-    if (inflight.current || empty || !head) return
+    if (inflight.current || empty || !head?.friend) return
+    const friend = head.friend
     inflight.current = true
     setSending(true)
     setError(null)
     const body = JSON.stringify(buildBody({
-      recipientId: head.friend.id, me: head.me, offer: picks.offer, ask: picks.ask, cardOf: known.cardOf,
+      recipientId: friend.id, me: head.me, offer: picks.offer, ask: picks.ask, cardOf: known.cardOf,
       wbOffer: Number(wb.offer), wbAsk: Number(wb.ask), parentId,
     }))
     try {
@@ -248,10 +272,12 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
       const t = await apiOnce<Trade | null>(keys.current, body, '/api/trades', { method: 'POST', body, headers: calendarTz() })
       // 2xx au corps illisible : clé gardée par apiOnce, une issue inconnue comme un 5xx.
       if (!t?.id) throw new Error('Réponse illisible')
-      toast(parentId ? 'Contre-offre envoyée.' : `Échange proposé à ${head.friend.username}.`)
+      toast(parentId ? 'Contre-offre envoyée.' : `Échange proposé à ${friend.username}.`)
       // Page gardée par Activity : au retour, plus de choix, donc aucun second envoi du même échange.
       setPicks({ offer: {}, ask: {} })
       setWb({ offer: '', ask: '' })
+      // Compteur Échanges de la barre (E6).
+      void reload()
       router.push(`/trades/${t.id}`)
     } catch (e) {
       // Refus : le message du serveur. Issue inconnue : la clé reste ; un 503 codé (BUSY) garde son texte.
@@ -268,64 +294,135 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     load()
   }
 
-  const panel = (w: Which, title: string, label: string) => {
+  // Un côté (M .picker) : son titre (compteur et plafond du contrat), ses wikibidous, son filtre, ses cartes en cases (12 par page) et
+  // tous ses choix (« Tes choix »). Ses cartes (l'ami) d'abord, puis les miennes.
+  const panel = (w: Which, friend: Player) => {
     const s = sides![w]
     const p = picks[w]
+    const mine = w === 'offer'
     const chosen = Object.keys(p).filter((c) => p[c] > 0)
+    const label = mine ? 'Filtrer mes cartes' : 'Filtrer ses cartes'
+    const sid = `${id}-${w}`
     return (
-      <section data-side={w} aria-labelledby={`${id}-${w}`} className="card-frame min-w-0 space-y-3 p-4">
-        <h2 id={`${id}-${w}`} className="text-lg font-bold">{`${title} (${formatInt(sideCount(p))}/${formatInt(MAX_CARDS)})`}</h2>
-        {/* Envoi sur Entrée (un seul champ : soumission implicite) ; le panneau revient en page 0, les choix restent. */}
-        <form onSubmit={(e) => filter(e, w)}>
-          <input type="search" name="q" aria-label={label} placeholder={`${label}…`} className={`${field} w-full`} />
-        </form>
+      <section
+        id={sid}
+        data-side={w}
+        aria-labelledby={`${sid}-t`}
+        className={`card-frame panel grid min-w-0 content-start gap-3.5 ${side === w ? '' : 'max-lg:hidden'}`}
+      >
+        <div className="panel-h mb-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <Avatar url={mine ? shop?.nav.avatar_url ?? null : friend.avatar_url} name={mine ? shop?.nav.username ?? '?' : friend.username} size="xs" />
+            <h2 id={`${sid}-t`} className="min-w-0 wrap-anywhere">{`${mine ? 'Tu offres' : 'Tu demandes'} (${formatInt(sideCount(p))}/${formatInt(MAX_CARDS)})`}</h2>
+          </div>
+          <small className="shrink-0 tabular-nums">{cartes(s.total)}</small>
+        </div>
+        {/* Deux champs sur trois rangées partagées (sous-grilles, Baseline 2023) : un libellé sur deux lignes au téléphone garde les cadres
+            alignés. */}
+        <div className="grid grid-cols-[minmax(0,10.5rem)_minmax(0,1fr)] grid-rows-[auto_auto_auto] gap-x-2.5 gap-y-1.5 max-md:grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div className="row-span-3 grid min-w-0 grid-rows-subgrid">
+            <label htmlFor={`${sid}-wb`} className={`${fieldLabel} self-end`}>{mine ? 'Wikibidous offerts' : 'Wikibidous demandés'}</label>
+            <div className={box}>
+              <WCoin className="size-5 shrink-0 text-[var(--color-coin)]" />
+              {/* Chiffres seuls, 5 au plus (R:600) ; le plafond (MAX_WB) est celui du serveur (400 en alerte). Vide = 0. */}
+              <input
+                id={`${sid}-wb`}
+                inputMode="numeric"
+                maxLength={5}
+                autoComplete="off"
+                placeholder="0"
+                value={wb[w]}
+                readOnly={sending}
+                aria-describedby={mine ? `${id}-balance` : undefined}
+                onChange={(e) => setAmount(w, e.target.value)}
+                // maxLength couperait « 10 000 » collé avant le retrait de l'espace : le texte collé à la sélection, les chiffres seuls, puis les
+                // 5 premiers ; un texte sans chiffre ne change rien.
+                onPaste={(e) => {
+                  e.preventDefault()
+                  const t = e.currentTarget
+                  const clip = e.clipboardData.getData('text')
+                  if (!/\d/.test(clip)) return
+                  setAmount(w, (t.value.slice(0, t.selectionStart ?? 0) + clip + t.value.slice(t.selectionEnd ?? t.value.length)).replace(/\D/g, '').slice(0, 5))
+                }}
+                className={`${inBox} font-[family-name:var(--font-heading)] text-[17px] font-bold tabular-nums`}
+              />
+              <span aria-hidden="true" className="font-[family-name:var(--font-heading)] text-[15px] font-bold text-[var(--color-foreground)]/70">W</span>
+            </div>
+            {/* Rappel du solde (M « Ton solde ») : celui de la coquille, relu à chaque navigation et après un achat ; le serveur reste juge (409). */}
+            <p id={mine ? `${id}-balance` : undefined} className={`min-h-[18px] ${hint}`}>
+              {mine && shop ? `${formatInt(shop.me.balance)}\u202fW disponibles` : ''}
+            </p>
+          </div>
+          {/* Envoi sur Entrée (un seul champ : soumission implicite) ; le panneau revient en page 0, les choix restent. Pas le texte de la
+              recherche de la Collection (règle 9). */}
+          <form role="search" onSubmit={(e) => filter(e, w)} className="row-span-3 grid min-w-0 grid-rows-subgrid">
+            <label htmlFor={`${sid}-q`} className={`${fieldLabel} self-end`}>{label}</label>
+            <div className={box}>
+              <Search aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-foreground)]/60" />
+              <input id={`${sid}-q`} type="search" name="q" placeholder="Titre ou catégorie" className={`${inBox} text-sm text-ellipsis`} />
+            </div>
+          </form>
+        </div>
+        <p className={`${hint} tabular-nums`}>
+          <b className="font-bold text-[var(--color-foreground)]">{formatInt(Number(wb[w]) || 0)}</b>
+          {` / ${formatInt(MAX_WB)}\u202fW au plus`}
+        </p>
         {s.items.length ? (
-          <ul className="divide-y divide-[var(--color-border)]">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-x-3 gap-y-4">
             {s.items.map((c) => {
-              const t = c.card.wikipedia_title
+              const face = faceOf(c)
+              const n = p[c.id] ?? 0
+              const lock = (s.pending.includes(c.id) || s.pending.includes(c.card_id)) && !parentCopies.includes(c.id)
+              const wish = !mine && wished.includes(c.card_id)
+              const mark = `${sid}-${c.id}`
               return (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span className="min-w-0 flex-1 text-sm">
-                    <span className="block font-medium wrap-anywhere">{t}</span>
-                    <span id={`${id}-${c.id}`} className="text-[var(--color-foreground)]/70">
-                      {`${c.snapshot_rarity} · ×${formatInt(c.count)}`}
-                      {/* M4-2 : marquée, toujours offrable (la seconde acceptation échouera si la première passe). */}
-                      {(s.pending.includes(c.id) || s.pending.includes(c.card_id)) && !parentCopies.includes(c.id) && (
-                        <span className="text-amber-600"> · Déjà dans un échange</span>
-                      )}
-                    </span>
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={c.count}
-                    aria-label={`Quantité de ${t}`}
-                    aria-describedby={`${id}-${c.id}`}
-                    value={draft?.id === c.id ? draft.text : String(p[c.id] ?? 0)}
-                    readOnly={sending}
-                    onChange={(e) => setQty(w, c.id, e.target.value, c.count)}
-                    onBlur={() => setDraft(null)}
-                    className={`${field} w-20`}
-                  />
+                <li key={c.id} className="grid content-start gap-1.5">
+                  <div className="@container relative">
+                    <Card card={face} size="scene" count={c.count} isShiny={c.is_shiny} />
+                    <PickBox
+                      label={`${mine ? 'Donner' : 'Demander'} ${face.wikipedia_title}`}
+                      checked={n > 0}
+                      off={sending}
+                      dim={false}
+                      describedBy={lock || wish ? mark : undefined}
+                      onToggle={() => setQty(w, c.id, n ? 0 : 1)}
+                    />
+                  </div>
+                  {/* Plusieurs exemplaires d'une pile cochée : le pas à pas (la maquette n'en prend qu'un). */}
+                  {n > 0 && c.count > 1 && (
+                    <div role="group" aria-label={`Quantité de ${face.wikipedia_title}`} className="flex items-center justify-center gap-1">
+                      <button type="button" aria-label="Un de moins" aria-disabled={n <= 1 || sending || undefined} onClick={() => { if (n > 1) setQty(w, c.id, n - 1) }} className={`${iconBtn} aria-disabled:opacity-50`}>
+                        <Minus className="size-4" />
+                      </button>
+                      <output className="min-w-10 text-center text-[13px] font-bold tabular-nums">{`${formatInt(n)} / ${formatInt(c.count)}`}</output>
+                      <button type="button" aria-label="Un de plus" aria-disabled={n >= c.count || sending || undefined} onClick={() => { if (n < c.count) setQty(w, c.id, n + 1) }} className={`${iconBtn} aria-disabled:opacity-50`}>
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
+                  )}
+                  {(lock || wish) && (
+                    // M4-2 : marquée, toujours offrable (la seconde acceptation échouera si la première passe).
+                    <p id={mark} className={`flex items-center justify-center gap-1 text-center text-[11.5px] leading-tight ${lock ? 'text-amber-600' : 'text-blue-400'}`}>
+                      {lock ? <Lock aria-hidden="true" className="size-3 shrink-0" /> : <Bookmark aria-hidden="true" className="size-3 shrink-0" />}
+                      {lock ? 'Déjà dans un échange' : 'Dans ta liste de souhaits'}
+                    </p>
+                  )}
                 </li>
               )
             })}
           </ul>
         ) : (
-          <p className="text-sm text-[var(--color-foreground)]/70">Aucune carte.</p>
+          <p className={hint}>Aucune carte.</p>
         )}
-        {(s.page + 1) * PAGE < s.total && (
-          <button type="button" aria-disabled={loading[w] || sending || undefined} onClick={() => more(w)} className={`${ghost} justify-center`}>
-            Charger la suite
-          </button>
-        )}
-        {/* Tous les choix, ceux hors des pages lues compris (contre-offre, filtre changé) (P18). */}
+        {/* E15 : des pages au lieu de « Charger la suite » ; les choix des autres pages restent (« Tes choix »). */}
+        <Pagination page={s.page} totalPages={Math.ceil(s.total / PAGE)} onPage={(page) => turn(w, page)} />
+        {/* Tous les choix, ceux hors de la page affichée compris (contre-offre, filtre, autre page) (P18). */}
         {chosen.length > 0 && (
           <ul data-picks aria-label="Tes choix" className="space-y-2 border-t border-[var(--color-border)] pt-3">
             {chosen.map((c, i) => (
               <li key={c} className="flex flex-wrap items-center justify-between gap-2">
-                <span id={`${id}-pick-${c}`} className="min-w-0 text-sm wrap-anywhere">{`${known.titleOf[c]} ×${formatInt(p[c])}`}</span>
-                <button type="button" aria-disabled={sending || undefined} aria-describedby={`${id}-pick-${c}`} onClick={() => remove(w, c, i)} className={ghost}>Retirer</button>
+                <span id={`${sid}-pick-${c}`} className="min-w-0 text-sm wrap-anywhere">{`${known.faces[c]?.wikipedia_title} ×${formatInt(p[c])}`}</span>
+                <button type="button" aria-disabled={sending || undefined} aria-describedby={`${sid}-pick-${c}`} onClick={() => remove(w, c, i)} className={ghost}>Retirer</button>
               </li>
             ))}
           </ul>
@@ -334,55 +431,146 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     )
   }
 
-  const ready = blocked || (head && sides) || failed
+  // Ce que donne un côté (M .recap-c) : ses cartes en piles (quatre au plus), « 1 carte + 20 W » ou « rien ».
+  const given = (w: Which, title: string) => {
+    const chosen = Object.keys(picks[w]).filter((c) => picks[w][c] > 0)
+    const gets = w === 'ask'
+    return (
+      <div className="flex min-w-0 items-center gap-3">
+        <ul aria-hidden="true" className="flex shrink-0 max-md:hidden">
+          {chosen.length ? chosen.slice(0, 4).map((c, i) => (
+            <li key={c} className={i ? '-ml-9' : ''}>{known.faces[c] && <Card card={known.faces[c]} size="mini" />}</li>
+          )) : <li className={`block ${SIZES.mini.root} border-2 border-dashed border-[var(--color-foreground)]/30`} />}
+          {chosen.length > 4 && <li className="-ml-6 self-center rounded-md bg-black/65 px-1.5 text-xs font-bold">{`+${formatInt(chosen.length - 4)}`}</li>}
+        </ul>
+        <div className="min-w-0">
+          <h3 className={`text-xs font-semibold tracking-[0.06em] uppercase wrap-anywhere max-md:text-[11px] ${gets ? 'text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'}`}>{title}</h3>
+          <p className="text-[13px] font-bold tabular-nums">{what(sideCount(picks[w]), Number(wb[w]) || 0)}</p>
+        </div>
+      </div>
+    )
+  }
+
+  const friend = head?.friend
+  const ready = blocked || failed || (head && (!withId || sides))
   return (
-    <div ref={root} data-ready={ready ? '' : undefined} className="space-y-6">
-      <PageHeader title={parentId ? 'Contre-offre' : 'Nouvel échange'} icon={entry.icon} />
+    <div ref={root} data-ready={ready ? '' : undefined} className="space-y-6 max-md:space-y-4">
+      <div className="space-y-2">
+        <BackLink href="/trades">Retour aux échanges</BackLink>
+        <PageHeader title={parentId ? 'Contre-offre' : 'Nouvel échange'} icon={entry.icon}>
+          <div className="flex min-w-0 items-center gap-2 max-md:w-full">
+            <HelpDialog>
+              <TradeRules />
+            </HelpDialog>
+            {head && (parentId && friend ? (
+              // Contre-offre : l'ami est celui de l'offre d'origine (M .ami-sel.fixe).
+              <p className="flex min-w-0 items-center gap-2.5 font-semibold">
+                <span aria-hidden="true" className="text-[var(--color-foreground)]/70">À</span>
+                <Avatar url={friend.avatar_url} name={friend.username} size="xs" />
+                <span className="min-w-0 wrap-anywhere">{friend.username}</span>
+              </p>
+            ) : (
+              // Choix de l'ami dans la liste (M .ami-sel) : un autre ami passe par ?with, ses choix repartent de zéro.
+              <label className={`${box} md:w-60 max-md:flex-1`}>
+                <span aria-hidden="true" className="font-semibold text-[var(--color-foreground)]/70">À</span>
+                {friend ? <Avatar url={friend.avatar_url} name={friend.username} size="xs" /> : <Users aria-hidden="true" className="size-5 shrink-0 text-[var(--color-foreground)]/70" />}
+                <select
+                  aria-label="Ami à qui proposer l'échange"
+                  value={friend?.id ?? ''}
+                  onChange={(e) => router.replace(`/trades/new?with=${e.target.value}`)}
+                  className={`${inBox} text-sm font-semibold`}
+                >
+                  {!friend && <option value="" disabled>Choisis un ami</option>}
+                  {head.friends.map((f) => <option key={f.id} value={f.id}>{f.username}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </PageHeader>
+        {/* Sous-titre (M .phead-sub, masqué au téléphone comme la maquette, où l'ami se lit dans la liste). */}
+        {friend && <p className="text-[15px] text-[var(--color-foreground)]/70 wrap-anywhere max-md:hidden">{`Échange avec ${friend.username}`}</p>}
+      </div>
       {blocked ? (
         <div className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
           <p className="text-sm">{blocked.text}</p>
           <Link ref={exit} href={blocked.href} className={link}>{blocked.label}</Link>
         </div>
-      ) : head && sides ? (
+      ) : head && !withId ? (
+        <div className="card-frame">
+          <Empty title={'À qui proposer l\'échange\u202f?'} art={<EmptyIcon icon={Users} />}>
+            Choisis un ami dans la liste pour voir ses cartes et les tiennes.
+          </Empty>
+        </div>
+      ) : head && friend && sides ? (
         <>
-          <p className="wrap-anywhere">{`Échange avec ${head.friend.username}`}</p>
-          <div className="grid gap-6 md:grid-cols-2">
-            {panel('offer', 'Tu offres', 'Filtrer mes cartes')}
-            {panel('ask', 'Tu demandes', 'Filtrer ses cartes')}
+          {head.parent && (
+            // Contre-offre (M .avis.contre) : l'offre à laquelle elle répond ; le détail de la phrase reste au bureau.
+            <Notice
+              kind="info"
+              icon={ArrowRightLeft}
+              action={<Link href={`/trades/${head.parent.id}`} className={`${link} shrink-0 self-center`}>Voir son offre</Link>}
+            >
+              {'En réponse à l\'offre de '}
+              <b>{friend.username}</b>
+              <span className="max-md:hidden">
+                {' ('}
+                <time dateTime={head.parent.created_at}>{formatAgo(head.parent.created_at)}</time>
+                {'). Change ce que tu veux puis envoie\u00a0: son offre passera en «\u00a0Contre-offre\u00a0»'}
+              </span>
+              .
+            </Notice>
+          )}
+          {/* Un côté à la fois au téléphone (M .side-tabs), les deux régions restent montées. */}
+          <Tabs<Which>
+            label="Côté de l'échange"
+            tabs={SIDES}
+            value={side}
+            onChange={setSide}
+            counts={{ ask: sideCount(picks.ask), offer: sideCount(picks.offer) }}
+            controls={{ ask: `${id}-ask`, offer: `${id}-offer` }}
+            className="lg:hidden"
+          />
+          {/* Ses cartes, les flèches, les miennes (M .pick-lay) ; un contrôle focalisé reste au-dessus du récapitulatif collé. isolate : les
+              z-index des tuiles (case, carte) restent dans ce bloc, sous le récapitulatif (z-10), lui-même sous les modales (z-50). */}
+          <div className="isolate grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)] [&_button]:scroll-mb-48 [&_input]:scroll-mb-48">
+            {panel('ask', friend)}
+            <Swap className="mt-4 size-10 max-lg:hidden" icon="size-5" />
+            {panel('offer', friend)}
           </div>
-          <div className="flex flex-wrap gap-4">
-            {(['offer', 'ask'] as const).map((w) => (
-              <label key={w} className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-                {w === 'offer' ? 'Wikibidous offerts' : 'Wikibidous demandés'}
-                {/* Chiffres seuls, 5 au plus (R:600) ; le plafond (MAX_WB) est celui du serveur (400 en alerte). Vide = 0. */}
-                <input
-                  inputMode="numeric"
-                  maxLength={5}
-                  autoComplete="off"
-                  placeholder="0"
-                  value={wb[w]}
-                  readOnly={sending}
-                  onChange={(e) => setAmount(w, e.target.value)}
-                  // maxLength couperait « 10 000 » collé avant le retrait de l'espace : le texte collé à la sélection, les chiffres seuls, puis les
-                  // 5 premiers ; un texte sans chiffre ne change rien.
-                  onPaste={(e) => {
-                    e.preventDefault()
-                    const t = e.currentTarget
-                    const clip = e.clipboardData.getData('text')
-                    if (!/\d/.test(clip)) return
-                    setAmount(w, (t.value.slice(0, t.selectionStart ?? 0) + clip + t.value.slice(t.selectionEnd ?? t.value.length)).replace(/\D/g, '').slice(0, 5))
-                  }}
-                  className={`${field} w-32`}
-                />
-              </label>
-            ))}
-          </div>
-          <div className="space-y-3">
-            <button type="button" aria-disabled={empty || sending || undefined} onClick={() => void send()} className={primary}>
-              {parentId ? 'Envoyer la contre-offre' : 'Proposer l\'échange'}
-            </button>
-            {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
-          </div>
+          {/* Récapitulatif collé en bas de main (M .recap) : ce que chacun donne, et l'envoi. */}
+          <section
+            aria-labelledby={`${id}-recap`}
+            className="sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-x-4 gap-y-2.5 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 shadow-[0_-18px_30px_-18px_rgb(0_0_0/0.9)] md:-mx-6 md:-mb-6 md:grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_auto] md:items-center md:px-6 md:pt-3.5 md:pb-4"
+          >
+            <div className="flex items-center gap-3 max-md:sr-only md:col-span-full">
+              <p id={`${id}-recap`} className="eyebrow shrink-0"><Layers />Récapitulatif</p>
+              <div className="min-w-0 flex-1">
+                <Notice kind="info" small>
+                  {`Rien n'est mis de côté\u00a0: les cartes et les W des deux côtés seront revérifiés quand ${friend.username} acceptera.`}
+                </Notice>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:contents">
+              <div className="grid min-w-24 flex-1 gap-1 md:contents">
+                {given('ask', `${friend.username} te donne`)}
+                <Swap className="size-9 max-md:hidden" icon="size-[18px]" />
+                {given('offer', 'Tu donnes')}
+              </div>
+              <button
+                type="button"
+                aria-disabled={empty || sending || undefined}
+                // Inactif sans carte : sa raison.
+                aria-describedby={empty ? `${id}-need` : undefined}
+                onClick={() => void send()}
+                className={`${playAgain} max-md:min-h-[52px] max-md:min-w-0 max-md:grow max-md:px-4 max-md:text-[17px]`}
+              >
+                <Send aria-hidden="true" className="size-[22px] shrink-0" />
+                {parentId ? 'Envoyer la contre-offre' : 'Proposer l\'échange'}
+              </button>
+            </div>
+            <p id={`${id}-need`} hidden>Ajoute au moins une carte.</p>
+            {error && <p role="alert" className="text-sm font-medium text-red-400 md:col-span-full">{error}</p>}
+          </section>
         </>
       ) : failed ? (
         <LoadError ref={retryButton} onRetry={retry} />

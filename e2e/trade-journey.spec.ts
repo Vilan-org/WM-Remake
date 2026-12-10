@@ -21,10 +21,16 @@ const bellLinks = (page: Page) => page.getByRole('dialog', { name: 'Notification
 const TRADE_URL = /\/trades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const titleOf = (copy: string) => sql(`select c.wikipedia_title from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 
-// Clavier seul : focus, puis Entrée, ou tout sélectionner et saisir.
+// Clavier seul : focus, puis Entrée, Espace sur une case, ou tout sélectionner et saisir.
 async function press(target: Locator) {
   await target.focus()
   await target.press('Enter')
+}
+// Case cochée au clavier (Espace), comme une case native.
+async function tick(target: Locator) {
+  await target.focus()
+  await target.press('Space')
+  await expect(target).toBeChecked()
 }
 async function typeIn(target: Locator, text: string) {
   await target.focus()
@@ -89,8 +95,8 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(trade)
     await expect(ap).toHaveURL(`/trades/new?with=${b.uid}`)
     await ready(ap)
-    await typeIn(offerPanel(ap).getByLabel(`Quantité de ${Z}`, { exact: true }), '1')
-    await typeIn(askPanel(ap).getByLabel(`Quantité de ${X}`, { exact: true }), '1')
+    await tick(askPanel(ap).getByRole('checkbox', { name: `Demander ${X}`, exact: true }))
+    await tick(offerPanel(ap).getByRole('checkbox', { name: `Donner ${Z}`, exact: true }))
     await typeIn(ap.getByLabel('Wikibidous offerts'), '10')
     await press(ap.getByRole('button', { name: 'Proposer l\'échange' }))
     await expect(ap).toHaveURL(TRADE_URL)
@@ -112,11 +118,11 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(counter)
     await expect(bp).toHaveURL(`/trades/new?with=${a.uid}&parent=${t1}`)
     await ready(bp)
-    await expect(askPanel(bp).getByLabel(`Quantité de ${Z}`, { exact: true })).toHaveValue('1')
-    await expect(offerPanel(bp).getByLabel(`Quantité de ${X}`, { exact: true })).toHaveValue('1')
+    await expect(askPanel(bp).getByRole('checkbox', { name: `Demander ${Z}`, exact: true })).toBeChecked()
+    await expect(offerPanel(bp).getByRole('checkbox', { name: `Donner ${X}`, exact: true })).toBeChecked()
     await expect(bp.getByLabel('Wikibidous demandés')).toHaveValue('10')
-    await typeIn(offerPanel(bp).getByLabel(`Quantité de ${Y}`, { exact: true }), '1')
-    await expect(offerPanel(bp).getByRole('heading')).toHaveText('Tu offres (2/100)')
+    await tick(offerPanel(bp).getByRole('checkbox', { name: `Donner ${Y}`, exact: true }))
+    await expect(offerPanel(bp).getByRole('heading', { level: 2 })).toHaveText('Tu offres (2/100)')
     await press(bp.getByRole('button', { name: 'Envoyer la contre-offre' }))
     await expect(bp).toHaveURL(TRADE_URL)
     const t2 = new URL(bp.url()).pathname.split('/')[2]
