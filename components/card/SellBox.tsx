@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
-import type { MineLists } from '@/components/market/types'
+import type { Mine } from '@/components/market/types'
 import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
@@ -19,8 +19,6 @@ const DURATIONS = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], [3
 const UNSURE = 'La mise aux enchères n\'a pas été confirmée\u00a0: la carte est peut-être déjà en vente. Relance-la telle quelle pour le savoir.'
 
 type Sale = { base: number; duration: number }
-// GET /api/marketplace/mine (wm.market_mine) : ventes en cours et plafond du joueur (gratuit ou Pro).
-type Mine = Pick<MineLists, 'sellingCount' | 'maxConcurrentAuctions'>
 
 // Le serveur rejoue par (joueur, clé) sans lire le corps : une clé par corps entier et par taille de la pile (escrow_put garde l'id de la pile).
 // Hors du composant : après une issue inconnue, la relance à l'identique rejoue la réponse même si la boîte ou la modale a été fermée.

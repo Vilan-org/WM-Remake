@@ -9,7 +9,7 @@ export function Bubble({ mine, name, content, at, children }: { mine: boolean; n
       <div className={`min-w-0 max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'bg-[var(--color-accent)]/15' : 'bg-[var(--color-surface-light)]'}`}>
         {children}
         <p className="whitespace-pre-wrap wrap-anywhere text-sm">
-          <span className="sr-only">{mine ? 'Toi : ' : `${name} : `}</span>
+          <span className="sr-only">{mine ? 'Toi\u00a0: ' : `${name}\u00a0: `}</span>
           {content}
         </p>
         <time dateTime={at} className="mt-1 block text-right text-xs text-[var(--color-foreground)]/70">{formatTime(at)}</time>

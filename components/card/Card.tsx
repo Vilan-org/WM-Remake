@@ -170,17 +170,17 @@ export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff,
             </Link>
           )}
           {/* svg puis span.font-bold, côte à côte (R§6.4) : l'étiquette sr-only passe avant l'icône. Stat inconnue (carte d'un échange, sans
-              ses stats avant la Task 21) : « — », jamais un 0 inventé. */}
+              ses stats avant la Task 21) : « — », jamais un 0 inventé, caché aux lecteurs d'écran, qui lisent « ATK inconnue ». */}
           <div className={`flex w-full items-center justify-between border-t border-black/20 pt-1 py-1 ${s.stats}`}>
             <span className="inline-flex items-center gap-1">
-              <span className="sr-only">ATK</span>
+              <span className="sr-only">{card.atk == null ? 'ATK inconnue' : 'ATK'}</span>
               <Swords className={`${s.icon} text-red-800`} />
-              <span className="font-bold text-black/90 tabular-nums">{card.atk == null ? '—' : formatInt(card.atk)}</span>
+              <span className="font-bold text-black/90 tabular-nums" aria-hidden={card.atk == null || undefined}>{card.atk == null ? '—' : formatInt(card.atk)}</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="sr-only">DEF</span>
+              <span className="sr-only">{card.def == null ? 'DEF inconnue' : 'DEF'}</span>
               <Shield className={`${s.icon} text-blue-800`} />
-              <span className="font-bold text-black/90 tabular-nums">{card.def == null ? '—' : formatInt(card.def)}</span>
+              <span className="font-bold text-black/90 tabular-nums" aria-hidden={card.def == null || undefined}>{card.def == null ? '—' : formatInt(card.def)}</span>
             </span>
           </div>
         </div>

@@ -7,6 +7,7 @@ import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type Reac
 import { Card } from '@/components/card/Card'
 import { Bubble } from '@/components/dms/Bubble'
 import type { Thread } from '@/components/dms/types'
+import type { Mine } from '@/components/market/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { useShop } from '@/components/shop/ShopProvider'
 import { navEntry } from '@/components/shell/nav'
@@ -34,7 +35,7 @@ const entry = navEntry('/trades')
 // Phrase de fin d'une offre close (M echange, FIN), selon que le joueur l'a reçue ; `p` : l'autre joueur. Seul le destinataire d'une
 // offre peut y répondre par une contre-offre (1720_wm_trade_create.sql).
 const END: Record<Exclude<TradeStatus, 'pending'>, (received: boolean, p: string) => string> = {
-  accepted: (r, p) => `${r ? 'Tu as accepté cette offre' : `${p} a accepté ton offre`} : les cartes et les W ont changé de main.`,
+  accepted: (r, p) => `${r ? 'Tu as accepté cette offre' : `${p} a accepté ton offre`}\u00a0: les cartes et les W ont changé de main.`,
   declined: (r, p) => (r ? 'Tu as refusé cette offre.' : `${p} a refusé ton offre.`),
   cancelled: (r, p) => (r ? `${p} a annulé son offre.` : 'Tu as annulé cette offre avant sa réponse.'),
   countered: (r, p) => `${r ? 'Tu as répondu' : `${p} a répondu`} à cette offre par une contre-offre.`,
@@ -52,7 +53,7 @@ function Notice({ kind, children }: { kind: keyof typeof NOTICE; children: React
   return (
     <div role={kind === 'sale' ? 'alert' : undefined} className={`flex gap-2.5 rounded-[14px] px-3.5 py-3 text-[13.5px] leading-[1.45] text-[var(--color-foreground)]/80 [&_b]:font-semibold [&_b]:text-[var(--color-foreground)] ${box}`}>
       <Icon aria-hidden="true" className={`mt-px size-[19px] shrink-0 ${tone}`} />
-      <p className="min-w-0 flex-1">{children}</p>
+      <p className="min-w-0 flex-1 wrap-anywhere">{children}</p>
     </div>
   )
 }
@@ -63,7 +64,7 @@ const titles = (ts: string[]) => ts.map((t, i) => (
 ))
 
 // Mes copies parties au marché (M avis.err) : un élément de mon côté dont la copie n'a plus assez d'unités dans ma collection (RLS de
-// user_cards : les miennes seulement), alors qu'une de mes ventes en cours porte sa carte. Le verrou d'échange interdit d'ordinaire cette
+// user_cards : les miennes seulement), alors qu'une de mes ventes en cours porte cette pile (auctions.user_card_id, 1700). Le verrou d'échange interdit d'ordinaire cette
 // vente ; si elle a eu lieu, l'acceptation échouera (« Vous ne possédez pas cette carte ») : annulée, la vente rendrait la copie sous un
 // autre id (M3-7). Une lecture en échec ne dit rien : le serveur revérifie tout à l'acceptation.
 async function soldTitles(mine: TradeItem[]): Promise<string[]> {
@@ -75,9 +76,9 @@ async function soldTitles(mine: TradeItem[]): Promise<string[]> {
   const held = new Map((data as { id: string; count: number }[]).map((r) => [r.id, r.count]))
   const short = mine.filter((i) => (held.get(i.user_card_id) ?? 0) < need.get(i.user_card_id)!)
   if (!short.length) return []
-  const r = await api<{ auctions?: { card_id: string }[] } | null>('/api/marketplace/mine').catch(() => null)
-  const sold = new Set(r?.auctions?.map((a) => a.card_id))
-  return [...new Set(short.filter((i) => sold.has(i.card_id)).map((i) => i.card.wikipedia_title))]
+  const r = await api<Mine | null>('/api/marketplace/mine').catch(() => null)
+  const sold = new Set(Array.isArray(r?.auctions) ? r.auctions.map((a) => a.user_card_id) : [])
+  return [...new Set(short.filter((i) => sold.has(i.user_card_id)).map((i) => i.card.wikipedia_title))]
 }
 
 // /trades/[id] (M4-15, M6c : M echange) : retour, en-tête et son aide, sous-titre (contre-offre ↔ origine, date, statut focalisable),
@@ -140,7 +141,7 @@ export function TradeClient() {
 
   const readChat = (peerId: string) => api<Thread | null>(`/api/chat/${peerId}`).then(
     (r) => {
-      if (!r?.messages) return setChatFailed(true)
+      if (!Array.isArray(r?.messages) || !r.peer) return setChatFailed(true)
       setChat(r)
       setChatFailed(false)
     },
@@ -157,7 +158,7 @@ export function TradeClient() {
   const checkSale = useEffectEvent(() => {
     if (!trade || !uid) return
     const t = trade
-    void soldTitles(t.items.filter((i) => i.offered_by === uid)).then((titles) => setSold({ id: t.id, titles }))
+    void soldTitles(t.items.filter((i) => i.offered_by === uid)).catch((): string[] => []).then((titles) => setSold({ id: t.id, titles }))
   })
   const saleFor = pending && uid ? trade.id : null
   useEffect(() => {
@@ -329,6 +330,7 @@ export function TradeClient() {
                   <div className="mb-3">
                     <ReadError onRetry={() => {
                       chatRetried.current = true
+                      setChatFailed(false)
                       void readChat(peer.id)
                     }}
                     >
@@ -394,7 +396,7 @@ function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined;
   ].map((s) => ({ ...s, items: t.items.filter((i) => i.offered_by === s.who.id), sens: sensOf(t, s.who.id, me) }))
   const several = sides.some((s) => s.items.length > 1)
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-x-3 gap-y-3.5 max-md:grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)] max-md:gap-1 ${several ? 'md:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] md:gap-x-2' : ''}`}>
+    <div className={`@container grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-x-3 gap-y-3.5 max-md:grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)] max-md:gap-1 ${several ? 'md:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] md:gap-x-2' : ''}`}>
       {sides.map((s) => (
         <Fragment key={s.col}>
           <div className={`${s.col} row-start-1 flex min-h-11 min-w-0 items-center gap-2.5 justify-self-center max-md:min-h-0 max-md:items-start max-md:gap-2 max-md:justify-self-start`}>
@@ -430,10 +432,11 @@ function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined;
           </div>
         </Fragment>
       ))}
-      {/* Les flèches de l'original (lucide arrow-left-right, R§6.8) dans leur rond (M .scene .swap), décoratives. */}
+      {/* Les flèches de l'original (lucide arrow-left-right, R§6.8) dans leur rond (M .scene .swap), décoratives. Au téléphone, calées sur
+          la grille même (100cqi, moins sa colonne de 28 px et ses deux écarts de 4 px) : les marges de la coquille n'y entrent pas. */}
       <div
         aria-hidden="true"
-        className={`col-start-2 row-start-2 grid place-items-center self-start ${several ? 'mt-[76px]' : 'mt-[109px]'} max-md:mt-[calc(min(160px,(100vw_-_92px)/2)*0.7_-_18px)]`}
+        className={`col-start-2 row-start-2 grid place-items-center self-start ${several ? 'mt-[76px]' : 'mt-[109px]'} max-md:mt-[calc(min(160px,(100cqi_-_36px)/2)*0.7_-_18px)]`}
       >
         <span className={`grid size-14 place-items-center rounded-full bg-[var(--color-background)] text-[var(--color-accent-light)] shadow-[inset_0_0_0_2px_rgb(52_211_153/0.45),0_0_24px_-6px_rgb(52_211_153/0.5)] ${several ? 'md:size-11' : ''} max-md:relative max-md:z-[1] max-md:-mx-1 max-md:size-9`}>
           <ArrowLeftRight className="size-[26px] max-md:size-5" />
@@ -455,16 +458,16 @@ function Notices({ trade: t, me, peer, sold }: { trade: Trade; me: string; peer:
       {sold.length > 0 && (
         <Notice kind="sale">
           {titles(sold)}
-          {` ${sold.length > 1 ? 'sont' : 'est'} en vente au marché et tu n'en as plus d'autre copie : l'échange échouera s'il est accepté.`}
+          {` ${sold.length > 1 ? 'sont' : 'est'} en vente au marché et tu n'en as plus d'autre copie\u00a0: l'échange échouera s'il est accepté.`}
         </Notice>
       )}
       {mine.length > 0 ? (
         <Notice kind="lock">
           {titles(mine)}
-          {` ${many ? 'sont verrouillées' : 'est verrouillée'} tant que cette offre est en attente : tu ne peux ni ${many ? 'les' : 'la'} vendre ni ${many ? 'les' : 'la'} défausser. Rien n'est mis de côté pour autant : ${wb ? 'tes cartes et tes W sont revérifiés' : 'tes cartes sont revérifiées'} quand ${qui}.`}
+          {` ${many ? 'sont verrouillées' : 'est verrouillée'} tant que cette offre est en attente\u00a0: tu ne peux ni ${many ? 'les' : 'la'} vendre ni ${many ? 'les' : 'la'} défausser. Rien n'est mis de côté pour autant\u00a0: ${wb ? 'tes cartes et tes W sont revérifiés' : 'tes cartes sont revérifiées'} quand ${qui}.`}
         </Notice>
       ) : wb > 0 && (
-        <Notice kind="info">{`Tes ${formatInt(wb)} W ne sont pas mis de côté : ils sont revérifiés quand ${qui}.`}</Notice>
+        <Notice kind="info">{`Tes ${formatInt(wb)}\u202fW ne sont pas mis de côté\u00a0: ils sont revérifiés quand ${qui}.`}</Notice>
       )}
     </>
   )

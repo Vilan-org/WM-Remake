@@ -914,10 +914,11 @@ main :has(> section.ceremony) > :has(> h1) {
 @layer components {
   .duel {
     @apply relative isolate grid gap-[18px] overflow-hidden rounded-[20px] border border-[var(--color-accent)]/30 px-5 pt-4 pb-5 max-md:-mx-1 max-md:gap-3.5 max-md:px-3 max-md:py-3.5;
-    background:
+    /* Voiles sur le fond de base : .trade-scene ne redonne qu'eux. */
+    --duel-glow:
       radial-gradient(70% 90% at 50% 0%, rgb(248 113 113 / 0.1), transparent 65%),
-      radial-gradient(60% 80% at 50% 100%, rgb(52 211 153 / 0.1), transparent 70%),
-      linear-gradient(180deg, #18201c, #121614);
+      radial-gradient(60% 80% at 50% 100%, rgb(52 211 153 / 0.1), transparent 70%);
+    background: var(--duel-glow), linear-gradient(180deg, #18201c, #121614);
   }
   .vs-c {
     container-type: inline-size;
@@ -1172,12 +1173,11 @@ main :has(> section.ceremony) > :has(> h1) {
 }
 
 /* Face-à-face du détail d'un échange (M .scene, ecran-echanges.css) : le cadre du duel (.duel, même bord, rayon, marges et voiles au
-   téléphone), éclairé d'émeraude en haut à gauche et d'or en bas à droite. Posée avec .duel, après lui : son fond l'emporte. */
+   téléphone), éclairé d'émeraude en haut à gauche et d'or en bas à droite. Posée avec .duel, après lui : ses voiles l'emportent. */
 @layer components {
   .trade-scene {
-    background:
+    --duel-glow:
       radial-gradient(60% 90% at 25% 0%, rgb(52 211 153 / 0.1), transparent 65%),
-      radial-gradient(60% 90% at 75% 100%, rgb(252 211 77 / 0.06), transparent 70%),
-      linear-gradient(180deg, #18201c, #121614);
+      radial-gradient(60% 90% at 75% 100%, rgb(252 211 77 / 0.06), transparent 70%);
   }
 }

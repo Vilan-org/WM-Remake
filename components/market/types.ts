@@ -63,5 +63,8 @@ export type MineLists = {
   maxConcurrentAuctions: number
 }
 
+// GET /api/marketplace/mine (wm.market_mine) : ventes en cours du joueur (carte et pile vendue) et son plafond (gratuit ou Pro).
+export type Mine = Pick<MineLists, 'sellingCount' | 'maxConcurrentAuctions'> & { auctions: Pick<Auction, 'id' | 'card_id' | 'user_card_id'>[] }
+
 // Face figée à la mise en vente (P30, R§4.2) : card.rarity est la rareté du catalogue, que catalog_merge réécrit.
 export const auctionFace = (a: Auction): CardFace => ({ ...a.card, rarity: a.snapshot_rarity, atk: a.snapshot_atk, def: a.snapshot_def })

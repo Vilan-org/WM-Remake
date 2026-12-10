@@ -283,6 +283,53 @@ test('détail : le destinataire voit « Message à <initiateur> », l\'initiateu
   await expect(message).toHaveAttribute('href', `/dms?with=${other.uid}`)
 })
 
+test('aparté « Avec X » : « Ami », ses deux derniers messages, « Message à X » en lien seul ; sans message, en bouton ; fil en échec (500, 200 illisible, sans tableau) puis « Réessayer », le focus sur « Avec X »', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login)
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content, created_at) values (:'me', :'o', 'Premier mot', now() - interval '3 minutes'),
+(:'o', :'me', 'Deuxième mot', now() - interval '2 minutes'), (:'me', :'o', 'Troisième mot', now() - interval '1 minute')`, { me: me.uid, o: other.uid })
+  const id = proposeTrade(other, me, [theirs[0], mine[0]])
+  const aside = page.getByRole('region', { name: `Avec ${other.username}` })
+  const last = aside.getByRole('list', { name: `Derniers messages avec ${other.username}` }).getByRole('listitem')
+  const message = aside.getByRole('link', { name: `Message à ${other.username}` })
+  await open(page, `/trades/${id}`)
+  await expect(aside.locator('small')).toHaveText('Ami')
+  // Les deux derniers, l'auteur lu avant le texte ; un fil non vide : le lien seul, à la flèche.
+  await expect(last).toHaveCount(2)
+  await expect(last.first()).toContainText(`${other.username} : Deuxième mot`)
+  await expect(last.last()).toContainText('Toi : Troisième mot')
+  await expect(aside).not.toContainText('Premier mot')
+  await expect(message).toHaveAttribute('href', `/dms?with=${other.uid}`)
+  await expect(message.locator('svg.lucide-arrow-right')).toHaveCount(1)
+
+  const failed = `Tes derniers messages avec ${other.username} n'ont pas pu être chargés.`
+  for (const [label, reply] of [
+    ['500', { status: 500 }],
+    ['200 illisible', { status: 200, body: 'x' }],
+    ['200 sans tableau', { status: 200, contentType: 'application/json', body: '{"messages":"x"}' }],
+  ] as const) {
+    await routeOnce(page, `**/api/chat/${other.uid}`, (r) => r.fulfill(reply))
+    await open(page, `/trades/${id}`)
+    await expect(aside.getByRole('alert'), label).toHaveText(failed)
+    // L'échange reste lu ; « Message à X » reste, en bouton.
+    await expect(status(page), label).toHaveText('En attente')
+    await expect(message.locator('svg.lucide-message-circle'), label).toHaveCount(1)
+    const retry = aside.getByRole('button', { name: 'Réessayer' })
+    await expect(retry, label).toHaveAccessibleDescription(failed)
+    await retry.click()
+    await expect(last, label).toHaveCount(2)
+    await expect(aside.getByRole('heading', { level: 2 }), label).toBeFocused()
+    expect(await onBody(page), label).toBe(false)
+  }
+
+  // Aucun message : pas de liste, « Message à X » en bouton (icône du fil).
+  const third = player()
+  befriend(me, third)
+  await open(page, `/trades/${proposeTrade(third, me, [giveCopies(third, 'C', 1)[0], mine[1]])}`)
+  const empty = page.getByRole('region', { name: `Avec ${third.username}` })
+  await expect(empty.getByRole('list')).toHaveCount(0)
+  await expect(empty.getByRole('link', { name: `Message à ${third.username}` }).locator('svg.lucide-message-circle')).toHaveCount(1)
+})
+
 test('accepté ailleurs entre la lecture et le clic : « Accepter » → le refus en alerte, puis le statut relu', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   const id = proposeTrade(other, me, [theirs[0], mine[0]])
@@ -474,7 +521,7 @@ test('avertissements : ma seule copie partie au marché → l\'alerte de vente (
   const other = player({ balance: 1000 })
   befriend(me, other)
   const [mine, kept] = giveCopies(me, 'PC', 2)
-  const theirs = giveCopies(other, 'C', 3)
+  const theirs = giveCopies(other, 'C', 4)
   const sold = proposeTrade(other, me, [theirs[0], mine])
   const title = titleOf(mine)
   // Le verrou d'échange refuse la vente d'une carte promise (M4-2) : l'offre passe un instant échue, la copie part au marché (séquestre,
@@ -489,6 +536,20 @@ update public.trades set expires_at = now() + interval '1 day' where id = :'id'`
   await open(page, `/trades/${proposeTrade(other, me, [theirs[1], kept])}`)
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
   await expect(page.locator('main')).toContainText('est verrouillée tant que cette offre est en attente')
+
+  // Ma pile engagée partie hors de ma collection, une autre copie de la même carte en vente : la vente ne porte pas cette pile
+  // (auctions.user_card_id), pas d'alerte.
+  const card = makeCard(`Zz vente e2e ${randomUUID()}`, 'PC')
+  cards.push(card)
+  const promised = sql(`select id from wm.grant_copy(:'u', :'card', false)`, { u: me.uid, card })
+  const twin = proposeTrade(other, me, [theirs[3], promised])
+  sql(`update public.trades set expires_at = now() - interval '1 minute' where id = :'id';
+select wm.create_auction(:'u', (wm.grant_copy(:'u', :'card', false)).id, 10, 60) \\g /dev/null
+update public.user_cards set user_id = :'o' where id = :'c';
+update public.trades set expires_at = now() + interval '1 day' where id = :'id'`, { id: twin, u: me.uid, card, c: promised, o: other.uid })
+  await open(page, `/trades/${twin}`)
+  await expect(page.locator('main')).toContainText('est verrouillée tant que cette offre est en attente')
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
 
   await open(page, `/trades/${proposeTrade(me, other, [theirs[2]], { iwb: 60 })}`)
   await expect(page.getByRole('region', { name: 'Contenu de l\'offre' })).toContainText(`Tes 60 W ne sont pas mis de côté : ils sont revérifiés quand ${other.username} accepte.`)
@@ -732,6 +793,11 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   await expect(page.locator('main')).toContainText(`De ${long.username} à ${me.username}`)
   await fits()
   await big(actions(page), 3)
+  // Flèche à 0,7 × la largeur de la carte depuis son haut (comme au bureau), calée sur la grille et non sur les marges de la coquille.
+  const scene = page.getByRole('region', { name: 'Contenu de l\'offre' })
+  const face = (await scene.locator('div[class*="glow-"]').first().boundingBox())!
+  const arrow = (await scene.locator('svg.lucide-arrow-left-right').boundingBox())!
+  expect(Math.abs(arrow.y + arrow.height / 2 - (face.y + 0.7 * face.width))).toBeLessThan(1)
 })
 
 // Composer /trades/new (P18) : panneaux « Tu offres » (mes copies, des PC) et « Tu demandes » (celles de l'ami, des C), sélecteurs bornés
