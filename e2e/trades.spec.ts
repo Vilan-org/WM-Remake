@@ -1165,6 +1165,53 @@ test('sans ?with : l\'ami se choisit dans la liste (« Choisis un ami »), aucun
   await expect(offerPanel(page).getByRole('heading', { level: 2 })).toHaveText('Tu offres (0/100)')
 })
 
+test('« Proposer un échange » sans rechargement (Activity garde /trades/new) : après une contre-offre, puis après un échange ordinaire, la liste des amis (« Choisis un ami »), ni l\'ancienne composition ni « déjà traité »', async ({ page, login }) => {
+  const { me, other, mine, theirs } = await friends(login, 2)
+  const parent = proposeTrade(other, me, [theirs[0], mine[0]])
+  await open(page, `/trades/new?with=${other.uid}&parent=${parent}`)
+  await page.getByRole('button', { name: 'Envoyer la contre-offre' }).click()
+  await expect(page).toHaveURL(TRADE_URL)
+  // Par les liens de l'app : le détail, la liste, puis la composition gardée (cachée) par Activity.
+  const fresh = async () => {
+    await page.getByRole('link', { name: 'Retour aux échanges' }).click()
+    await expect(page).toHaveURL('/trades')
+    await page.locator('main').getByRole('link', { name: 'Proposer un échange', exact: true }).click()
+    await expect(page).toHaveURL('/trades/new')
+    await expect(page.locator('main').getByRole('heading', { level: 1 })).toHaveText('Nouvel échange')
+    await expect(page.getByRole('combobox', { name: FRIEND_PICKER })).toHaveValue('')
+    await expect(page.locator('main').getByText('À qui proposer l\'échange\u202f?', { exact: true })).toBeVisible()
+    await expect(page.locator('main').getByText('Cet échange n\'est plus en attente (déjà traité)').filter({ visible: true })).toHaveCount(0)
+    await expect(page.locator('main').getByText(`Échange avec ${other.username}`).filter({ visible: true })).toHaveCount(0)
+    await expect(offerPanel(page)).toHaveCount(0)
+  }
+  await fresh()
+  await page.getByRole('combobox', { name: FRIEND_PICKER }).selectOption(other.uid)
+  await take(page, theirs[1]).check()
+  await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
+  await expect(page).toHaveURL(TRADE_URL)
+  await fresh()
+})
+
+test('liste des amis au clavier : deux flèches sur la liste fermée → le premier puis le deuxième ami (?with), la liste garde le focus pendant que la composition remonte dessous', async ({ page, login }) => {
+  const { me, other } = await friends(login, 1)
+  const second = player()
+  befriend(me, second)
+  await open(page, '/trades/new')
+  const picker = page.getByRole('combobox', { name: FRIEND_PICKER })
+  const ids = await picker.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+  expect([ids[0], ...ids.slice(1).sort()]).toEqual(['', ...[other.uid, second.uid].sort()])
+  await picker.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page).toHaveURL(`/trades/new?with=${ids[1]}`)
+  await expect(picker).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page).toHaveURL(`/trades/new?with=${ids[2]}`)
+  await expect(picker).toHaveValue(ids[2])
+  await expect(offerPanel(page)).toBeVisible()
+  await expect(page.locator('main')).toContainText(`Échange avec ${ids[2] === other.uid ? other.username : second.username}`)
+  await expect(picker).toBeFocused()
+})
+
 test('sans ?with et sans ami : « Vous devez être amis pour échanger » et « Amis »', async ({ page, login }) => {
   const me = await login()
   trash.push(me.uid)
@@ -1261,8 +1308,10 @@ test('clé gardée (M4-8) : POST passé au serveur puis 503, l\'incertitude dite
   expect(sql(`select count(*) from public.trades where initiator_id = :'me'`, { me: me.uid })).toBe('1')
 })
 
-test('envoi en vol : case, pas à pas, « Retirer », wikibidous et filtre figés pendant le POST ; le 503 qui suit vaut pour le corps envoyé, la relance garde sa clé, un seul échange', async ({ page, login }) => {
+test('envoi en vol : case, pas à pas, « Retirer », wikibidous, filtre et liste des amis figés pendant le POST ; le 503 qui suit vaut pour le corps envoyé, la relance garde sa clé, un seul échange', async ({ page, login }) => {
   const { me, other, mine } = await friends(login, 1)
+  const second = player()
+  befriend(me, second)
   sql(`update public.user_cards set count = 2 where id = :'c'`, { c: mine[0] })
   const keys: string[] = []
   page.on('request', (r) => { if (posts(r)) keys.push(r.headers()['idempotency-key'] ?? '') })
@@ -1288,6 +1337,15 @@ test('envoi en vol : case, pas à pas, « Retirer », wikibidous et filtre figé
   await expect(box).toHaveAttribute('aria-disabled', 'true')
   await expect(more).toHaveAttribute('aria-disabled', 'true')
   await expect(wb).toHaveAttribute('readonly', '')
+  // Un autre ami remonterait la composition et perdrait l'issue de l'envoi : la liste reste sur le sien. Au clavier (selectOption refuse
+  // les options d'une liste aria-disabled) : l'une des deux flèches mène à l'autre ami, quel que soit l'ordre.
+  const picker = page.getByRole('combobox', { name: FRIEND_PICKER })
+  await expect(picker).toHaveAttribute('aria-disabled', 'true')
+  await picker.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowUp')
+  await expect(picker).toHaveValue(other.uid)
+  await expect(page).toHaveURL(`/trades/new?with=${other.uid}`)
   // Au clavier : fill et check attendraient un champ modifiable.
   await box.focus()
   await page.keyboard.press('Space')
@@ -1340,7 +1398,7 @@ test('composer à 360 px, ami au pseudo de 24 caractères et carte au titre long
   await expect(page.getByRole('button', { name: 'Proposer l\'échange' })).toBeInViewport()
   const check = async () => {
     await noSideScroll(page)
-    const targets = page.locator('main').locator('input:not([type=checkbox]), button, label:has(> span > input[type=checkbox])').filter({ visible: true })
+    const targets = page.locator('main').locator('input:not([type=checkbox]), select, button, label:has(> span > input[type=checkbox])').filter({ visible: true })
     expect(await targets.count()).toBeGreaterThan(6)
     for (const target of await targets.all()) {
       const box = (await target.boundingBox())!

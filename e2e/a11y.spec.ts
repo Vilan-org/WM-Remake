@@ -662,18 +662,31 @@ test('axe /trades/<id> : détail d\'une offre reçue, ses actions', async ({ pag
   }
 })
 
-test('axe /trades/new?with=<id> : deux panneaux garnis, une copie engagée, un choix', async ({ page, login }) => {
+test('axe /trades/new : l\'ami à choisir ; ?with=<id> : deux panneaux garnis, une copie engagée, un choix, puis les onglets du téléphone ; la contre-offre (bandeau, ami figé)', async ({ page, login }) => {
   const me = await login()
   const friend = makePlayer()
   try {
     befriend(me, friend)
     trade(me, friend)
+    await page.goto('/trades/new')
+    await page.locator(READY['/trades/new']).waitFor()
+    await expect(page.getByRole('combobox', { name: 'Ami à qui proposer l\'échange' })).toHaveValue('')
+    await expectNoSeriousViolations(page)
     await page.goto(`/trades/new?with=${friend.uid}`)
     await page.locator(READY['/trades/new']).waitFor()
     await expect(page.locator('main').getByText('Déjà dans un échange')).toBeVisible()
     await expectNoSeriousViolations(page)
     await page.getByRole('region', { name: /^Tu demandes/ }).getByRole('checkbox').check()
     await expect(page.getByRole('list', { name: 'Tes choix' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('tablist', { name: 'Côté de l\'échange' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    // Taille par défaut de Playwright.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto(`/trades/new?with=${friend.uid}&parent=${trade(friend, me)}`)
+    await page.locator(READY['/trades/new']).waitFor()
+    await expect(page.locator('main')).toContainText(`En réponse à l'offre de ${friend.username}`)
     await expectNoSeriousViolations(page)
   } finally {
     sql(`delete from auth.users where id in (:'me', :'f')`, { me: me.uid, f: friend.uid })

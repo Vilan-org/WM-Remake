@@ -1866,3 +1866,22 @@ test('première lecture en échec, focus sur « Réessayer », puis le poll lit 
   await expect(page.locator('main h1')).toHaveText(gone)
   await expect(page.locator('main').getByRole('link', { name: 'Retour aux batailles' })).toBeFocused()
 })
+
+test('aide « Comment ça marche ? » au téléphone, pendant le choix des cartes : la feuille passe au-dessus du pied collé (.dock, sous les modales)', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const id = accepted(friend, me)
+  copies(me, 6)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, id)
+  await expect(validate(page)).toBeInViewport()
+  await page.locator('main').getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'La bataille' })
+  // Essai de clic : Playwright refuse un élément recouvert par un autre (ici, le pied collé, s'il passait devant la feuille).
+  const parts = help.locator('p, li, button').filter({ visible: true })
+  expect(await parts.count()).toBeGreaterThan(3)
+  for (const part of await parts.all()) await part.click({ trial: true, timeout: 3000 })
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await expect(help).toHaveCount(0)
+})

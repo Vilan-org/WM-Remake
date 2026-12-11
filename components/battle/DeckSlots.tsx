@@ -82,7 +82,7 @@ export function DeckSlots({ against, busy, onSubmit }: { against: string; busy: 
         <Loading label="Chargement de la collection" />
       ) : shown.length ? (
         <>
-          <ul ref={grid} className="flex flex-wrap justify-center gap-3 [&_input]:scroll-mb-64">
+          <ul ref={grid} className="isolate flex flex-wrap justify-center gap-3 [&_input]:scroll-mb-64">
             {shown.map((c) => {
               const checked = picked.some((x) => x.card_id === c.card_id)
               const lock = full && !checked
@@ -105,8 +105,9 @@ export function DeckSlots({ against, busy, onSubmit }: { against: string; busy: 
         <p className={hint}>Aucune carte.</p>
       )}
       <p id={`${id}-full`} hidden>{'Tu as tes 3 cartes\u00a0: décoche-en une pour en changer.'}</p>
-      {/* Pied collé en bas de la zone qui défile (M .tray) : les cartes retenues, les PV en direct, la validation. */}
-      <div className="sticky bottom-0 z-[60] -mx-4 grid gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:-mx-6 md:px-6 max-sm:-mx-3 max-sm:px-3">
+      {/* Pied collé en bas de la zone qui défile (M .tray, .dock) : les cartes retenues, les PV en direct, la validation ; dans le cadre de
+          l'arène, dont il reprend la marge au téléphone (max-sm). */}
+      <div className="dock grid gap-3 max-sm:-mx-3 max-sm:px-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <ul aria-label="Cartes retenues" className="flex gap-2">
             {[0, 1, 2].map((n) => (

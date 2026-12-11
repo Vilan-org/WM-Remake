@@ -2,7 +2,7 @@
 
 import { ArrowRightLeft, Bookmark, Layers, Lock, Minus, Plus, Search, Send, Users } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
@@ -67,30 +67,96 @@ const readPage = (owner: string | null, q: string, page: number) =>
   readCollection({ ...(owner === null ? {} : { owned_by: owner }), ...(q ? { q } : {}), page: String(page), limit: String(PAGE) })
 // card_id des cartes de l'ami qui sont dans ma liste de souhaits (wishlisted_by, 1710_wm_friends.sql).
 // shortcut: 50 copies au plus (plafond de wm.my_collection) ; au-delà, des marques manquent : lire la suite si une liste de souhaits dépasse.
-const readWished = (owner: string, me: string) =>
+const readWishedAmong = (owner: string, me: string) =>
   readCollection({ owned_by: owner, wishlisted_by: me, limit: '50' }).then((r) => r && r.collection.map((c) => c.card_id))
 const sideOf = (q: string, r: Collection): Side => ({ q, page: 0, items: r.collection, total: r.total, pending: r.pendingTradeCardIds })
 // « 1 carte + 20 W », « rien » (M .recap-c).
 const what = (n: number, w: number) => [n ? cartes(n) : '', w ? `${formatInt(w)}\u202fW` : ''].filter(Boolean).join(' + ') || 'rien'
 
-// /trades/new[?with=<ami>[&parent=<échange>]] (M4-15, P18 ; M6c : M echange?etat=proposer). Remonté pour un autre ami ou un autre parent
-// (l'ami choisi dans la liste passe par ?with : ses choix repartent de zéro, comme la maquette). Cachée par Activity, la page se rend avec
-// l'adresse de la page visible, sans `with` : elle garde alors les siens, et son brouillon avec.
+// /trades/new[?with=<ami>[&parent=<échange>]] (M4-15, P18 ; M6c : M echange?etat=proposer). La composition est remontée pour un autre ami
+// ou un autre parent (ses choix repartent de zéro, comme la maquette qui recharge la page) ; l'en-tête (retour, titre, aide, liste des
+// amis) reste monté au-dessus : la liste garde le focus quand on y change d'ami, aux flèches d'une liste fermée comprises.
 export function TradeComposer() {
+  const router = useRouter()
+  // Cachée par Activity, la page se rend avec l'adresse de la page visible (comme /dms, dms-client.tsx) : seule celle de /trades/new fait
+  // foi, et /trades/new nu (« Proposer un échange ») repart de la liste des amis (preserving-ui-state.md).
+  const pathname = usePathname()
   const params = useSearchParams()
   const w = params.get('with') ?? ''
   const p = params.get('parent') ?? ''
+  const [url, setUrl] = useState({ w, p })
+  // Composition affichée : celle de l'adresse, ou l'ami que la liste vient de choisir (un select contrôlé suit son état tout de suite,
+  // l'adresse suit par router.replace).
   const [shown, setShown] = useState({ w, p })
-  if (w && (w !== shown.w || p !== shown.p)) setShown({ w, p })
-  return <Composer key={`${shown.w}/${shown.p}`} withId={shown.w} parentId={shown.p || undefined} />
+  if (pathname === '/trades/new' && (w !== url.w || p !== url.p)) {
+    setUrl({ w, p })
+    setShown({ w, p })
+  }
+  // Mes amis, lus par la composition : null tant qu'elle n'en affiche pas (lecture, refus, « Réessayer »).
+  const [friends, setFriends] = useState<Player[] | null>(null)
+  // Envoi en cours : la liste est figée avec le reste (un autre ami remonterait la composition, et l'issue de l'envoi serait perdue).
+  const [sending, setSending] = useState(false)
+  const friend = friends?.find((f) => f.id === shown.w) ?? null
+  const parentId = shown.p || undefined
+  return (
+    <div className="space-y-6 max-md:space-y-4">
+      <div className="space-y-2">
+        <BackLink href="/trades">Retour aux échanges</BackLink>
+        <PageHeader title={parentId ? 'Contre-offre' : 'Nouvel échange'} icon={entry.icon}>
+          <div className="flex min-w-0 items-center gap-2 max-md:w-full">
+            <HelpDialog>
+              <TradeRules />
+            </HelpDialog>
+            {friends && (parentId && friend ? (
+              // Contre-offre : l'ami est celui de l'offre d'origine (M .ami-sel.fixe).
+              <p className="flex min-w-0 items-center gap-2.5 font-semibold">
+                <span aria-hidden="true" className="text-[var(--color-foreground)]/70">À</span>
+                <Avatar url={friend.avatar_url} name={friend.username} size="xs" />
+                <span className="min-w-0 wrap-anywhere">{friend.username}</span>
+              </p>
+            ) : (
+              // Choix de l'ami dans la liste (M .ami-sel) : un autre ami passe par ?with, ses choix repartent de zéro.
+              <label className={`${box} md:w-60 max-md:flex-1`}>
+                <span aria-hidden="true" className="font-semibold text-[var(--color-foreground)]/70">À</span>
+                {friend ? <Avatar url={friend.avatar_url} name={friend.username} size="xs" /> : <Users aria-hidden="true" className="size-5 shrink-0 text-[var(--color-foreground)]/70" />}
+                <select
+                  aria-label="Ami à qui proposer l'échange"
+                  aria-disabled={sending || undefined}
+                  value={friend?.id ?? ''}
+                  onChange={(e) => {
+                    if (sending) return
+                    setShown({ w: e.target.value, p: '' })
+                    router.replace(`/trades/new?with=${e.target.value}`)
+                  }}
+                  className={`${inBox} text-sm font-semibold`}
+                >
+                  {!friend && <option value="" disabled>Choisis un ami</option>}
+                  {friends.map((f) => <option key={f.id} value={f.id}>{f.username}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </PageHeader>
+        {/* Sous-titre (M .phead-sub, masqué au téléphone comme la maquette, où l'ami se lit dans la liste). */}
+        {friend && <p className="text-[15px] text-[var(--color-foreground)]/70 wrap-anywhere max-md:hidden">{`Échange avec ${friend.username}`}</p>}
+      </div>
+      <Composer key={`${shown.w}/${shown.p}`} withId={shown.w} parentId={parentId} onFriends={setFriends} sending={sending} setSending={setSending} />
+    </div>
+  )
 }
 
-function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
+function Composer({ withId, parentId, onFriends, sending, setSending }: {
+  withId: string
+  parentId?: string
+  onFriends: (friends: Player[] | null) => void
+  sending: boolean
+  setSending: (sending: boolean) => void
+}) {
   const id = useId()
   const router = useRouter()
   const { state: shop, reload } = useShop()
-  // Moi, mes amis, l'ami de ?with (null sans lui : la liste le fait choisir), l'offre à laquelle répond la contre-offre.
-  const [head, setHead] = useState<{ me: string; friends: Player[]; friend: Player | null; parent: Trade | null } | null>(null)
+  // Moi, l'ami de ?with (null sans lui : la liste le fait choisir), l'offre à laquelle répond la contre-offre.
+  const [head, setHead] = useState<{ me: string; friend: Player | null; parent: Trade | null } | null>(null)
   const [blocked, setBlocked] = useState<Blocked | null>(null)
   const [failed, setFailed] = useState(false)
   const [sides, setSides] = useState<Record<Which, Side> | null>(null)
@@ -104,8 +170,8 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
   const [wished, setWished] = useState<string[]>([])
   // Côté montré au téléphone (M .side-tabs) ; les deux au bureau.
   const [side, setSide] = useState<Which>('ask')
-  // Envoi en cours : aria-disabled et garde, jamais disabled. Lecture d'un panneau en cours (filtre, page) : busy, une garde.
-  const [sending, setSending] = useState(false)
+  // Envoi en cours (sending, tenu par l'en-tête) : aria-disabled et garde, jamais disabled. Lecture d'un panneau en cours (filtre, page) :
+  // busy, une garde.
   const [error, setError] = useState<string | null>(null)
   const busy = useRef({ offer: false, ask: false })
   const inflight = useRef(false)
@@ -150,28 +216,35 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
         : undefined,
       withId ? readPage(null, qs.offer, 0) : undefined,
       withId ? readPage(withId, qs.ask, 0) : undefined,
-      withId ? session.then((me) => (me ? readWished(withId, me) : null)) : undefined,
+      withId ? session.then((me) => (me ? readWishedAmong(withId, me) : null)) : undefined,
     ]).then(([rows, me, parent, offer, ask, wish]) => {
       if (g !== gens.current.head) return
       const fresh = { offer: go === gens.current.offer, ask: ga === gens.current.ask }
       for (const w of ['offer', 'ask'] as const) if (fresh[w]) busy.current[w] = false
       const friends = rows && me ? acceptedFriends(rows, me) : null
       const friend = friends?.find((p) => p.id === withId) ?? null
+      // Refus : l'en-tête n'a plus d'ami ni de liste au-dessus de son texte.
       const stop = (b: Blocked) => {
         setBlocked(b)
         setFailed(false)
+        onFriends(null)
       }
       // Aucun ami, ou ?with d'un non-ami : rien à proposer.
       if (friends && (!friends.length || (withId && !friend))) return stop(NOT_FRIENDS)
       if (parent === 'missing') return stop(MISSING)
-      if (!friends || !me || parent === null || (withId && (!offer || !ask || !wish))) return setFailed(true)
+      if (!friends || !me || parent === null || (withId && (!offer || !ask || !wish))) {
+        // « Réessayer » seul, sans liste au-dessus ; une relecture d'Activity en échec garde la page déjà lue (et son en-tête).
+        if (!head) onFriends(null)
+        return setFailed(true)
+      }
       // Une contre-offre va à l'initiateur du parent : un autre `with` est traité comme un non-ami.
       if (parent && parent.initiator_id !== withId) return stop(NOT_FRIENDS)
       // P3 : un pending échu arrive déjà en expired.
       if (parent && parent.status !== 'pending') return stop(CLOSED)
       setBlocked(null)
       setFailed(false)
-      setHead({ me, friends, friend, parent: parent ?? null })
+      setHead({ me, friend, parent: parent ?? null })
+      onFriends(friends)
       if (!offer || !ask || !wish) return
       setWished(wish)
       setSides((s) => ({
@@ -193,7 +266,12 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
     })
   }
   const onShow = useEffectEvent(load)
-  useEffect(() => onShow(), [])
+  useEffect(() => {
+    onShow()
+    // Cachée ou remontée pour un autre ami : la lecture en vol n'écrit plus rien, ni l'en-tête (le retour relit).
+    const g = gens.current
+    return () => void g.head++
+  }, [])
 
   useEffect(() => {
     const target = refocus.current?.()
@@ -355,7 +433,8 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
           </div>
           {/* Envoi sur Entrée (un seul champ : soumission implicite) ; le panneau revient en page 0, les choix restent. Pas le texte de la
               recherche de la Collection (règle 9). */}
-          <form role="search" onSubmit={(e) => filter(e, w)} className="row-span-3 grid min-w-0 grid-rows-subgrid">
+          {/* Deux recherches sur la page : chacune nommée par son côté. */}
+          <form role="search" aria-label={label} onSubmit={(e) => filter(e, w)} className="row-span-3 grid min-w-0 grid-rows-subgrid">
             <label htmlFor={`${sid}-q`} className={`${fieldLabel} self-end`}>{label}</label>
             <div className={box}>
               <Search aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-foreground)]/60" />
@@ -415,7 +494,7 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
           <p className={hint}>Aucune carte.</p>
         )}
         {/* E15 : des pages au lieu de « Charger la suite » ; les choix des autres pages restent (« Tes choix »). */}
-        <Pagination page={s.page} totalPages={Math.ceil(s.total / PAGE)} onPage={(page) => turn(w, page)} />
+        <Pagination label={`Pagination de ${mine ? 'mes' : 'ses'} cartes`} page={s.page} totalPages={Math.ceil(s.total / PAGE)} onPage={(page) => turn(w, page)} />
         {/* Tous les choix, ceux hors de la page affichée compris (contre-offre, filtre, autre page) (P18). */}
         {chosen.length > 0 && (
           <ul data-picks aria-label="Tes choix" className="space-y-2 border-t border-[var(--color-border)] pt-3">
@@ -455,41 +534,6 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
   const ready = blocked || failed || (head && (!withId || sides))
   return (
     <div ref={root} data-ready={ready ? '' : undefined} className="space-y-6 max-md:space-y-4">
-      <div className="space-y-2">
-        <BackLink href="/trades">Retour aux échanges</BackLink>
-        <PageHeader title={parentId ? 'Contre-offre' : 'Nouvel échange'} icon={entry.icon}>
-          <div className="flex min-w-0 items-center gap-2 max-md:w-full">
-            <HelpDialog>
-              <TradeRules />
-            </HelpDialog>
-            {head && (parentId && friend ? (
-              // Contre-offre : l'ami est celui de l'offre d'origine (M .ami-sel.fixe).
-              <p className="flex min-w-0 items-center gap-2.5 font-semibold">
-                <span aria-hidden="true" className="text-[var(--color-foreground)]/70">À</span>
-                <Avatar url={friend.avatar_url} name={friend.username} size="xs" />
-                <span className="min-w-0 wrap-anywhere">{friend.username}</span>
-              </p>
-            ) : (
-              // Choix de l'ami dans la liste (M .ami-sel) : un autre ami passe par ?with, ses choix repartent de zéro.
-              <label className={`${box} md:w-60 max-md:flex-1`}>
-                <span aria-hidden="true" className="font-semibold text-[var(--color-foreground)]/70">À</span>
-                {friend ? <Avatar url={friend.avatar_url} name={friend.username} size="xs" /> : <Users aria-hidden="true" className="size-5 shrink-0 text-[var(--color-foreground)]/70" />}
-                <select
-                  aria-label="Ami à qui proposer l'échange"
-                  value={friend?.id ?? ''}
-                  onChange={(e) => router.replace(`/trades/new?with=${e.target.value}`)}
-                  className={`${inBox} text-sm font-semibold`}
-                >
-                  {!friend && <option value="" disabled>Choisis un ami</option>}
-                  {head.friends.map((f) => <option key={f.id} value={f.id}>{f.username}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
-        </PageHeader>
-        {/* Sous-titre (M .phead-sub, masqué au téléphone comme la maquette, où l'ami se lit dans la liste). */}
-        {friend && <p className="text-[15px] text-[var(--color-foreground)]/70 wrap-anywhere max-md:hidden">{`Échange avec ${friend.username}`}</p>}
-      </div>
       {blocked ? (
         <div className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
           <p className="text-sm">{blocked.text}</p>
@@ -540,10 +584,11 @@ function Composer({ withId, parentId }: { withId: string; parentId?: string }) {
           {/* Récapitulatif collé en bas de main (M .recap) : ce que chacun donne, et l'envoi. */}
           <section
             aria-labelledby={`${id}-recap`}
-            className="sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-x-4 gap-y-2.5 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 shadow-[0_-18px_30px_-18px_rgb(0_0_0/0.9)] md:-mx-6 md:-mb-6 md:grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_auto] md:items-center md:px-6 md:pt-3.5 md:pb-4"
+            className="dock -mb-4 grid gap-x-4 gap-y-2.5 shadow-[0_-18px_30px_-18px_rgb(0_0_0/0.9)] md:-mb-6 md:grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_auto] md:items-center md:pt-3.5 md:pb-4"
           >
             <div className="flex items-center gap-3 max-md:sr-only md:col-span-full">
-              <p id={`${id}-recap`} className="eyebrow shrink-0"><Layers />Récapitulatif</p>
+              {/* h2 : les h3 « X te donne », « Tu donnes » sont à lui, pas au dernier panneau. */}
+              <h2 id={`${id}-recap`} className="eyebrow shrink-0"><Layers />Récapitulatif</h2>
               <div className="min-w-0 flex-1">
                 <Notice kind="info" small>
                   {`Rien n'est mis de côté\u00a0: les cartes et les W des deux côtés seront revérifiés quand ${friend.username} acceptera.`}
