@@ -288,7 +288,7 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
   }).toBeGreaterThanOrEqual(2)
   expect(reads.mine).toBe(0)
 
-  // Surenchéri pendant la visite : le prix relu d'une de mes mises a bougé, mes mises sont relues ; ruban, réservés et alerte suivent.
+  // Surenchéri pendant la visite : le prix relu d'une de mes mises est monté, mes mises sont relues ; ruban, réservés et alerte suivent.
   sql(`select from wm.place_bid(:'rival', :'other', 120) \\g /dev/null`, { rival: rival.uid, other })
   // Liste en cache jusqu'à 3 s : relue jusqu'à ce que ruban et prix aient suivi.
   await rereadUntil(page, () => tile(page, other).innerText(), /Surenchéri[\s\S]*Mise actuelle\s+120/)
@@ -296,6 +296,31 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
   await expect(tile(page, other)).not.toContainText('En tête')
   await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 2 où tu es surenchéri' })).toBeVisible()
   await expect(page.locator('main').getByText('disponibles', { exact: true })).toBeVisible()
+
+  // Ma mise plus fraîche que la liste en cache (M3-R11) : « Mes enchères » relit mes mises, puis Parcourir sert encore l'ancien prix (la
+  // route tient lieu de cache). La tuile prend le prix de mes mises, « En tête » comme l'onglet, et la liste plus vieille ne les relit pas.
+  sql(`select from wm.place_bid(:'me', :'other', 140) \\g /dev/null`, { me: me.uid, other })
+  let stale = 0
+  await page.route((u) => u.pathname === '/api/marketplace' && u.searchParams.get('q') === t, async (r) => {
+    const res = await r.fetch()
+    const body: { auctions: { id: string }[] } = await res.json()
+    stale++
+    await r.fulfill({ response: res, json: { ...body, auctions: body.auctions.map((a) => (a.id === other ? { ...a, current_bid: 120 } : a)) } })
+  })
+  await tablist.getByRole('tab', { name: /^Mes enchères 2/ }).click()
+  await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 1 où tu es surenchéri' })).toBeVisible()
+  const seen = { ...reads }
+  await tablist.getByRole('tab', { name: 'Parcourir' }).click()
+  await expect(tiles(page)).toHaveCount(3)
+  expect(stale).toBeGreaterThan(0)
+  await expect(tile(page, other)).toContainText(/En tête[\s\S]*Mise actuelle\s+140/, { useInnerText: true })
+  await expect(tile(page, other)).not.toContainText('Surenchéri')
+  await expect.poll(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    return reads.list
+  }).toBeGreaterThanOrEqual(seen.list + 2)
+  expect(reads.mine).toBe(seen.mine)
+  await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 1 où tu es surenchéri' })).toBeVisible()
 })
 
 // Lecture de la liste en échec (règle 12) : Parcourir, puis un onglet du joueur. data-ready posé en échec ; « Réessayer » de nouveau en échec

@@ -69,8 +69,11 @@ export function MarketClient() {
   // « Parcourir le marché » d'un état vide disparaît avec son panneau : l'onglet choisi prend le focus une fois rendu (règle 11).
   const toTab = useRef(false)
 
-  // Relue à chaque affichage (Activity comprise) ; un onglet du joueur la relit déjà avec sa liste. Échec : celle d'avant reste.
-  const onShow = useEffectEvent(() => { if (tab === 'browse') readMine(1).then(setMine, () => {}) })
+  // Page 1 de mes mises pour Parcourir : une seule lecture en vol (pages d'une relecture, retour d'Activity). Échec : celle d'avant reste.
+  const reading = useRef<Promise<void> | null>(null)
+  const rereadMine = () => (reading.current ??= readMine(1).then(setMine, () => {}).finally(() => { reading.current = null }))
+  // Relue à chaque affichage (Activity comprise) ; un onglet du joueur la relit déjà avec sa liste.
+  const onShow = useEffectEvent(() => { if (tab === 'browse') void rereadMine() })
   useEffect(() => void onShow(), [])
 
   useEffect(() => {
@@ -83,11 +86,11 @@ export function MarketClient() {
   if (q) sp.set('q', q)
   for (const r of rarity) sp.append('rarity', r)
   const query = sp.toString()
-  // Une de mes mises dont le prix relu a bougé (surenchère, ou ma mise d'ailleurs) : mes mises relues avant d'afficher la page, réservés et
+  // Une de mes mises dont le prix relu est monté (surenchère, ou ma mise d'ailleurs) : mes mises relues avant d'afficher la page, réservés et
   // alerte suivent ; sinon aucune lecture par joueur (M3-R14). Leur échec ne fait pas échouer la liste : celles d'avant restent.
   const loadBrowse = async (page: number): Promise<Page> => {
     const r = await api<{ auctions: Auction[]; hasMore: boolean }>(`/api/marketplace?${query}&page=${page}`)
-    if (r.auctions.some((a) => myBids.has(a.id) && myBids.get(a.id)?.current_bid !== a.current_bid)) await readMine(1).then(setMine, () => {})
+    if (r.auctions.some((a) => (a.current_bid ?? 0) > (myBids.get(a.id)?.current_bid ?? Infinity))) await rereadMine()
     return { items: r.auctions, more: r.hasMore }
   }
   // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17). Gagnées :
@@ -103,11 +106,13 @@ export function MarketClient() {
   const reserved = bids.reduce((t, a) => t + (a.my_state === 'leading' ? a.my_last_bid ?? 0 : 0), 0)
   const outbid = bids.filter((a) => a.my_state === 'outbid').length
   const myBids = new Map(bids.map((a) => [a.id, a]))
-  // Tuile de Parcourir : l'état tiré de son prix relu, donc jamais contredit par lui (liste en cache, mes mises non). Mes mises ne font que
-  // monter et une mise dépasse le prix (wm.min_next_bid) : je mène si et seulement si le prix est ma dernière mise.
+  // Tuile de Parcourir : la plus fraîche des deux lectures (liste en cache jusqu'à 3 s, mes mises non ; le prix d'une enchère misée ne fait
+  // que monter), sans « Ta mise » ; je mène si et seulement si son prix est ma dernière mise (une mise dépasse le prix, wm.min_next_bid).
   const mark = (a: Auction): Auction => {
-    const last = myBids.get(a.id)?.my_last_bid
-    return last === undefined ? a : { ...a, my_state: a.current_bid === last ? 'leading' : 'outbid' }
+    const m = myBids.get(a.id)
+    if (!m) return a
+    const b = (m.current_bid ?? 0) > (a.current_bid ?? 0) ? { ...m, my_last_bid: undefined } : a
+    return { ...b, my_state: b.current_bid === m.my_last_bid ? 'leading' : 'outbid' }
   }
   const full = !!mine && mine.sellingCount >= mine.maxConcurrentAuctions
   const free = mine ? Math.max(0, mine.maxConcurrentAuctions - mine.sellingCount) : 0
