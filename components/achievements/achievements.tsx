@@ -6,12 +6,12 @@ import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Amount } from '@/components/ui/Amount'
 import { Badge } from '@/components/ui/Badge'
-import { claim as claimLook } from '@/components/ui/button'
+import { ClaimButton } from '@/components/ui/ClaimButton'
 import { pic } from '@/components/ui/panel'
 import { toast } from '@/components/ui/toast'
 import { checkAchievements } from '@/lib/achievements-check'
 import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatShortDate, frenchSpaces, wikibidous } from '@/lib/format'
+import { formatGain, formatShortDate, frenchSpaces } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 export type Ach = { id: string; title: string; description: string; wikibidous_reward: number; category: string; sort_order: number }
@@ -122,7 +122,7 @@ export function useAchievements({ root, head }: { root: RefObject<HTMLElement | 
       })
       if (!r) return await refuse(UNSURE)
       focusTo.current = { claimed: a.id }
-      toast(`${frenchSpaces(a.title)}\u00a0: +${formatInt(a.wikibidous_reward)} ${wikibidous(a.wikibidous_reward)}`)
+      toast(formatGain(frenchSpaces(a.title), a.wikibidous_reward))
       await readMine()
     } catch (e) {
       await refuse(unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
@@ -207,17 +207,7 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
             <Amount n={a.wikibidous_reward} plus />
           </>
         ) : due ? (
-          <button
-            type="button"
-            data-claim={a.id}
-            aria-describedby={titleId}
-            aria-disabled={busy || undefined}
-            onClick={onClaim}
-            className={`${claimLook} justify-center`}
-          >
-            Réclamer{' '}
-            <Amount n={a.wikibidous_reward} size="sm" />
-          </button>
+          <ClaimButton n={a.wikibidous_reward} busy={busy} data-claim={a.id} aria-describedby={titleId} onClick={onClaim} />
         ) : (
           <>
             {!compact && (

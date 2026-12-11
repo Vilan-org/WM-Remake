@@ -249,6 +249,19 @@ test('axe /pulls, « Ton dernier paquet » (vignettes, « Nouvelle », bilan, li
   }
 })
 
+test('axe /pulls, « Objectifs du jour » (à réclamer, réclamé, en cours, bonus) — Task 20', async ({ page, login }) => {
+  const { uid } = await login()
+  try {
+    sql(`insert into wm.quest_progress (user_id, day, quest_id, progress) select :'uid', (now() at time zone 'Europe/Paris')::date, q, 1
+      from unnest(array['open', 'sr']) q; select wm.quest_claim(:'uid', 'sr', 'Europe/Paris')`, { uid })
+    await page.goto('/pulls')
+    await page.locator('section[data-ready]').filter({ hasText: 'Objectifs du jour' }).waitFor()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id = :'uid'`, { uid })
+  }
+})
+
 test('axe /pulls, boutique ouverte (offre Pro et paquet de wikibidous)', async ({ page, login }) => {
   const { uid } = await login({ balance: 120 })
   try {

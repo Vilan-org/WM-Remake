@@ -771,6 +771,8 @@ end $$;
 \ir ../migrations/2240_wm_guild_moderation.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 
 create function pg_temp.friends(p_a uuid, p_b uuid) returns void language sql as $$
   insert into public.friendships (requester_id, addressee_id, status) values (p_a, p_b, 'accepted')

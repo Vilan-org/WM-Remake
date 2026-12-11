@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { HumanCheck } from '@/components/auth/HumanCheck'
 import { BonusPacks } from '@/components/packs/BonusPacks'
+import { DailyQuests } from '@/components/packs/DailyQuests'
 import { LastPack } from '@/components/packs/LastPack'
 import { PackOpening, type CardInPack } from '@/components/packs/PackOpening'
 import { PackScene, PackStock, type Stock } from '@/components/packs/PackStock'
@@ -214,6 +215,7 @@ export function PullsClient() {
         {verify && <HumanCheck text={verify.text} onToken={(t) => { if (t) void claim(verify.path, t) }} />}
       </div>
       <div className="flex flex-col gap-[18px]">
+        <DailyQuests onRetried={focusIdle} />
         <ProDailyBlock busy={busy === PRO_DAILY} onClaim={() => void claim(PRO_DAILY)} />
         <BonusPacks onCards={show} onRetried={focusIdle} />
         <LastPack onRetried={focusIdle} />

@@ -36,6 +36,8 @@ select pg_temp.inv('début de 43');
 \ir ../migrations/1500_wm_pool.sql
 \ir ../migrations/2420_wm_pack_extras.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 do $$ begin
   assert (select string_agg(format('%s %s %s', column_name, udt_name, is_nullable), ', ' order by column_name)
     from information_schema.columns where table_schema = 'wm' and table_name = 'pack_log')

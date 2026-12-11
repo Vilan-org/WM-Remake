@@ -10,10 +10,17 @@ import { formatRemaining } from '@/lib/format'
 // className s'ajoute aux classes du contrat (R§6.8 : time[datetime].text-amber-600.tabular-nums), jamais à leur place.
 // lead : les mots avant le temps restant (« fin dans »), tus une fois l'échéance passée : « Terminée » se lit seul.
 export function Countdown({ endAt, over = false, className, lead }: { endAt: string; over?: boolean; className?: string; lead?: string }) {
-  const left = useSyncExternalStore(subscribeClock, () => {
-    const ms = Date.parse(endAt) - serverNow()
+  const left = useClockText((now) => {
+    const ms = Date.parse(endAt) - now
     return over || ms <= 0 ? 'Terminée' : formatRemaining(ms)
-  }, () => (over ? 'Terminée' : null))
+  }, over ? 'Terminée' : null)
   const time = <time dateTime={endAt} className={`text-amber-600 tabular-nums${className ? ` ${className}` : ''}`}>{left}</time>
   return lead && left !== 'Terminée' ? <>{`${lead} `}{time}</> : time
+}
+
+// Texte tiré de l'heure du serveur (serverNow), relu à chaque battement de l'horloge partagée : un rendu seulement quand le texte change
+// (getSnapshot rend une chaîne). server : le texte du rendu serveur, l'heure n'existant qu'au client. Countdown, remise à zéro des
+// objectifs du jour (DailyQuests).
+export function useClockText<T extends string | null>(read: (now: number) => T, server: T): T {
+  return useSyncExternalStore(subscribeClock, () => read(serverNow()), () => server)
 }

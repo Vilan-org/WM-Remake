@@ -27,6 +27,8 @@ select pg_temp.inv('début de 41');
 -- Rejeu de 2410 après celui de 2400 (M5b-18) : nav_state retrouve counts.collection ; puis 2420 : shop_state retrouve rules.antisnipe.
 \ir ../migrations/2410_wm_collection.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('packs_now', 'nav_state', 'shop_state'))

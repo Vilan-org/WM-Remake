@@ -61,6 +61,8 @@ update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 \ir ../migrations/2250_wm_account_delete.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;

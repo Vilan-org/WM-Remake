@@ -9,6 +9,9 @@ export const plural = (n: number, one: string): string => (n > 1 ? `${one}s` : o
 // Unité après un montant, « 1 wikibidou », « 2 wikibidous » (SelectionBar.tsx).
 export const wikibidous = (n: number): string => plural(n, 'wikibidou')
 
+// Gain d'une récompense réclamée, en toast : « Super rare\u00a0: +10 wikibidous » (succès), « Ouvre 3 paquets\u00a0: +20 wikibidous » (objectifs).
+export const formatGain = (label: string, n: number): string => `${label}\u00a0: +${formatInt(n)} ${wikibidous(n)}`
+
 // Montant court « 1 240 W » (M .w, symbole après une espace fine insécable) : tout montant écrit en W (marché, échanges).
 export const formatW = (n: number): string => `${formatInt(n)}\u202fW`
 
@@ -24,6 +27,13 @@ export function formatRemaining(ms: number): string {
   const [h, m, sec] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60]
   const two = (n: number) => String(n).padStart(2, '0')
   return h ? `${h}h ${two(m)}m ${two(sec)}s` : m ? `${m}m ${two(sec)}s` : `${sec}s`
+}
+
+// Temps restant en heures et minutes (M « 14 h 12 » : remise à zéro des objectifs du jour) : insécables, minutes sur deux chiffres,
+// « 12 min » sous l'heure ; arrondi à la minute supérieure comme formatCountdown (jamais « 0 min » tant qu'il reste du temps).
+export function formatHm(ms: number): string {
+  const m = Math.max(0, Math.ceil(ms / 60_000))
+  return m >= 60 ? `${Math.floor(m / 60)}\u00a0h\u00a0${String(m % 60).padStart(2, '0')}` : `${m}\u00a0min`
 }
 
 // Date et heure fr-FR, à la seconde (historique des mises, ventes) : « 21/10/2026 14:03:12 », heure locale du joueur.

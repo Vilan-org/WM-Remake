@@ -84,6 +84,8 @@ export const GuildMembersQuery = z.object({ limit: intParam.optional(), offset: 
 // Succès (R§3.8) et classements (D:613) : board et period validés ici, avant la clé du cache (G11).
 export const AchievementCheck = z.object({ event: z.literal('achievements_sync', { error: 'Événement inconnu' }) })
 export const AchievementClaim = z.object({ achievement_id: z.guid({ error: 'UUID invalide' }) }) // guid : les ids du catalogue sont des md5 sans nibble de version, z.uuid() les refuserait
+// Objectif du jour (M6c, Task 20) : une clé de wm.config.daily_quests (open, sr, win), inconnue → 404 en SQL.
+export const QuestClaim = z.object({ quest: pgText.min(1).max(32) })
 export const LeaderboardQuery = z.object({
   board: z.enum(['battles', 'collection', 'legendary'], { error: 'Classement inconnu' }).default('battles'),
   period: z.enum(['week', 'all'], { error: 'Période inconnue' }).default('week'),

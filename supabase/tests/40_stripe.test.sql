@@ -90,6 +90,8 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2400_wm_nav.sql
 \ir ../migrations/2410_wm_collection.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -301,14 +303,14 @@ do $$ declare u uuid := tests.make_user('StrPo'); d uuid := tests.make_user('Str
     = '{"status":401,"code":"unauthorized","error":"Session expirée, reconnecte-toi.","message":"Session expirée, reconnecte-toi."}', 'profil absent';
 end $$;
 
--- grace_status (C6) : dotations non réclamées, taille de la plus ancienne (celle que claim_grace prend).
+-- grace_status (C6) : dotations non réclamées, taille et motif (reason, 2440) de la plus ancienne (celle que claim_grace prend).
 do $$ declare u uuid := tests.make_user('StrGrace'); begin
-  assert wm.grace_status(u) = '{"available": 0, "size": null}', 'aucune';
+  assert wm.grace_status(u) = '{"available": 0, "size": null, "reason": null}', 'aucune';
   insert into wm.grace_grants (user_id, size) values (u, 7);
   insert into wm.grace_grants (user_id, size) values (u, 5);
-  assert wm.grace_status(u) = '{"available": 2, "size": 7}', 'deux';
+  assert wm.grace_status(u) = '{"available": 2, "size": 7, "reason": null}', 'deux';
   update wm.grace_grants set claimed_at = now() where id = (select min(id) from wm.grace_grants where user_id = u);
-  assert wm.grace_status(u) = '{"available": 1, "size": 5}', 'une réclamée';
+  assert wm.grace_status(u) = '{"available": 1, "size": 5, "reason": null}', 'une réclamée';
 end $$;
 
 -- S:75 (VIP = Pro) : un VIP sans is_pro a le paquet Pro du jour, la régénération Pro et la limite Pro des ventes (dette S:247).

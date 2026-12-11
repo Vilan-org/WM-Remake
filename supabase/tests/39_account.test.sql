@@ -9,6 +9,8 @@
 \ir ../migrations/2260_wm_account_export.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 
 create function pg_temp.inv(p_label text) returns void language plpgsql as $$ begin
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
@@ -511,7 +513,7 @@ do $$ declare
   k text[] := array['format', 'version', 'generated_at', 'account', 'state', 'stats', 'preferences', 'notification_prefs', 'push_subscriptions',
     'notifications', 'cards', 'tags', 'wishlist', 'showcase', 'ledger', 'auctions_sold', 'bids', 'trades', 'friends', 'messages',
     'reports_filed', 'battles', 'guild', 'achievements', 'pro_daily_claims', 'special_pack_claims', 'grace_grants', 'sanctions',
-    'image_reports', 'staff_role', 'stripe_customer_id', 'subscriptions', 'purchases', 'last_pack'];
+    'image_reports', 'staff_role', 'stripe_customer_id', 'subscriptions', 'purchases', 'last_pack', 'quests'];
 begin
   uc1 := pg_temp.copy(p, c); uc2 := pg_temp.copy(p, c2); fc := pg_temp.copy(f, c);
   insert into public.tags (user_id, name) values (p, 'Zeta') returning id into tg;

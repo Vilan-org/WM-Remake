@@ -11,12 +11,14 @@ import { cartes } from '@/lib/format'
 import { unlockAudio } from '@/lib/sounds'
 
 type Special = { id: string; name: string; description: string | null; size: number }
-type Grace = { available: number; size: number | null }
+type Grace = { available: number; size: number | null; reason?: string | null }
 
 const GRACE = '/api/packs/grace'
 const SPECIAL = '/api/packs/special'
 const UNSURE_TEXT = 'La récupération n\'a pas été confirmée\u00a0: le paquet a peut-être été reçu, ses cartes sont alors déjà dans ta collection. Réessaie pour le voir, il ne sera pas donné deux fois.'
 const GRACE_NAME = 'Paquet offert par l\'équipe'
+// Dotation « quest:<jour> » (wm.quest_bump, 2440) : le paquet bonus des trois objectifs du jour.
+const QUEST_NAME = 'Paquet bonus des objectifs du jour'
 
 // Paquets offerts en attente (S:80) : paquets spéciaux actifs et dotations de grâce. Masquée sans rien à récupérer.
 // Chaque lecture échoue seule : ce qui a pu être lu reste réclamable.
@@ -91,6 +93,7 @@ export function BonusPacks({ onCards, onRetried }: { onCards: (cards: CardInPack
   }
 
   const hasGrace = !!grace && grace.available > 0 && grace.size !== null
+  const graceName = grace?.reason?.startsWith('quest:') ? QUEST_NAME : GRACE_NAME
   const hasAny = specials.length > 0 || hasGrace
   const button = (label: string, run: () => void) => (
     <button type="button" aria-label={label} aria-disabled={busy !== null || undefined} onClick={run} className={`${primary} shrink-0`}>
@@ -120,8 +123,9 @@ export function BonusPacks({ onCards, onRetried }: { onCards: (cards: CardInPack
             ))}
             {hasGrace && (
               <li className="flex items-center justify-between gap-3 rounded-[14px] bg-[var(--color-surface-light)] p-3">
-                <p className="text-sm font-semibold">{`${GRACE_NAME}\u00a0: ${cartes(grace.size!)}`}</p>
-                {button('Récupérer le paquet offert', () => void claim(GRACE, GRACE, GRACE_NAME))}
+                <p className="text-sm font-semibold">{`${graceName}\u00a0: ${cartes(grace.size!)}`}</p>
+                {button(graceName === QUEST_NAME ? 'Récupérer le paquet bonus des objectifs du jour' : 'Récupérer le paquet offert',
+                  () => void claim(GRACE, GRACE, graceName))}
               </li>
             )}
           </ul>

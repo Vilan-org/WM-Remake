@@ -449,6 +449,22 @@ describe('détail d\'un échange', () => {
   ]))('scène : %s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
 })
 
+// « Objectifs du jour » de /pulls (Task 20) : ligne en cours sur surface claire (titre, « 1 / 3 » /70, récompense en pastille or,
+// « Réclamé » en Badge accent), ligne à réclamer (émeraude à 8 % sur le panneau, comme /achievements : titre, « 3 / 3 » /70), bonus
+// sur le panneau (gras, suite /70, « 1 / 3 » /70) ; le code SR (encre du badge de la carte sur sa teinte) est mesuré en tête du fichier.
+describe('objectifs du jour', () => {
+  const row = resolve('--color-surface-light')
+  const due = over(resolve('--color-accent'), 0.08, resolve('--color-surface'))
+  it.each([
+    ['ligne en cours : titre', '--color-foreground', row],
+    ['ligne en cours : « 1 / 3 », /70', fg(0.7, '--color-surface-light'), row],
+    ['récompense, pièce sur pièce à 15 % sur la ligne', '--color-coin', over(resolve('--color-coin'), 0.15, row)],
+    ['« Réclamé », émeraude clair sur émeraude à 15 % sur la ligne', '--color-accent-light', over(resolve('--color-accent'), 0.15, row)],
+    ['ligne à réclamer : « 3 / 3 », /70', over(resolve('--color-foreground'), 0.7, due), due],
+    ['bonus : suite, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})
+
 // /achievements et /leaderboard (Task 14) : ligne à réclamer (émeraude à 8 % sur le panneau), « Pas encore atteint » (Badge muted),
 // rang du lecteur dans la table (émeraude clair sur sa ligne à 8 %), en-têtes et rangs de la table, chiffres des socles du podium (Rubik
 // 20-24 px extra-gras) sur surface claire.

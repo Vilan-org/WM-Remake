@@ -33,7 +33,8 @@ const ShopState = z.strictObject({
   }),
 })
 const UrlReply = z.strictObject({ url: z.url() })
-const Grace = z.strictObject({ available: z.int(), size: z.int().nullable() })
+// reason (M6c, Task 20) : motif de la plus ancienne, « quest:<jour> » pour le paquet bonus des objectifs du jour.
+const Grace = z.strictObject({ available: z.int(), size: z.int().nullable(), reason: z.string().nullable() })
 const Cards = z.object({ cards: z.array(z.object({ id: z.uuid() })) })
 
 const MAINTENANCE = 'Maintenance en cours, reviens dans quelques minutes.'
@@ -300,15 +301,15 @@ export const graceStatus: RouteSpec = {
   cases: [
     noSession('GET', '/api/packs/grace'),
     {
-      name: 'sans dotation → {available: 0, size: null} ; dotation de 5 → {1, 5} ; POST → 5 cartes, puis 0',
+      name: 'sans dotation → {available: 0, size: null, reason: null} ; dotation de 5 → {1, 5, \'contrat\'} ; POST → 5 cartes, puis 0',
       run: (env) => withPlayers(env, async (player) => {
         const uid = player({ humanVerified: true })
         const status = async () => ok(await api(env, '/api/packs/grace', { uid }), Grace)
-        assert.deepEqual(await status(), { available: 0, size: null })
+        assert.deepEqual(await status(), { available: 0, size: null, reason: null })
         sql(env, `insert into wm.grace_grants (user_id, size, reason) values (:'u', 5, 'contrat')`, { u: uid })
-        assert.deepEqual(await status(), { available: 1, size: 5 })
+        assert.deepEqual(await status(), { available: 1, size: 5, reason: 'contrat' })
         assert.equal((await ok(await send(env, 'POST', '/api/packs/grace', uid, undefined, { 'Idempotency-Key': randomUUID() }), Cards)).cards.length, 5)
-        assert.deepEqual(await status(), { available: 0, size: null })
+        assert.deepEqual(await status(), { available: 0, size: null, reason: null })
       }),
     },
     {

@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -35,3 +36,36 @@ export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: numb
 export const readBoard = (board: string, period: string): Promise<PlayerBoard | null> =>
   api<PlayerBoard | null>(`/api/leaderboard?board=${board}&period=${period}`)
     .then((r) => (Array.isArray(r?.entries) && r && 'me' in r ? r : null), () => null)
+
+// Lecture d'un panneau, relue à chaque montage (Activity relance les effets au retour sur la page ; PullsClient remonte sa vue de repos au
+// retour d'une révélation) et par `retry` (« Réessayer ») ; `read` rend null sur un échec ou un 2xx illisible (règle 12). onRetried : la
+// lecture demandée par « Réessayer » a réussi, le bouton est parti avec le message et le parent reprend le focus ; jamais pour une relecture
+// de retour sur la page, ni pour `reload` (relecture après une écriture refusée). setData : la réponse d'une écriture qui rend l'état relu.
+// « Ton dernier paquet » et « Objectifs du jour » de /pulls.
+export function useRead<T>(read: () => Promise<T | null>, onRetried: () => void) {
+  const [data, setData] = useState<T | null>(null)
+  const [failed, setFailed] = useState(false)
+  // Lectures demandées (0 : celle du montage).
+  const [n, setN] = useState(0)
+  // « Réessayer » cliqué, pas encore servi : pris par la lecture suivante, perdu avec elle si la page est quittée avant la réponse.
+  const asked = useRef(false)
+  const fetchData = useEffectEvent(read)
+  const retried = useEffectEvent(onRetried)
+
+  useEffect(() => {
+    let live = true
+    const clicked = asked.current
+    asked.current = false
+    void fetchData().then((r) => {
+      if (!live) return
+      setFailed(!r)
+      if (r) setData(r)
+      if (r && clicked) retried()
+    })
+    return () => { live = false }
+  }, [n])
+
+  const retry = () => { asked.current = true; setN((k) => k + 1) }
+  const reload = () => setN((k) => k + 1)
+  return { data, failed, retry, reload, setData }
+}

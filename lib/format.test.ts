@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
+import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatGain, formatHm, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -24,12 +24,29 @@ test('formatRemaining : « 3m 18s » (R§2.2), minutes et secondes sur deux chif
   expect(formatRemaining(0)).toBe('0s')
 })
 
+test('formatHm : « 14 h 12 » (M, objectifs du jour), insécables, minutes sur deux chiffres, « 12 min » sous l\'heure, arrondi à la minute supérieure', () => {
+  expect(formatHm(14 * 3_600_000 + 12 * 60_000)).toBe('14\u00a0h\u00a012')
+  expect(formatHm(3_600_000 + 5 * 60_000)).toBe('1\u00a0h\u00a005')
+  expect(formatHm(3_600_000)).toBe('1\u00a0h\u00a000')
+  expect(formatHm(59 * 60_000 + 1)).toBe('1\u00a0h\u00a000')
+  expect(formatHm(12 * 60_000)).toBe('12\u00a0min')
+  expect(formatHm(1)).toBe('1\u00a0min')
+  expect(formatHm(0)).toBe('0\u00a0min')
+  expect(formatHm(-5000)).toBe('0\u00a0min')
+})
+
 test('formatW : milliers par formatInt, puis « W » après une espace fine insécable', () => {
   expect([0, 35, 1240].map(formatW)).toEqual(['0\u202fW', '35\u202fW', '1\u202f240\u202fW'])
 })
 
 test('wikibidous : 0 et 1 au singulier, au-delà au pluriel (« 1 wikibidou », « 1 234 wikibidous »)', () => {
   expect([0, 1, 2, 1234].map((n) => `${formatInt(n)} ${wikibidous(n)}`)).toEqual(['0 wikibidou', '1 wikibidou', '2 wikibidous', '1\u202f234 wikibidous'])
+})
+
+test('formatGain : libellé, insécable avant « : », gain par formatInt et wikibidous accordé', () => {
+  expect(formatGain('Ouvre 3 paquets', 20)).toBe('Ouvre 3 paquets\u00a0: +20 wikibidous')
+  expect(formatGain('Super rare', 1)).toBe('Super rare\u00a0: +1 wikibidou')
+  expect(formatGain('Archiviste', 1500)).toBe('Archiviste\u00a0: +1\u202f500 wikibidous')
 })
 
 test('formatShortDate : date courte fr-FR des offres (R§6.8) : « 20 sept. »', () => {

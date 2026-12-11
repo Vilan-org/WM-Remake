@@ -99,6 +99,8 @@ select pg_temp.inv('début de 44');
 \ir ../migrations/1940_wm_battle_expire.sql
 \ir ../migrations/2430_wm_battle_extras.sql
 \ir ../migrations/2430_wm_battle_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
 do $$ begin
   assert (select string_agg(format('%s.%s %s %s %s', table_schema, column_name, udt_name, is_nullable, coalesce(column_default, '-')), ', '
       order by table_schema)
