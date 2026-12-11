@@ -27,16 +27,48 @@ async function openWithCards(page: Page, login: () => Promise<{ uid: string; use
   return me
 }
 
-test('h1, titre, cinq catégories dans l\'ordre, 51 succès, « Légendaire ! » verrouillé', async ({ page, login }) => {
+test('h1, titre, cinq catégories dans l\'ordre, 51 succès, « Légendaire ! » pas encore atteint (E12), bandeau bilan sans h2', async ({ page, login }) => {
   await login()
   await open(page)
   await expect(h1(page)).toHaveText('Succès')
   await expect(page).toHaveTitle(/^Succès — /)
   await expect(page.locator('main h2')).toHaveText(CATEGORIES)
   await expect(page.locator('main h3')).toHaveCount(51)
-  await expect(item(page, 'Légendaire !')).toContainText('Verrouillé')
+  await expect(item(page, 'Légendaire !')).toContainText('Pas encore atteint')
   await expect(page.locator('main')).toContainText('0 / 51 succès débloqués')
+  // Bandeau bilan (M .bilan), nommé sans titre : les h2 restent les cinq catégories ; un panneau par catégorie, « n / m réclamés ».
+  const bilan = page.getByRole('region', { name: 'Ton bilan' })
+  await expect(bilan).toContainText('0 / 51 succès débloqués')
+  await expect(bilan).toContainText('gagnés avec tes succès')
+  await expect(bilan.getByRole('button', { name: 'Voir le succès' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Combat' })).toContainText('0 / 13 réclamés')
   await expect(page.locator('main')).not.toContainText('Cette section arrive bientôt.')
+})
+
+test('bandeau bilan : « Voir le succès » mène au premier succès atteint ; réclamé, ses W s\'ajoutent et le compteur Succès de la coquille tombe', async ({ page, login }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const me = await login()
+  // « Première commune » (10 W) et « Curieux » (15 W) déjà réclamés : avec 50 cartes, « Débutant » (10 W) reste seul à réclamer.
+  sql(`insert into public.user_achievements (user_id, achievement_id, claimed_at) values
+  (:'u', md5('wm-ach:first_c')::uuid, now()), (:'u', md5('wm-ach:distinct_25')::uuid, now())`, { u: me.uid })
+  giveCopies(me, 'C', 50)
+  await page.goto('/achievements')
+  const bilan = page.getByRole('region', { name: 'Ton bilan' })
+  await expect(bilan).toContainText('Débutant est atteint')
+  await expect(bilan).toContainText('1 à réclamer')
+  await expect(bilan).toContainText('25 wikibidous')
+  await expect(page.getByRole('region', { name: 'Collection' })).toContainText('1 / 12 réclamés')
+  const badge = page.locator('nav.hidden a[href="/achievements"] + span[aria-hidden="true"]')
+  await expect(badge).toHaveText('1')
+  await bilan.getByRole('button', { name: 'Voir le succès' }).click()
+  await expect(item(page, 'Débutant').getByRole('button', { name: 'Réclamer' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(item(page, 'Débutant').getByText(/^Réclamé le /)).toBeFocused()
+  await expect(bilan).toContainText('35 wikibidous')
+  await expect(bilan).not.toContainText('à réclamer')
+  await expect(page.getByRole('region', { name: 'Collection' })).toContainText('2 / 12 réclamés')
+  // useShop().reload() après la réclamation : le badge tombe sans navigation.
+  await expect(badge).toHaveCount(0)
 })
 
 test('le check part une fois ; revenir dans les 5 min n\'en envoie pas un second ; un 429 n\'affiche rien', async ({ page, login }) => {

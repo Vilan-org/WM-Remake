@@ -446,3 +446,23 @@ describe('détail d\'un échange', () => {
     ['Refuser, red-300 sur red-400 à 8 %', '#ffa2a2', over('#ff6467', 0.08, bg)],
   ]))('scène : %s ≥ 4,5:1', (_label, c, b) => expect(contrast(c, b)).toBeGreaterThanOrEqual(4.5))
 })
+
+// /achievements et /leaderboard (Task 14) : ligne à réclamer (émeraude à 8 % sur le panneau), « Pas encore atteint » (Badge muted),
+// rang du lecteur dans la table (émeraude clair sur sa ligne à 8 %), en-têtes et rangs de la table, chiffres des socles du podium (Rubik
+// 20-24 px extra-gras) sur surface claire.
+describe('succès et classement', () => {
+  const due = over(resolve('--color-accent'), 0.08, resolve('--color-surface'))
+  it.each([
+    ['ligne à réclamer : nom, texte', '--color-foreground', due],
+    ['ligne à réclamer : description, /70', over(resolve('--color-foreground'), 0.7, due), due],
+    ['« Réclamer » sur la ligne à réclamer, émeraude clair sur émeraude à 10 %', '--color-accent-light', over(resolve('--color-accent'), 0.1, due)],
+    ['« Pas encore atteint » (Badge muted), /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
+    ['rang du lecteur, émeraude clair sur sa ligne', '--color-accent-light', due],
+    ['« Toi » et « Ta guilde » (Badge solid), encre sur émeraude', '--color-accent-foreground', '--color-accent'],
+    ['en-têtes de la table, /60 sur le panneau', fg(0.6, '--color-surface'), '--color-surface'],
+    ['rang de la table, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
+    ['socle du 1er, pièce sur surface claire', '--color-coin', '--color-surface-light'],
+    ['socle du 2e, argent sur surface claire', '#cbd5e1', '--color-surface-light'],
+    ['socle du 3e, cuivre sur surface claire', '#e3a46b', '--color-surface-light'],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})

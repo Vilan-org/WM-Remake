@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
 import type { Mine } from '@/components/market/types'
+import { Bar } from '@/components/ui/Bar'
 import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
@@ -164,9 +165,7 @@ export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
       {market && <p className="rounded-xl bg-[var(--color-surface-light)] px-3 py-2 text-sm font-medium">{market}</p>}
       {mine && (
         <div className="flex items-center gap-3 text-xs font-semibold tabular-nums">
-          <span aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-surface-light)]">
-            <span className="block h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${Math.min(100, (mine.sellingCount / Math.max(1, mine.maxConcurrentAuctions)) * 100)}%` }} />
-          </span>
+          <Bar p={mine.sellingCount / Math.max(1, mine.maxConcurrentAuctions)} className="h-1.5 flex-1" />
           {formatInt(mine.sellingCount)} / {formatInt(mine.maxConcurrentAuctions)} ventes en cours
         </div>
       )}

@@ -686,12 +686,17 @@ test('classement : « Saison S53 », la ligne de sa guilde en aria-current ; rel
   await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g) }))
   await goBoard(page)
   await expect(panel(page)).toContainText('Saison S53')
+  // Pastille de saison (M .saison) : « fin dans … » à l'œil, la fin exacte gardée pour les lecteurs d'écran.
+  await expect(panel(page)).toContainText('fin dans')
   await expect(panel(page)).toContainText('Jusqu\'au')
   const table = panel(page).getByRole('table', { name: 'Classement des guildes, saison S53' })
-  await expect(table.getByRole('columnheader')).toHaveText(['Rang', 'Guilde', 'Membres', 'Batailles', 'Enchères', 'Total'])
+  // « Membres » passe en sous-titre de la ligne (M .row-main small).
+  await expect(table.getByRole('columnheader')).toHaveText(['Rang', 'Guilde', 'Batailles', 'Enchères', 'Total'])
   const mineRow = table.getByRole('row').filter({ hasText: 'Notre Guilde' })
   await expect(mineRow).toHaveAttribute('aria-current', 'true')
   await expect(mineRow).toContainText('(ta guilde)')
+  await expect(mineRow.getByText('Ta guilde', { exact: true })).toBeVisible()
+  await expect(mineRow).toContainText('3 membres')
   await expect(table.getByRole('row').filter({ hasText: 'Les Rivaux' })).not.toHaveAttribute('aria-current')
   await expect(table).toContainText('1 520')
   expect(reads).toBe(1)

@@ -1,19 +1,11 @@
 import { ArrowRightLeft, Check, Lock, MessageCircle, Users } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { RuleList, type Rule } from '@/components/ui/RuleList'
+import { rule, RuleList, type Rule } from '@/components/ui/RuleList'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatInt, formatW } from '@/lib/format'
 import { MAX_CARDS, MAX_WB } from './types'
 
 // Phrase de la règle « Entre amis seulement », reprise par la colonne d'amis vide de /trades.
 export const NEED_FRIEND = 'Ajoute d\'abord quelqu\'un en ami pour lui proposer un échange.'
-
-const rule = (title: string, text: string): ReactNode => (
-  <span>
-    <b className="font-semibold text-[var(--color-foreground)]">{title}</b>
-    {` ${text}`}
-  </span>
-)
 
 // Règles des échanges, pour « Comment ça marche ? » (M echanges--aide), au « tu » de la maquette. Plafonds et « au moins une carte » :
 // règles SQL de wm.create_trade (1720_wm_trade_create.sql), là où la maquette disait « au moins un élément ».

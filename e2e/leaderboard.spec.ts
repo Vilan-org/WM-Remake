@@ -52,6 +52,19 @@ test('trois lignes, « Ton rang : 2 (3) », ligne du lecteur en aria-current ; C
   await expect(table.getByRole('columnheader', { name: 'Victoires' })).toBeVisible()
   await expect(table.locator('caption')).toHaveText('Classement des joueurs : Victoires, Cette semaine')
   await expect(table.getByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/profile/Alice')
+  // Podium (M .podium) au-dessus de la table complète : les trois premiers, places par rang (égalité : deux « 2e »), liens de profil.
+  const podium = page.getByRole('region', { name: 'Podium' })
+  await expect(podium).toContainText('Victoires · Cette semaine')
+  const steps = podium.getByRole('link')
+  await expect(steps).toHaveCount(3)
+  await expect(steps.nth(0)).toHaveAccessibleName(/^1er\s: Alice 5 victoires$/)
+  await expect(steps.nth(0)).toHaveAttribute('href', '/profile/Alice')
+  await expect(steps.nth(1)).toHaveAccessibleName(/^2e\s: Bob 4 victoires$/)
+  await expect(steps.nth(2)).toHaveAccessibleName(new RegExp(`^2e\\s: ${me.username} 3 victoires$`))
+  // Ta position : rang (texte de l'app gardé, J4), valeur et « Défier un ami » vers /battle.
+  const mine = page.getByRole('region', { name: 'Ta position' })
+  await expect(mine).toContainText('Ton rang : 2 (3)')
+  await expect(mine.getByRole('link', { name: 'Défier un ami' })).toHaveAttribute('href', '/battle')
   urls.length = 0
   const collection = page.getByRole('button', { name: 'Collection' })
   await collection.click()
@@ -59,11 +72,12 @@ test('trois lignes, « Ton rang : 2 (3) », ligne du lecteur en aria-current ; C
   await expect(collection).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('status')).toContainText('Chargement du classement')
   await page.getByRole('button', { name: 'Légendaires' }).click()
-  await expect(page.getByRole('link', { name: 'Legende' })).toBeVisible()
+  // Le podium reprend les trois premiers : leurs liens sont cherchés dans la table.
+  await expect(table.getByRole('link', { name: 'Legende' })).toBeVisible()
   release()
   await page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
   await expect(page.getByRole('link', { name: 'Fantome' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Legende' })).toBeVisible()
+  await expect(table.getByRole('link', { name: 'Legende' })).toBeVisible()
   expect(urls).toEqual(['?board=collection&period=week', '?board=legendary&period=week'])
   await page.getByRole('button', { name: 'Collection' }).click()
   await expect(page.getByRole('columnheader', { name: 'Cartes' })).toBeVisible()
@@ -83,7 +97,7 @@ select from wm.battle_action(:'b', :'id', 'submit_deck', jsonb_build_object('car
 select from wm.battle_action(:'b', :'id', 'forfeit');`, { a: me.uid, b: l.uid, id, ca: giveCopies(me, 'C', 3).join(','), cb: giveCopies(l, 'C', 3).join(',') })
     }
     await open(page)
-    await expect(page.getByText(/^Ton rang : [\d  ]+ \(2\)$/)).toBeVisible()
+    await expect(page.getByText(/^Ton rang\s: [\d\s]+ \(2\)$/)).toBeVisible()
   } finally {
     wipe(loser, other)
   }
@@ -92,7 +106,9 @@ select from wm.battle_action(:'b', :'id', 'forfeit');`, { a: me.uid, b: l.uid, i
 test('sans victoire : « Tu n\'es pas encore classé. »', async ({ page, login }) => {
   await login()
   await open(page)
-  await expect(page.getByText('Tu n\'es pas encore classé.', { exact: true })).toBeVisible()
+  const mine = page.getByRole('region', { name: 'Ta position' })
+  await expect(mine.getByText('Tu n\'es pas encore classé.', { exact: true })).toBeVisible()
+  await expect(mine.getByRole('link', { name: 'Défier un ami' })).toHaveAttribute('href', '/battle')
 })
 
 test('classement vide : « Personne n\'est encore classé. »', async ({ page, login }) => {
@@ -101,6 +117,7 @@ test('classement vide : « Personne n\'est encore classé. »', async ({ page, l
   await open(page)
   await expect(page.getByText('Personne n\'est encore classé.')).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Podium' })).toHaveCount(0)
 })
 
 test('« Guildes » → GuildBoard (corps posé)', async ({ page, login }) => {
@@ -115,6 +132,65 @@ test('« Guildes » → GuildBoard (corps posé)', async ({ page, login }) => {
   await expect(page.getByRole('table').locator('caption')).toHaveText('Classement des guildes, saison S53')
   await expect(page.getByRole('cell', { name: 'Les Sages' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Classer par' })).toHaveCount(0)
+  // Saison dans l'en-tête de la page (M .saison), podium de la semaine (dates UTC, fin exclusive), « Ta guilde » sans guilde.
+  await expect(page.locator('main').getByText('Saison S53', { exact: true })).toBeVisible()
+  await expect(page.locator('main')).toContainText('fin dans')
+  const podium = page.getByRole('region', { name: 'Podium de la semaine' })
+  await expect(podium).toContainText('du 26 oct. au 1 nov.')
+  await expect(podium).toContainText('1re\u00a0: Les Sages')
+  const mine = page.getByRole('region', { name: 'Ta guilde' })
+  await expect(mine).toContainText('Tu n\'as pas encore de guilde.')
+  await expect(mine.getByRole('link', { name: 'Rejoindre ou créer une guilde' })).toHaveAttribute('href', '/guild')
+  await page.getByRole('tab', { name: 'Joueurs' }).click()
+  await expect(page.locator('main').getByText('Saison S53', { exact: true })).toHaveCount(0)
+})
+
+test('« Ta guilde » 2e : écart avec la guilde de devant calculé sur la table, « Ta guilde » sur sa ligne et son podium (lien vers /guild)', async ({ page, login }) => {
+  await login()
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
+  const mine = randomUUID()
+  await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
+    entries: [
+      { rank: 1, guild_id: randomUUID(), guild_name: 'Les Rivaux', member_count: 5, score_battles: 1_500, score_wb: 525, total_score: 2_025 },
+      { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 500, score_wb: 5, total_score: 505 },
+    ],
+    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: mine } }))
+  await open(page)
+  await page.getByRole('tab', { name: 'Guildes' }).click()
+  const panel = page.getByRole('region', { name: 'Ta guilde' })
+  await expect(panel).toContainText('2e')
+  await expect(panel).toContainText('Notre Guilde')
+  await expect(panel).toContainText('505')
+  await expect(panel).toContainText('Il manque 1\u202f520\u202fpts pour passer Les Rivaux.')
+  await expect(panel.getByRole('link', { name: 'Voir ta guilde' })).toHaveAttribute('href', '/guild')
+  const row = page.getByRole('table').getByRole('row').filter({ hasText: 'Notre Guilde' })
+  await expect(row).toHaveAttribute('aria-current', 'true')
+  await expect(row).toContainText('(ta guilde)')
+  await expect(row.getByText('Ta guilde', { exact: true })).toBeVisible()
+  await expect(row).toContainText('3 membres')
+  const steps = page.getByRole('region', { name: 'Podium de la semaine' }).getByRole('link')
+  await expect(steps).toHaveCount(1)
+  await expect(steps).toHaveAccessibleName(/^2e\s: Notre Guilde/)
+  await expect(steps).toHaveAttribute('href', '/guild')
+})
+
+test('aide : « Comment ça marche ? » des joueurs (points de guilde lus dans les règles), « Barème de la semaine » des guildes', async ({ page, login }) => {
+  await login()
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
+  await open(page)
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  await expect(help).toContainText('Les batailles font le classement.')
+  await expect(help).toContainText(/\d+\spoints chacune au classement de la semaine/)
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await expect(help).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toBeFocused()
+  await page.getByRole('tab', { name: 'Guildes' }).click()
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const scale = page.getByRole('dialog', { name: 'Barème de la semaine' })
+  await expect(scale).toContainText(/\d+\spoints par bataille gagnée/)
+  await expect(scale).toContainText('1 point par W gagné aux enchères')
+  await expect(scale).toContainText('Remise à zéro le lundi.')
 })
 
 test('lecture en échec : l\'échec, « Réessayer » → la caption focalisée', async ({ page, login }) => {
@@ -129,13 +205,23 @@ test('lecture en échec : l\'échec, « Réessayer » → la caption focalisée'
   await expect(page.getByRole('table').locator('caption')).toBeFocused()
 })
 
-test('360 px, pseudos de 24 caractères : aucun défilement horizontal', async ({ page, login }) => {
+test('360 px, pseudos et noms de guilde de 24 caractères : aucun défilement horizontal, joueurs puis guildes', async ({ page, login }) => {
   await login()
   await page.setViewportSize({ width: 360, height: 800 })
   const long = ['a', 'b', 'c'].map((c) => c.repeat(24))
   await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board({ rank: 1, value: 1_234_500 }, long, 1_234_500) }))
+  const mine = randomUUID()
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
+    entries: long.map((n, i) => ({ rank: i + 1, guild_id: i === 2 ? mine : randomUUID(), guild_name: n, member_count: 12, score_battles: 1_234_000, score_wb: 56_789, total_score: 1_290_789 - i })),
+    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: mine } }))
   await open(page)
+  const fits = async () => {
+    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
   await expect(page.getByRole('table')).toBeVisible()
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await fits()
+  await page.getByRole('tab', { name: 'Guildes' }).click()
+  await expect(page.getByRole('region', { name: 'Podium de la semaine' })).toBeVisible()
+  await fits()
 })

@@ -812,7 +812,7 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
   }
 })
 
-test('axe /achievements : un succès verrouillé, un à réclamer, un réclamé', async ({ page, login }) => {
+test('axe /achievements : un succès pas encore atteint, un à réclamer, un réclamé', async ({ page, login }) => {
   const me = await login()
   giveCopies(me, 'C', 50)
   sql(`select wm.achievements_check(:'u')`, { u: me.uid })
@@ -821,7 +821,7 @@ test('axe /achievements : un succès verrouillé, un à réclamer, un réclamé'
   await page.locator(READY['/achievements']).waitFor()
   await expect(page.getByRole('button', { name: 'Réclamer' }).first()).toBeVisible()
   await expect(page.getByText(/^Réclamé le /).first()).toBeVisible()
-  await expect(page.getByText('Verrouillé').first()).toBeVisible()
+  await expect(page.getByText('Pas encore atteint').first()).toBeVisible()
   await expectNoSeriousViolations(page)
 })
 

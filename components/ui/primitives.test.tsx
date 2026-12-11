@@ -117,6 +117,11 @@ test('Badge : une teinte par ton, texte gardé', () => {
   expect(classes[4]).toContain('bg-violet-500/20 text-violet-300')
 })
 
+test('Badge : les autres attributs vont au span (« Réclamé le … » : cible du focus après une réclamation)', () => {
+  const html = renderToStaticMarkup(<Badge tone="accent" data-claimed="x" tabIndex={-1} aria-hidden="true">Réclamé</Badge>)
+  expect(html).toMatch(/^<span data-claimed="x" tabindex="-1" aria-hidden="true" class="inline-flex /)
+})
+
 test('GuildCrest : décoratif, même fond pour un même nom, émeraude pour sa guilde', () => {
   const crest = (name: string, mine = false) => tags(renderToStaticMarkup(<GuildCrest name={name} mine={mine} />), 'span')[0]
   expect(crest('Les Rivaux')).toContain('aria-hidden="true"')

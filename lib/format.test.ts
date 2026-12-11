@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cartes, carteWord, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, frenchSpaces, ordinal, wikibidous } from './format'
+import { cartes, carteWord, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -65,6 +65,11 @@ test('formatAgo : « à l\'instant » sous la minute, puis minutes, heures, « h
   // 47 h avant midi : le 4 décembre, avant-hier, pas « hier ».
   expect(ago(47 * 3_600_000)).toBe('4 déc.')
   expect(ago(47 * 3_600_000)).toBe(formatShortDate(new Date(2026, 11, 4, 13).toISOString()))
+})
+
+test('formatWeek : jours UTC, fin exclusive (le lundi suivant exclu), quel que soit le fuseau du joueur', () => {
+  expect(formatWeek('2026-10-26T00:00:00.000Z', '2026-11-02T00:00:00.000Z')).toBe('du 26 oct. au 1 nov.')
+  expect(formatWeek('2026-11-30T00:00:00Z', '2026-12-07T00:00:00Z')).toBe('du 30 nov. au 6 déc.')
 })
 
 test('ordinal : « 1er » (un joueur), « 1re » (une guilde), « 2e », « 11e », milliers par formatInt', () => {

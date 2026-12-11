@@ -1,22 +1,37 @@
 'use client'
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { ArrowRight, CalendarDays, Castle, Crown, TrendingUp } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { Badge } from '@/components/ui/Badge'
+import { line, link } from '@/components/ui/button'
+import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
+import { Empty } from '@/components/ui/Empty'
+import { GuildCrest } from '@/components/ui/GuildCrest'
 import { Loading } from '@/components/ui/Loading'
+import { Place, Podium, Stat } from '@/components/ui/Podium'
+import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
-import { formatDateTime, formatInt } from '@/lib/format'
-import type { GuildBoardData } from './types'
+import { formatInt, formatWeek, ordinal } from '@/lib/format'
+import { membersLabel, type GuildBoardData } from './types'
 
 const MAX_TIMEOUT = 2_147_483_647
 const MIN_WAIT = 5_000
 const readable = (r: GuildBoardData | null): GuildBoardData | null =>
   (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string' ? r : null)
 const hide = 'hidden sm:table-cell'
+const pts = (n: number) => `${formatInt(n)} pts`
+const EMPTY = 'Aucune guilde classée cette semaine.'
+type Entry = GuildBoardData['entries'][number]
 
-// Classement des guildes de la semaine (onglet de /guild, puis /leaderboard). Relu après reset_in_ms, au plus une fois par 5 s : à la bascule
-// du lundi le serveur peut encore rendre 0 (G11). Un échec garde le classement affiché et réessaie dans 5 s ; sans classement, « Réessayer »
-// (onTab : le focus y retourne, quand la page a un onglet).
-export function GuildBoard({ onTab }: { onTab?: () => void } = {}) {
+// Classement des guildes de la semaine : onglet de /guild (pastille de saison, table), et /leaderboard en entier (`full` : podium,
+// table, « Ta guilde » ; la saison va dans l'en-tête de la page par onData). Table partagée (M .list : blason, membres en sous-titre,
+// « Ta guilde » sur sa ligne). Relu après reset_in_ms, au plus une fois par 5 s : à la bascule du lundi le serveur peut encore rendre 0
+// (G11). Un échec garde le classement affiché et réessaie dans 5 s ; sans classement, « Réessayer » (onTab : le focus y retourne,
+// quand la page a un onglet).
+export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void; full?: boolean; onData?: (d: GuildBoardData) => void } = {}) {
+  const id = useId()
   const [data, setData] = useState<GuildBoardData | null>(null)
   const [failed, setFailed] = useState(false)
   // Prochaine relecture ; un objet neuf à chaque lecture finie (même délai : le minuteur repart).
@@ -32,6 +47,7 @@ export function GuildBoard({ onTab }: { onTab?: () => void } = {}) {
       if (r) {
         shown.current = true
         setData(r)
+        onData?.(r)
       }
       setFailed(!r)
       if (r || shown.current) setNext({ ms: Math.min(Math.max(r?.reset_in_ms ?? 0, MIN_WAIT), MAX_TIMEOUT) })
@@ -65,50 +81,126 @@ export function GuildBoard({ onTab }: { onTab?: () => void } = {}) {
       <Loading label="Chargement du classement" />
     )
   }
-  const { entries, season, week_end: end, user_guild_id: mine } = data
+  const { entries, season, week_start: start, week_end: end, user_guild_id: mine } = data
+  const table = (
+    <DataTable
+      look="list"
+      caption={`Classement des guildes, saison ${season}`}
+      rows={entries}
+      rowKey={(e) => e.guild_id}
+      current={(e) => e.guild_id === mine}
+      columns={[
+        { key: 'rank', header: 'Rang', headerClassName: RANK_HEAD, cellClassName: RANK_CELL, cell: (e) => formatInt(e.rank) },
+        { key: 'guild', header: 'Guilde', cell: (e) => <GuildName e={e} own={e.guild_id === mine} /> },
+        { key: 'battles', header: 'Batailles', headerClassName: `${hide} w-24 text-right`, cellClassName: `${hide} ${NUM_CELL} font-semibold text-[var(--color-foreground)]/80`, cell: (e) => formatInt(e.score_battles) },
+        { key: 'wb', header: 'Enchères', headerClassName: `${hide} w-24 text-right`, cellClassName: `${hide} ${NUM_CELL} font-semibold text-[var(--color-foreground)]/80`, cell: (e) => formatInt(e.score_wb) },
+        { key: 'total', header: 'Total', headerClassName: 'w-20 text-right sm:w-24', cellClassName: `${NUM_CELL} font-extrabold`, cell: (e) => formatInt(e.total_score) },
+      ]}
+    />
+  )
+  const empty = <div className="card-frame"><Empty title={EMPTY} /></div>
+
+  if (!full) {
+    return (
+      <div className="space-y-3">
+        <SeasonBadge season={season} endsAt={end} />
+        {entries.length ? table : empty}
+      </div>
+    )
+  }
+
+  // Ta guilde, et celle de devant (le dernier total plus fort que le sien dans la table triée) : l'écart se lit sur la table.
+  const row = entries.find((e) => e.guild_id === mine)
+  const ahead = row && entries.findLast((e) => e.total_score > row.total_score)
   return (
-    <div className="space-y-3">
-      <p className="flex flex-wrap items-baseline gap-x-3 text-sm">
-        <span className="font-semibold">{`Saison ${season}`}</span>
-        <span className="text-[var(--color-foreground)]/70">{`Jusqu'au ${formatDateTime(end)}`}</span>
-      </p>
-      {entries.length ? (
-        <div className="card-frame">
-          <table className="w-full table-fixed text-left text-sm">
-            <caption className="sr-only">{`Classement des guildes, saison ${season}`}</caption>
-            <thead>
-              <tr className="border-b border-[var(--color-border)]">
-                <th scope="col" className="w-14 px-2 py-2 sm:w-16 sm:px-3">Rang</th>
-                <th scope="col" className="px-2 py-2 sm:px-3">Guilde</th>
-                <th scope="col" className={`${hide} px-3 py-2 text-right`}>Membres</th>
-                <th scope="col" className={`${hide} px-3 py-2 text-right`}>Batailles</th>
-                <th scope="col" className={`${hide} px-3 py-2 text-right`}>Enchères</th>
-                <th scope="col" className="w-20 px-2 py-2 text-right sm:px-3">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {entries.map((e) => {
-                const own = e.guild_id === mine
-                return (
-                  <tr key={e.guild_id} aria-current={own ? 'true' : undefined} className={own ? 'bg-[var(--color-surface-light)] font-semibold' : undefined}>
-                    <td className="px-2 py-2 tabular-nums sm:px-3">{formatInt(e.rank)}</td>
-                    <td className="px-2 py-2 wrap-anywhere sm:px-3">
-                      {e.guild_name}
-                      {own && <span className="sr-only"> (ta guilde)</span>}
-                    </td>
-                    <td className={`${hide} px-3 py-2 text-right tabular-nums`}>{formatInt(e.member_count)}</td>
-                    <td className={`${hide} px-3 py-2 text-right tabular-nums`}>{formatInt(e.score_battles)}</td>
-                    <td className={`${hide} px-3 py-2 text-right tabular-nums`}>{formatInt(e.score_wb)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums sm:px-3">{formatInt(e.total_score)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+    <div className="grid items-start gap-5 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px]">
+      <section aria-labelledby={`${id}-mine`} className="card-frame panel min-[1180px]:col-start-2 min-[1180px]:row-start-1">
+        <div className="panel-h">
+          <h2 id={`${id}-mine`}><Castle />Ta guilde</h2>
+          {mine && (
+            <Link href="/guild" className={`${link} -my-1.5 gap-1`}>
+              Voir<span className="sr-only"> ta guilde</span>
+              <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+            </Link>
+          )}
         </div>
+        {!mine ? (
+          <>
+            <p className="text-sm text-[var(--color-foreground)]/80">Tu n&apos;as pas encore de guilde.</p>
+            <Link href="/guild" className={`${line} mt-3.5 w-full`}>Rejoindre ou créer une guilde</Link>
+          </>
+        ) : !row ? (
+          // shortcut: ta guilde hors de la table (au-delà du top, ou sans point cette semaine) n'a ni rang ni écart ; clé servie à la Task 23 (O7).
+          <p className="text-sm text-[var(--color-foreground)]/80">Ta guilde n&apos;est pas dans ce classement cette semaine.</p>
+        ) : (
+          <>
+            <Place portrait={<GuildCrest name={row.guild_name} size={56} mine />} place={ordinal(row.rank, 'f')}>{row.guild_name}</Place>
+            <div className="mt-3.5 grid">
+              <Stat n={formatInt(row.total_score)} label="points de la guilde" />
+            </div>
+            <p className="mt-3 flex gap-2 text-[13px] text-[var(--color-foreground)]/70">
+              <TrendingUp aria-hidden="true" className="mt-px size-4 shrink-0 text-[var(--color-accent)]" />
+              <span className="min-w-0 wrap-anywhere">
+                {ahead ? (
+                  <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(ahead.total_score - row.total_score)}</b> pour passer {ahead.guild_name}.</>
+                ) : 'Ta guilde mène la semaine.'}
+              </span>
+            </p>
+          </>
+        )}
+      </section>
+      {entries.length ? (
+        <>
+          <section aria-labelledby={`${id}-pod`} className="card-frame panel min-[1180px]:col-start-1 min-[1180px]:row-start-1">
+            <div className="panel-h max-md:flex-wrap max-md:gap-y-0.5">
+              <h2 id={`${id}-pod`}><Crown />Podium de la semaine</h2>
+              <small className="inline-flex items-center gap-1.5 max-md:basis-full">
+                <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
+                {formatWeek(start, end)}
+              </small>
+            </div>
+            <Podium
+              g="f"
+              steps={entries.slice(0, 3).map((e) => ({
+                id: e.guild_id,
+                rank: e.rank,
+                name: e.guild_name,
+                strong: pts(e.total_score),
+                small: membersLabel(e.member_count),
+                portrait: <GuildCrest name={e.guild_name} size={96} mine={e.guild_id === mine} />,
+                // Seule sa guilde mène quelque part (M) : la fiche d'une autre guilde n'existe pas.
+                href: e.guild_id === mine ? '/guild' : undefined,
+                badge: e.guild_id === mine ? <Badge tone="solid">Ta guilde</Badge> : undefined,
+              }))}
+            />
+          </section>
+          <div className="min-w-0 min-[1180px]:col-start-1">{table}</div>
+        </>
       ) : (
-        <p className="card-frame p-6 text-center text-sm">Aucune guilde classée cette semaine.</p>
+        <div className="min-[1180px]:col-start-1 min-[1180px]:row-start-1">{empty}</div>
       )}
     </div>
+  )
+}
+
+// Nom d'une guilde dans la table : blason, nom (texte libre), membres en sous-titre ; la sienne : « Ta guilde » à l'œil, « (ta guilde) »
+// à l'oreille.
+function GuildName({ e, own }: { e: Entry; own: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <GuildCrest name={e.guild_name} size={36} mine={own} />
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <b className="font-semibold wrap-anywhere">{e.guild_name}</b>
+          {own && (
+            <>
+              <span className="sr-only"> (ta guilde)</span>
+              <Badge tone="solid" aria-hidden="true">Ta guilde</Badge>
+            </>
+          )}
+        </span>
+        <small className="block text-[12.5px] text-[var(--color-foreground)]/70">{membersLabel(e.member_count)}</small>
+      </span>
+    </span>
   )
 }

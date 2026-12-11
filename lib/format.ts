@@ -31,6 +31,10 @@ export const formatDateTime = (iso: string): string => when.format(new Date(iso)
 const day = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' })
 export const formatShortDate = (iso: string): string => day.format(new Date(iso))
 
+// Semaine des guildes, en jours UTC (le serveur la borne au lundi 0 h UTC, week_end exclu) : « du 26 oct. au 1 nov. ».
+const utcDay = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+export const formatWeek = (start: string, end: string): string => `du ${utcDay.format(new Date(start))} au ${utcDay.format(Date.parse(end) - 86_400_000)}`
+
 // Date relative d'un événement (notifications, offres, parties) : « à l'instant », « il y a 5 min », « il y a 3 h », « hier »
 // (jour calendaire du joueur), puis la date courte. À la main plutôt qu'Intl.RelativeTimeFormat : il dit « maintenant »
 // et « avant-hier », et ses espaces varient d'un moteur à l'autre (rendu serveur contre navigateur).

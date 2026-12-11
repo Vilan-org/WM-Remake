@@ -10,7 +10,16 @@ const TONE = {
 
 export type Rule = [ComponentType<{ className?: string }>, keyof typeof TONE, ReactNode]
 
-// Règles de « Comment ça marche ? » (M .regles), une pastille d'icône par règle : /battle (BattleRules), /trades (TradeRules).
+// Une règle en deux temps (M .regles b) : le titre en gras, à la couleur du texte, puis la phrase.
+export const rule = (title: string, text: string): ReactNode => (
+  <span>
+    <b className="font-semibold text-[var(--color-foreground)]">{title}</b>
+    {` ${text}`}
+  </span>
+)
+
+// Règles de « Comment ça marche ? » (M .regles), une pastille d'icône par règle : /battle (BattleRules), /trades (TradeRules),
+// /leaderboard (classement et barème des guildes).
 export function RuleList({ rules }: { rules: Rule[] }) {
   return (
     <ul className="grid gap-3.5 text-[13.5px] leading-[1.45]">

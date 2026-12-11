@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import { formatInt } from '@/lib/format'
 import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 
@@ -17,10 +17,11 @@ export const TONES = {
   muted: 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/60',
 }
 
-// Pastille d'état en ligne (M .badge) : 22 px, une icône lucide facultative de 13 px dans children.
-export function Badge({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) {
+// Pastille d'état en ligne (M .badge) : 22 px, une icône lucide facultative de 13 px dans children. Les autres attributs vont au span
+// (« Réclamé le … » des succès : data-claimed et tabIndex, cible du focus après la réclamation ; aria-hidden à côté d'un texte sr-only).
+export function Badge({ tone, children, ...rest }: { tone: keyof typeof TONES } & Omit<ComponentProps<'span'>, 'className'>) {
   return (
-    <span className={`inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] leading-none font-bold whitespace-nowrap tabular-nums [&_svg]:size-[13px] ${TONES[tone]}`}>
+    <span {...rest} className={`inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] leading-none font-bold whitespace-nowrap tabular-nums outline-none [&_svg]:size-[13px] ${TONES[tone]}`}>
       {children}
     </span>
   )
