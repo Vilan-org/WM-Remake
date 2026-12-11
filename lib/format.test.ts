@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cartes, carteWord, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
+import { cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -65,6 +65,19 @@ test('formatAgo : « à l\'instant » sous la minute, puis minutes, heures, « h
   // 47 h avant midi : le 4 décembre, avant-hier, pas « hier ».
   expect(ago(47 * 3_600_000)).toBe('4 déc.')
   expect(ago(47 * 3_600_000)).toBe(formatShortDate(new Date(2026, 11, 4, 13).toISOString()))
+})
+
+test('daysAgo et formatDay : jours calendaires du joueur, « Aujourd\'hui », « Hier », puis la date en toutes lettres', () => {
+  const now = new Date(2026, 11, 6, 0, 30).getTime() // 6 décembre, 0 h 30, heure locale
+  expect(daysAgo(new Date(2026, 11, 6, 0, 5).toISOString(), now)).toBe(0)
+  // 23 h 50 la veille : 40 minutes avant, mais hier.
+  expect(daysAgo(new Date(2026, 11, 5, 23, 50).toISOString(), now)).toBe(1)
+  expect(daysAgo(new Date(2026, 11, 4, 12).toISOString(), now)).toBe(2)
+  expect(formatDay(new Date(2026, 11, 6, 0, 5).toISOString(), now)).toBe('Aujourd\'hui')
+  expect(formatDay(new Date(2026, 11, 5, 23, 50).toISOString(), now)).toBe('Hier')
+  expect(formatDay(new Date(2026, 11, 4, 12).toISOString(), now)).toBe(formatLongDate(new Date(2026, 11, 4, 12).toISOString()))
+  // Changement d'heure de fin octobre (Europe) : le dimanche compte 25 h, la veille reste « Hier ».
+  expect(daysAgo(new Date(2026, 9, 24, 23).toISOString(), new Date(2026, 9, 25, 23, 30).getTime())).toBe(1)
 })
 
 test('formatWeek : jours UTC, fin exclusive (le lundi suivant exclu), quel que soit le fuseau du joueur', () => {

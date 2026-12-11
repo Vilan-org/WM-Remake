@@ -15,8 +15,8 @@ import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
 import { tabKey } from '@/components/ui/tabs'
-import { toast } from '@/components/ui/toast'
-import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { toastWrite } from '@/components/ui/toast'
+import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatInt, formatMonthYear } from '@/lib/format'
 import { RARITY, type RarityCode } from '@/lib/rarity'
@@ -131,11 +131,7 @@ export function ProfileView() {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
-    try {
-      toast((await apiOnce<object | null>(keys.current, intent, path, init)) ? done : UNSURE)
-    } catch (e) {
-      toast(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
-    }
+    await toastWrite(keys.current, intent, path, init, () => done)
     refocus.current = 'act'
     await read()
     inflight.current = false

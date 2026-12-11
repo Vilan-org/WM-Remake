@@ -8,8 +8,8 @@ import { TONES } from '@/components/ui/Badge'
 import { ghost, ghostSm, iconBtn } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
-import { toast } from '@/components/ui/toast'
-import { api, UNSURE, unsure, userMessage } from '@/lib/api'
+import { toastFailure } from '@/components/ui/toast'
+import { api } from '@/lib/api'
 import { formatAgo, formatInt } from '@/lib/format'
 import { notificationCard, notificationView, unreadStore, type Notification } from '@/lib/notifications'
 
@@ -70,7 +70,7 @@ export function NotificationPanel({ onClose, anchor }: { onClose: () => void; an
       // l'ancien compte, renverrait un PATCH {} sous une clé neuve.
       await store.refresh()
     } catch (e) {
-      toast(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
+      toastFailure(e)
     } finally {
       inflight.current = false
       setBusy(false)

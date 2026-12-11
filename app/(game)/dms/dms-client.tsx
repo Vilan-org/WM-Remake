@@ -1,24 +1,31 @@
 'use client'
 
+import { ArrowRight, MessageCircle } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { Thread } from '@/components/dms/Thread'
-import type { Conversation } from '@/components/dms/types'
+import { PAGE_HEAD, type Conversation } from '@/components/dms/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
-import { link } from '@/components/ui/button'
+import { line, link, linkAccent } from '@/components/ui/button'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { api } from '@/lib/api'
-import { formatInt, formatShortDate } from '@/lib/format'
+import { daysAgo, formatInt, formatShortDate, formatTime } from '@/lib/format'
+import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/dms')
+// Au téléphone, la page est bord à bord (M .dm-page) : le panneau perd son cadre.
+const BARE = 'max-md:rounded-none max-md:border-0 max-md:bg-transparent'
 
-// /dms (M4b-24) : les conversations, et le fil de /dms?with=<id>. Deux colonnes dès md ; dessous, la liste seule ou le fil seul.
+// /dms (M4b-24, M messages) : les conversations, et le fil de /dms?with=<id>, dans un panneau à la hauteur de la fenêtre (deux volets dès
+// md ; dessous, la liste seule ou le fil seul, l'en-tête de page hors de la vue). Sans conversation ni fil : un seul panneau, avec les amis
+// à qui écrire (M messages--vide).
 export function DmsClient() {
   // Cachée par Activity, la page se rend avec l'adresse de la page visible (app-router.js:442-447) : le fil garde alors son `with`. /dms et
   // /dms?with=… sont une seule instance (la clé de page ignore la recherche, render-tree.js:180-183) : sur /dms, l'adresse fait foi.
@@ -35,9 +42,12 @@ export function DmsClient() {
   const [me, setMe] = useState<string | null>()
   const [list, setList] = useState<Conversation[] | null>(null)
   const [failed, setFailed] = useState(false)
+  // Amitiés, lues sans conversation ni fil (« Écrire à un ami ») : undefined tant qu'elles ne sont pas lues, null en échec (la liste se tait).
+  const [rows, setRows] = useState<Friendship<Player>[] | null>()
   // Générations : une lecture partie avant la dernière appliquée est jetée.
   const gen = useRef(0)
   const applied = useRef(0)
+  const friendsGen = useRef(0)
   const retried = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
   const conversations = useRef<HTMLUListElement>(null)
@@ -66,6 +76,14 @@ export function DmsClient() {
   useEffect(() => {
     void createBrowserSupabase().auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null), () => setMe(null))
   }, [])
+  // Sans conversation ni fil : les amis à qui écrire, lus à chaque affichage de cet état.
+  const empty = list?.length === 0 && !peerId && !failed
+  const onEmpty = useEffectEvent(() => {
+    const g = ++friendsGen.current
+    void api<{ friendships?: unknown } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null)
+      .then((next) => { if (g === friendsGen.current) setRows(next) })
+  })
+  useEffect(() => { if (empty) onEmpty() }, [empty])
 
   // « Réessayer » disparu sous le focus (pressé, ou retiré par une relecture de fond réussie qui l'a trouvé focalisé) : la première
   // conversation, sinon le h1, ou le « Réessayer » revenu (PF15). Rien sans ce geste (liste en échec au chargement puis relue par la
@@ -97,44 +115,75 @@ export function DmsClient() {
   }
 
   // Sans session lue (me === null), aucun fil ne se monte : la page est rendue telle quelle.
-  const ready = (list !== null || failed) && (!peerId || settled === peerId || me === null)
+  const ready = (list !== null || failed) && (!peerId || settled === peerId || me === null) && (!empty || (rows !== undefined && me !== undefined))
+  const friends = rows && me ? acceptedFriends(rows, me) : []
+  const none = (
+    <p>
+      Écris à un ami depuis la page <Link href="/friends" className={linkAccent}>Amis</Link>.
+    </p>
+  )
   return (
-    <div data-ready={ready ? '' : undefined} className="space-y-6">
-      <PageHeader ref={title} title={entry.title} icon={entry.icon} />
-      <div className="md:grid md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start md:gap-6">
-        <div className={peerId ? 'hidden md:block' : undefined}>
-          {failed ? (
-            <LoadError ref={retryButton} onRetry={retry} />
-          ) : !list ? (
-            <Loading label="Chargement des conversations" />
-          ) : list.length ? (
-            <ul ref={conversations} aria-label="Conversations" className="card-frame divide-y divide-[var(--color-border)] overflow-hidden">
-              {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} />)}
+    <div data-ready={ready ? '' : undefined} className="flex min-h-0 flex-1 flex-col gap-6 max-md:gap-0">
+      <PageHeader ref={title} title={entry.title} icon={entry.icon} className={`${PAGE_HEAD}${peerId ? ' max-md:sr-only' : ''}`} />
+      {empty ? (
+        <div data-vide className={`card-frame panel ${BARE}`}>
+          <Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucune conversation." large>{none}</Empty>
+          {friends.length > 0 && (
+            <ul aria-label="Écrire à un ami" className="mx-auto w-full max-w-[480px] divide-y divide-[var(--color-border)]">
+              {friends.map((f) => (
+                <li key={f.id} className="flex min-h-[60px] items-center gap-3 px-1 py-2">
+                  <Avatar url={f.avatar_url} name={f.username} size="md" />
+                  <span className="min-w-0 flex-1 font-semibold wrap-anywhere">{f.username}</span>
+                  <Link href={`/dms?with=${f.id}`} className={line}>
+                    <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
+                    Écrire<span className="sr-only">{` à ${f.username}`}</span>
+                  </Link>
+                </li>
+              ))}
             </ul>
-          ) : (
-            <div className="card-frame space-y-1 p-6 text-center text-sm">
-              <p>Aucune conversation.</p>
-              <p>Écris à un ami depuis la page <Link href="/friends" className={link}>Amis</Link>.</p>
+          )}
+        </div>
+      ) : (
+        <div className={`card-frame grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden md:grid-cols-[330px_minmax(0,1fr)] ${BARE}`}>
+          {/* Conversations (M .dm-liste) : titre et « Écrire à un ami », puis la liste qui défile seule. */}
+          <div className={`flex min-h-0 min-w-0 flex-col md:border-r md:border-[var(--color-border)] ${peerId ? 'max-md:hidden' : ''}`}>
+            <div className="flex items-center justify-between gap-2.5 pt-3.5 pr-3.5 pb-2.5 pl-[18px] max-md:px-4 max-md:pt-1">
+              <h2 className="font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold">Conversations</h2>
+              <Link href="/friends" className={`${link} gap-1.5`}>
+                Écrire à un ami
+                <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+              </Link>
             </div>
-          )}
+            {failed ? (
+              <div className="p-4"><LoadError ref={retryButton} onRetry={retry} /></div>
+            ) : !list ? (
+              <Loading label="Chargement des conversations" />
+            ) : list.length ? (
+              <ul ref={conversations} aria-label="Conversations" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 max-md:px-1.5">
+                {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} />)}
+              </ul>
+            ) : (
+              <Empty title="Aucune conversation.">{none}</Empty>
+            )}
+          </div>
+          {/* Le fil (M .dm-fil), ou l'invitation à choisir au bureau (M messages--liste). */}
+          <div className={`flex min-h-0 min-w-0 flex-col ${peerId ? '' : 'max-md:hidden'}`}>
+            {peerId ? (
+              me && <Thread key={peerId} channel={{ kind: 'dm', peerId }} me={me} onSent={() => void read(true)} onSettled={() => setSettled(peerId)} />
+            ) : (
+              <div className="m-auto">
+                <Empty art={<EmptyIcon icon={MessageCircle} />} title="Choisis une conversation.">Ses messages s&apos;afficheront ici.</Empty>
+              </div>
+            )}
+          </div>
         </div>
-        <div className={peerId ? 'min-w-0 space-y-3' : 'hidden md:block'}>
-          {peerId ? (
-            <>
-              <Link href="/dms" className={`${link} md:hidden`}>← Conversations</Link>
-              {me && <Thread key={peerId} channel={{ kind: 'dm', peerId }} me={me} onSent={() => void read(true)} onSettled={() => setSettled(peerId)} />}
-            </>
-          ) : (
-            <p className="card-frame p-6 text-center text-sm text-[var(--color-foreground)]/70">Choisis une conversation.</p>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   )
 }
 
-// Une conversation : avatar décoratif de 40 px (alt vide, D:753), pseudo, dernier message sur une ligne, date ; les non-lues en gras, avec
-// leur pastille (son nombre dit en toutes lettres aux lecteurs d'écran).
+// Une conversation (M .conv) : avatar décoratif de 40 px (alt vide, D:753), pseudo, heure du jour ou date, dernier message sur une ligne ; les non-lues
+// en gras, leur date en émeraude, avec leur pastille (son nombre dit en toutes lettres aux lecteurs d'écran) ; l'ouverte cerclée d'émeraude.
 function Entry({ c, current }: { c: Conversation; current: boolean }) {
   const n = c.unread_count
   return (
@@ -142,14 +191,14 @@ function Entry({ c, current }: { c: Conversation; current: boolean }) {
       <Link
         href={`/dms?with=${c.peer_id}`}
         aria-current={current ? 'page' : undefined}
-        // Anneau de focus dedans : la liste arrondie coupe ce qui dépasse (overflow-hidden).
-        className={`flex min-h-11 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--color-surface-light)] focus-visible:-outline-offset-2 ${current ? 'bg-[var(--color-surface-light)]' : ''}`}
+        // Anneau de focus dedans : la liste qui défile coupe ce qui dépasse.
+        className={`flex min-h-11 items-center gap-3 rounded-[14px] p-2.5 transition-colors hover:bg-[var(--color-surface-light)] focus-visible:-outline-offset-2 ${current ? 'bg-[var(--color-accent)]/8 inset-ring inset-ring-[var(--color-accent)]/28' : ''}`}
       >
         <Avatar url={c.peer_avatar_url} name={c.peer_username} size="sm" />
         <span className={`min-w-0 flex-1 ${n ? 'font-bold' : ''}`}>
           <span className="flex items-baseline justify-between gap-2">
             <span className={`min-w-0 wrap-anywhere ${n ? '' : 'font-medium'}`}>{c.peer_username}</span>
-            <span className="shrink-0 text-xs text-[var(--color-foreground)]/70">{formatShortDate(c.last_message_at)}</span>
+            <span className={`shrink-0 text-xs ${n ? 'text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'}`}>{daysAgo(c.last_message_at) ? formatShortDate(c.last_message_at) : formatTime(c.last_message_at)}</span>
           </span>
           <span className={`line-clamp-1 wrap-anywhere text-sm ${n ? '' : 'text-[var(--color-foreground)]/70'}`}>{c.last_message}</span>
         </span>

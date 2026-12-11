@@ -46,9 +46,21 @@ export function formatAgo(iso: string, now = Date.now()): string {
   if (min < 1) return 'à l\'instant'
   if (min < 60) return `il y a ${min}\u00a0min`
   if (min < 24 * 60) return `il y a ${Math.floor(min / 60)}\u00a0h`
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  return new Date(iso).toDateString() === yesterday.toDateString() ? 'hier' : formatShortDate(iso)
+  return daysAgo(iso, now) === 1 ? 'hier' : formatShortDate(iso)
+}
+
+// Jours calendaires du joueur (heure locale) entre `iso` et `now` : 0 aujourd'hui, 1 hier. Comptés en jours UTC des dates locales : un
+// changement d'heure ne décale rien.
+const localDay = (t: number): number => {
+  const d = new Date(t)
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
+}
+export const daysAgo = (iso: string, now = Date.now()): number => localDay(now) - localDay(Date.parse(iso))
+
+// Séparateur de jour du fil de /dms (M .jour) : « Aujourd'hui », « Hier », puis la date en toutes lettres.
+export function formatDay(iso: string, now = Date.now()): string {
+  const n = daysAgo(iso, now)
+  return n === 0 ? 'Aujourd\'hui' : n === 1 ? 'Hier' : formatLongDate(iso)
 }
 
 // Rang : « 1er » d'un joueur, « 1re » d'une guilde (`ordinal(n, 'f')`), « 2e », « 1 234e ».

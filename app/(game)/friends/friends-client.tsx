@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { dangerLine, flat, iconLine, line, okLine, quiet } from '@/components/ui/button'
+import { dangerLine, flat, iconLine, line, lineSm, okLine, quiet } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
@@ -26,8 +26,8 @@ import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { Tabs } from '@/components/ui/Tabs'
 import { keyIndex } from '@/components/ui/tabs'
-import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { toastFailure, toastWrite } from '@/components/ui/toast'
+import { api, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
 import { formatAgo, formatInt, plural } from '@/lib/format'
 import { otherSide, type Friendship as Row, type Player } from '@/lib/friends'
@@ -45,8 +45,6 @@ const LAYOUT = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 max-md:gap-4 [g
 // Une ligne (M .row) : qui, puis ses actions ; au téléphone, les actions d'une demande passent dessous, alignées sur le pseudo (M .dem .acts).
 const ROW = 'relative flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 py-2.5'
 const ACTS = 'flex gap-2 max-md:w-full max-md:pl-[50px] max-md:[&>*]:flex-1 max-md:[&>*]:justify-center'
-// Message et Échanger d'une ligne d'ami : icône seule de 44 px au téléphone, libellé gardé pour les lecteurs d'écran (M .ami .acts).
-const ICON_SM = `${line} max-md:w-11 max-md:px-0`
 // Un pseudo de 24 caractères sans coupure passe à la ligne au lieu d'élargir la page (360 px).
 const who = 'min-w-0 font-semibold wrap-anywhere'
 // Élément du menu « … » (M .ami-menu a) : flat sur toute la largeur ; dangerItem : « Retirer de mes amis », en rouge.
@@ -233,12 +231,7 @@ export function FriendsClient() {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
-    try {
-      const r = await apiOnce<T | null>(keys.current, intent, path, init)
-      toast(r === null ? UNSURE : done(r))
-    } catch (e) {
-      toast(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
-    }
+    await toastWrite(keys.current, intent, path, init, done)
     // Modale démontée avant la relecture : elle rend le focus au « … » de la ligne, que la relecture retire ensuite.
     setConfirm(null)
     await read(focus)
@@ -261,7 +254,7 @@ export function FriendsClient() {
     try {
       afterChallenge(router, await challengeFriend(keys.current, p.id), p.username, onScreen.current)
     } catch (e) {
-      toast(userMessage(e, unsure(e) ? UNSURE : 'Le défi n\'a pas abouti.'))
+      toastFailure(e, 'Le défi n\'a pas abouti.')
     }
     void readQuota()
     inflight.current = false
@@ -330,11 +323,11 @@ export function FriendsClient() {
                         <b id={desc} className={who}>{o.username}</b>
                       </Link>
                       <div className="flex gap-2 max-md:gap-1">
-                        <Link href={`/dms?with=${o.id}`} aria-describedby={desc} className={ICON_SM}>
+                        <Link href={`/dms?with=${o.id}`} aria-describedby={desc} className={lineSm}>
                           <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
                           <span className="max-md:sr-only">Message</span>
                         </Link>
-                        <Link href={`/trades/new?with=${o.id}`} aria-describedby={desc} className={ICON_SM}>
+                        <Link href={`/trades/new?with=${o.id}`} aria-describedby={desc} className={lineSm}>
                           <ArrowRightLeft aria-hidden="true" className="size-[18px] shrink-0" />
                           <span className="max-md:sr-only">Échanger</span>
                         </Link>

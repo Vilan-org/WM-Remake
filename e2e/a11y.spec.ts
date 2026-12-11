@@ -537,18 +537,42 @@ test('axe /dms : deux conversations, l\'une à deux non lus', async ({ page, log
   }
 })
 
-// Le fil : div[role=log] et son ol sans rôle (un ol au rôle log perdrait sa sémantique de liste, et chaque li lèverait listitem).
-test('axe /dms?with=<ami> : dix messages', async ({ page, login }) => {
+// Le fil : div[role=log] et ses ol sans rôle (un ol au rôle log perdrait sa sémantique de liste, et chaque li lèverait listitem) ; les
+// séparateurs de jour et « nouveaux messages » hors des li (le log ne compte que les messages) ; l'en-tête (Échanger, Défier), les
+// pastilles de contexte ; puis le fil d'un joueur qui demande à être ami (Accepter, Refuser).
+test('axe /dms?with=<ami> : dix messages, séparateurs, en-tête et pastilles ; puis une demande d\'ami reçue', async ({ page, login }) => {
   const me = await login()
-  const friend = makePlayer()
+  const [friend, asker] = [makePlayer(), makePlayer()]
   try {
     befriend(me, friend)
     sql(`insert into public.chat_messages (sender_id, recipient_id, content)
 select case when i % 2 = 0 then :'me' else :'f' end::uuid, case when i % 2 = 0 then :'f' else :'me' end::uuid, 'Message ' || i
 from generate_series(1, 10) i`, { me: me.uid, f: friend.uid })
+    sql(`select wm.battle_create(:'f', :'me')`, { me: me.uid, f: friend.uid })
+    sql(`insert into public.friendships (requester_id, addressee_id) values (:'a', :'me')`, { a: asker.uid, me: me.uid })
     await page.goto(`/dms?with=${friend.uid}`)
     await page.locator(READY['/dms']).waitFor()
-    await expect(page.getByRole('log').getByRole('listitem').filter({ hasText: 'Message ' })).toHaveCount(10)
+    await expect(page.getByRole('log').getByRole('listitem')).toHaveCount(10)
+    await expect(page.getByRole('log').getByText(/nouveaux messages$/)).toHaveCount(1)
+    await expect(page.getByRole('list', { name: `En cours avec ${friend.username}` }).getByRole('link')).toHaveCount(1)
+    await expectNoSeriousViolations(page)
+    await page.goto(`/dms?with=${asker.uid}`)
+    await page.locator(READY['/dms']).waitFor()
+    await expect(page.getByRole('button', { name: `Accepter la demande de ${asker.username}` })).toBeVisible()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id in (:'me', :'f', :'a')`, { me: me.uid, f: friend.uid, a: asker.uid })
+  }
+})
+
+test('axe /dms sans conversation : un ami à qui écrire', async ({ page, login }) => {
+  const me = await login()
+  const friend = makePlayer()
+  try {
+    befriend(me, friend)
+    await page.goto('/dms')
+    await page.locator(READY['/dms']).waitFor()
+    await expect(page.getByRole('list', { name: 'Écrire à un ami' }).getByRole('listitem')).toHaveCount(1)
     await expectNoSeriousViolations(page)
   } finally {
     sql(`delete from auth.users where id in (:'me', :'f')`, { me: me.uid, f: friend.uid })
@@ -803,8 +827,9 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
       week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild } }))
     await page.goto('/guild')
     await page.locator(READY['/guild']).waitFor()
-    // Deux messages et le séparateur du jour.
-    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByRole('listitem')).toHaveCount(3)
+    // Deux messages ; le séparateur du jour est hors des li (Task 15b).
+    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByRole('listitem')).toHaveCount(2)
+    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByText('Aujourd\'hui', { exact: true })).toBeVisible()
     await expectNoSeriousViolations(page)
     await page.getByRole('tab', { name: 'Entraide' }).click()
     await expect(page.getByRole('button', { name: 'Donner' })).toBeVisible()

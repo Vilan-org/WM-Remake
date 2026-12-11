@@ -29,6 +29,9 @@ export const playSmOff = raised('min-h-12 min-w-0 text-base', accentRelief, offA
 export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// line à icône et libellé qui devient une icône seule de 44 px au téléphone (libellé en max-md:sr-only chez l'appelant) : Message et
+// Échanger d'une ligne d'ami (M .ami .acts), Échanger et Défier de l'en-tête d'un fil (M .fil-h .acts).
+export const lineSm = `${line} max-md:w-11 max-md:px-0`
 // line en accent (M .btn-line.ok : « Accepter » d'une offre d'échange) : accent clair sur l'accent à 10 %, 18 % au survol (lib/contrast.test.ts).
 export const okLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-[var(--color-accent)]/60 bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/18')
 // line en rouge (M .btn-danger : « Refuser » un défi) : red-300 sur red-400 à 8 % (lib/contrast.test.ts) ; le rouge plein reste à danger.

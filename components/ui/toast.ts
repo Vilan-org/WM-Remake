@@ -1,3 +1,5 @@
+import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+
 // Message bref hors de React : il survit à la modale qui l'émet (défausse). Région role=status, donc aria-live polite.
 export function toast(message: string, ms = 4000) {
   let region = document.getElementById('wm-toasts')
@@ -17,4 +19,18 @@ export function toast(message: string, ms = 4000) {
   const target = region
   setTimeout(() => target.append(el), 50)
   setTimeout(() => el.remove(), ms + 50)
+}
+
+// Échec d'une écriture dit en toast : le refus du serveur, ou l'issue incertaine (réseau, ≥ 500), sinon le repli.
+export const toastFailure = (e: unknown, fallback = 'L\'action n\'a pas abouti.'): void => toast(userMessage(e, unsure(e) ? UNSURE : fallback))
+
+// Écriture idempotente dite en toast (/friends, fil de /dms) : son message, l'issue incertaine sur un 2xx illisible (apiOnce rend null et
+// garde la clé : la relance rejoue), ou son échec.
+export async function toastWrite<T>(keys: Map<string, string>, intent: string, path: string, init: RequestInit, done: (r: T) => string): Promise<void> {
+  try {
+    const r = await apiOnce<T | null>(keys, intent, path, init)
+    toast(r === null ? UNSURE : done(r))
+  } catch (e) {
+    toastFailure(e)
+  }
 }

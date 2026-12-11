@@ -466,3 +466,22 @@ describe('succès et classement', () => {
     ['socle du 3e, cuivre sur surface claire', '#e3a46b', '--color-surface-light'],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// /dms (Task 15b) : conversation ouverte (émeraude à 8 % sur le panneau), date d'une non lue, séparateurs de jour et « nouveau message »,
+// statut du pair, pastilles de contexte (surface claire), compteur et aide de la saisie, texte indicatif du champ ; au téléphone, le panneau
+// est transparent : séparateurs sur le fond de page.
+describe('messages', () => {
+  const open = over(resolve('--color-accent'), 0.08, resolve('--color-surface'))
+  it.each([
+    ['conversation ouverte : pseudo', '--color-foreground', open],
+    ['conversation ouverte : dernier message et date, /70', fg(0.7, '--color-surface'), open],
+    ['conversation ouverte : date d\'une non lue, émeraude clair', '--color-accent-light', open],
+    ['séparateur de jour et statut du pair, /60 sur le panneau', fg(0.6, '--color-surface'), '--color-surface'],
+    ['séparateur de jour, /60 sur le fond de page', fg(0.6, '--color-background'), '--color-background'],
+    ['« nouveau message », émeraude clair sur le panneau', '--color-accent-light', '--color-surface'],
+    ['« nouveau message », émeraude clair sur le fond de page', '--color-accent-light', '--color-background'],
+    ['pastille de contexte, /80 sur surface claire', fg(0.8, '--color-surface-light'), '--color-surface-light'],
+    ['compteur et aide de la saisie, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
+    ['texte indicatif du champ, /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})
