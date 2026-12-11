@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
 import { ghost as ghostBase } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
 import { RarityChips } from '@/components/ui/RarityChips'
@@ -21,7 +22,6 @@ type CardsPage = {
 }
 type Query = { q?: string; rarity?: RarityCode[]; wishlist?: boolean }
 
-const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
 const ghost = `${ghostBase} justify-center gap-2`
 
 // Catalogue complet (R§2.2) : recherche serveur, raretés, liste de souhaits, 50 cartes par page.

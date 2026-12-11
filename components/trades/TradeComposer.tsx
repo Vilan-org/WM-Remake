@@ -15,6 +15,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { BackLink } from '@/components/ui/BackLink'
 import { ghost, iconBtn, link, playAgain } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { fieldBox, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -33,9 +34,7 @@ import { TradeRules } from './TradeRules'
 import { MAX_CARDS, MAX_WB, type Trade } from './types'
 
 const entry = navEntry('/trades')
-// Champ de la maquette (M .input-w, .search, .selectw) : cadre de 46 px, anneau de focus sur le cadre, contrôle de 44 px dedans.
-const box = 'flex h-[46px] min-w-0 items-center gap-2 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-accent)]'
-const inBox = 'h-11 min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--color-foreground)]/60'
+// Libellé et aide d'un champ (cadre : fieldBox, components/ui/field.ts).
 const fieldLabel = 'text-[13px] font-semibold text-[var(--color-foreground)]/80'
 const hint = 'text-[12.5px] text-[var(--color-foreground)]/70'
 // 12 cartes par page (M PAR_PAGE, E15) : quatre rangées de trois au bureau.
@@ -116,7 +115,7 @@ export function TradeComposer() {
               </p>
             ) : (
               // Choix de l'ami dans la liste (M .ami-sel) : un autre ami passe par ?with, ses choix repartent de zéro.
-              <label className={`${box} md:w-60 max-md:flex-1`}>
+              <label className={`${fieldBox} md:w-60 max-md:flex-1`}>
                 <span aria-hidden="true" className="font-semibold text-[var(--color-foreground)]/70">À</span>
                 {friend ? <Avatar url={friend.avatar_url} name={friend.username} size="xs" /> : <Users aria-hidden="true" className="size-5 shrink-0 text-[var(--color-foreground)]/70" />}
                 <select
@@ -128,7 +127,7 @@ export function TradeComposer() {
                     setShown({ w: e.target.value, p: '' })
                     router.replace(`/trades/new?with=${e.target.value}`)
                   }}
-                  className={`${inBox} text-sm font-semibold`}
+                  className={`${fieldInput} text-sm font-semibold`}
                 >
                   {!friend && <option value="" disabled>Choisis un ami</option>}
                   {friends.map((f) => <option key={f.id} value={f.id}>{f.username}</option>)}
@@ -400,7 +399,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
         <div className="grid grid-cols-[minmax(0,10.5rem)_minmax(0,1fr)] grid-rows-[auto_auto_auto] gap-x-2.5 gap-y-1.5 max-md:grid-cols-[7.5rem_minmax(0,1fr)]">
           <div className="row-span-3 grid min-w-0 grid-rows-subgrid">
             <label htmlFor={`${sid}-wb`} className={`${fieldLabel} self-end`}>{mine ? 'Wikibidous offerts' : 'Wikibidous demandés'}</label>
-            <div className={box}>
+            <div className={fieldBox}>
               <WCoin className="size-5 shrink-0 text-[var(--color-coin)]" />
               {/* Chiffres seuls, 5 au plus (R:600) ; le plafond (MAX_WB) est celui du serveur (400 en alerte). Vide = 0. */}
               <input
@@ -422,7 +421,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
                   if (!/\d/.test(clip)) return
                   setAmount(w, (t.value.slice(0, t.selectionStart ?? 0) + clip + t.value.slice(t.selectionEnd ?? t.value.length)).replace(/\D/g, '').slice(0, 5))
                 }}
-                className={`${inBox} font-[family-name:var(--font-heading)] text-[17px] font-bold tabular-nums`}
+                className={`${fieldInput} font-[family-name:var(--font-heading)] text-[17px] font-bold tabular-nums`}
               />
               <span aria-hidden="true" className="font-[family-name:var(--font-heading)] text-[15px] font-bold text-[var(--color-foreground)]/70">W</span>
             </div>
@@ -436,9 +435,9 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
           {/* Deux recherches sur la page : chacune nommée par son côté. */}
           <form role="search" aria-label={label} onSubmit={(e) => filter(e, w)} className="row-span-3 grid min-w-0 grid-rows-subgrid">
             <label htmlFor={`${sid}-q`} className={`${fieldLabel} self-end`}>{label}</label>
-            <div className={box}>
+            <div className={fieldBox}>
               <Search aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-foreground)]/60" />
-              <input id={`${sid}-q`} type="search" name="q" placeholder="Titre ou catégorie" className={`${inBox} text-sm text-ellipsis`} />
+              <input id={`${sid}-q`} type="search" name="q" placeholder="Titre ou catégorie" className={`${fieldInput} text-sm text-ellipsis`} />
             </div>
           </form>
         </div>

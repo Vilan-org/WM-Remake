@@ -61,6 +61,16 @@ describe('Tabs', () => {
     expect(b).not.toContain('sr-only')
   })
 
+  test('compteur en texte tout fait (« 2 / 5 » des ventes du marché) : rendu tel quel, jamais en alerte', () => {
+    const h = renderToStaticMarkup(
+      <Tabs label="Vues" tabs={TABS} value="browse" onChange={() => {}} counts={{ mine: '2\u202f/\u202f5' }} alert={{ mine: 'à traiter' }}>x</Tabs>,
+    )
+    const m = h.split('</button>')[1]
+    expect(text(m)).toBe('Mes ventes 2\u202f/\u202f5')
+    expect(m).not.toContain('bg-red-600')
+    expect(m).not.toContain('sr-only')
+  })
+
   test('classes actives transmises à l\'onglet choisi seul ; défaut : accent des échanges', () => {
     expect(mine).toContain(MARKET)
     expect(browse).not.toContain('border-amber-500')
@@ -83,6 +93,8 @@ test('Amount : pièce, nombre à la française, « wikibidou » au singulier, «
   expect(text(renderToStaticMarkup(<Amount n={2} />))).toBe('2 wikibidous')
   expect(text(renderToStaticMarkup(<Amount n={12480} size="lg" />))).toBe('12\u202f480 wikibidous')
   expect(renderToStaticMarkup(<Amount n={2} />)).toMatch(/<svg [^>]*aria-hidden="true"/)
+  // Unité en un seul nœud de texte (pas de commentaire de séparation au rendu serveur) : lue d'un bloc, comme le solde.
+  expect(renderToStaticMarkup(<Amount n={1} />)).toContain('<span class="sr-only"> wikibidou</span>')
 })
 
 test('Empty : titre dans un p focalisable (tabindex=-1), texte et action', () => {

@@ -63,16 +63,22 @@ async function search(page: Page, t: string) {
 const settle = (id: string) => sql(`update public.auctions set end_at = now() - interval '1 second' where id = :'id';
 select from wm.settle_auction(:'id') \\g /dev/null`, { id })
 
-test('en-tête, sous-titre, cinq onglets (Parcourir actif) ; une recherche d\'un caractère est refusée sans requête', async ({ page, login }) => {
+test('en-tête, sous-titre, cinq onglets comptés (Parcourir actif), « Vendre une carte » ; une recherche d\'un caractère est refusée sans requête', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   await page.goto('/marketplace')
   await expect(page.locator('main h1')).toHaveText('Marché')
   await expect(page.getByText('Enchérissez sur des cartes ou vendez les vôtres contre des wikis.', { exact: true })).toBeVisible()
   const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
-  await expect(tablist.getByRole('tab')).toHaveText(['Parcourir', 'Mes ventes (0/5)', 'Mes enchères (0)', 'Gagnées', 'Historique (0)'])
+  // Compteurs en pastille (M6c, components/ui/Tabs.tsx) : « Mes ventes 0 / 5 » (espaces fines), « Gagnées » sans compteur.
+  await expect(tablist.getByRole('tab')).toHaveText(['Parcourir', 'Mes ventes 0 / 5', 'Mes enchères 0', 'Gagnées', 'Historique 0'])
   await expect(tablist.getByRole('tab', { name: 'Parcourir' })).toHaveClass(ACTIVE)
   await expect(tablist.getByRole('tab', { name: 'Parcourir' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('combobox', { name: 'Trier' }).locator('option')).toHaveText(['Récentes', 'Prix croissant', 'Prix décroissant', 'Fin proche'])
+  await expect(page.getByRole('combobox', { name: 'Trier les enchères' }).locator('option')).toHaveText(['Récentes', 'Prix croissant', 'Prix décroissant', 'Fin proche'])
+  // « Vendre une carte » (M6c) : vers la collection, d'où part la mise en vente ; actif sous le quota. Solde « disponibles », rien de réservé.
+  const sell = page.getByRole('link', { name: 'Vendre une carte' })
+  await expect(sell).toHaveAttribute('href', '/collection')
+  await expect(sell).not.toHaveAttribute('aria-disabled')
+  await expect(page.locator('main').getByText('disponibles', { exact: true })).toBeVisible()
 
   const asked: string[] = []
   page.on('request', (r) => {
@@ -88,11 +94,18 @@ test('en-tête, sous-titre, cinq onglets (Parcourir actif) ; une recherche d\'un
   // Clavier des onglets (CardModal.tsx:175-192) : flèches et Fin, l'onglet suit le focus.
   await tablist.getByRole('tab', { name: 'Parcourir' }).focus()
   await page.keyboard.press('ArrowRight')
-  await expect(tablist.getByRole('tab', { name: 'Mes ventes (0/5)' })).toBeFocused()
-  await expect(tablist.getByRole('tab', { name: 'Mes ventes (0/5)' })).toHaveClass(ACTIVE)
+  await expect(tablist.getByRole('tab', { name: 'Mes ventes 0 / 5' })).toBeFocused()
+  await expect(tablist.getByRole('tab', { name: 'Mes ventes 0 / 5' })).toHaveClass(ACTIVE)
   await expect(page.getByText('Tu n\'as aucune vente en cours.', { exact: true })).toBeVisible()
+  // Quota (M6c) : « 0 / 5 ventes en cours », cinq segments ; sans vente, l'état vide et son appel, aucun emplacement libre.
+  const quota = page.getByRole('region', { name: 'Ventes simultanées' })
+  await expect(quota).toContainText('0 / 5 ventes en cours')
+  await expect(quota.locator('[data-quota-bar] > *')).toHaveCount(5)
+  await expect(quota).toContainText('10 ventes à la fois')
+  await expect(page.locator('main').getByRole('link', { name: 'Choisir une carte', exact: true })).toHaveAttribute('href', '/collection')
+  await expect(page.getByRole('link', { name: /emplacements? libres?/i })).toHaveCount(0)
   await page.keyboard.press('End')
-  await expect(tablist.getByRole('tab', { name: 'Historique (0)' })).toBeFocused()
+  await expect(tablist.getByRole('tab', { name: 'Historique 0' })).toBeFocused()
   await expect(page.getByText('Aucune vente terminée.', { exact: true })).toBeVisible()
   await page.keyboard.press('ArrowRight')
   await expect(tablist.getByRole('tab', { name: 'Parcourir' })).toBeFocused()
@@ -104,8 +117,8 @@ test('en-tête, sous-titre, cinq onglets (Parcourir actif) ; une recherche d\'un
   const sides = await tablist.getByRole('tab').evaluateAll((els) => els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height)))
   expect(Math.min(...sides)).toBeGreaterThanOrEqual(44)
   await page.keyboard.press('End')
-  await expect(tablist.getByRole('tab', { name: 'Historique (0)' })).toBeFocused()
-  await expect(tablist.getByRole('tab', { name: 'Historique (0)' })).toBeInViewport()
+  await expect(tablist.getByRole('tab', { name: 'Historique 0' })).toBeFocused()
+  await expect(tablist.getByRole('tab', { name: 'Historique 0' })).toBeInViewport()
 })
 
 test('51 enchères d\'une carte : 50 tuiles du contrat, puis 51 après « Charger la suite » ; cibles ≥ 44 px', async ({ page, login }) => {
@@ -190,7 +203,7 @@ select wm.place_bid(:'b', :'a1', 200)`, { b: bidder.uid, a1: ids[1], a2: ids[2] 
     const u = new URL(r.url())
     return u.pathname === '/api/marketplace' && u.searchParams.get('sort') === 'price_asc' && u.searchParams.get('q') === t
   })
-  await page.getByRole('combobox', { name: 'Trier' }).selectOption({ label: 'Prix croissant' })
+  await page.getByRole('combobox', { name: 'Trier les enchères' }).selectOption({ label: 'Prix croissant' })
   expect((await sorted).ok()).toBe(true)
   await expect.poll(() => order(page)).toEqual([ids[0], ids[1], ids[2]])
   await expect(tiles(page).nth(0)).toContainText('Mise de départ')
@@ -199,43 +212,84 @@ select wm.place_bid(:'b', :'a1', 200)`, { b: bidder.uid, a1: ids[1], a2: ids[2] 
   await page.getByRole('button', { name: 'UR', exact: true }).click()
   await expect(page.getByText('Aucune enchère ne correspond à ta recherche.', { exact: true })).toBeVisible()
   await expect(tiles(page)).toHaveCount(0)
+  // « Effacer la recherche » (M6c, M marche--vide) : champ, recherche et raretés remis à zéro ; le focus revient au champ.
+  await page.getByRole('button', { name: 'Effacer la recherche' }).click()
+  await expect(page.getByRole('searchbox', { name: 'Rechercher une enchère' })).toHaveValue('')
+  await expect(page.getByRole('searchbox', { name: 'Rechercher une enchère' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'UR', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText('Aucune enchère ne correspond à ta recherche.', { exact: true })).toHaveCount(0)
 })
 
-test('« Mes ventes (1/5) » et sa tuile ; « Mes enchères » : « En tête » sur l\'enchère où il mène', async ({ page, login }) => {
+test('« Mes ventes 1 / 5 », sa tuile et quatre emplacements libres ; « Mes enchères » : « En tête », « Surenchéri » en alerte, « Ta mise » ; solde réservé ; Parcourir marque mes mises', async ({ page, login }) => {
   const me = await login({ humanVerified: true, balance: 1000 })
-  trash.uids.push(me.uid)
+  const rival = makePlayer({ balance: 1000, humanVerified: true })
+  trash.uids.push(me.uid, rival.uid)
   const t = title()
-  const { card, ids: [other] } = listAuctions(1, t)
+  const { card, ids: [other, beaten] } = listAuctions(2, t)
   const own = sellCopy(me, card, 50)
+  // En tête sur `other` (100) ; surenchéri sur `beaten` (100, puis 110 du rival : remboursé). 1000 − 100 − 100 + 100 = 900 disponibles.
   sql(`update wm.user_state set list_window_count = 0 where user_id = :'me';
-select from wm.place_bid(:'me', :'other', 100) \\g /dev/null`, { me: me.uid, other })
+select from wm.place_bid(:'me', :'other', 100) \\g /dev/null
+select from wm.place_bid(:'me', :'beaten', 100) \\g /dev/null
+select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid, rival: rival.uid, other, beaten })
   await page.goto('/marketplace')
   const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
-  await tablist.getByRole('tab', { name: 'Mes ventes (1/5)' }).click()
+  // Solde (M6c) : disponibles · réservés (somme des mises en tête, lue dans « Mes enchères »).
+  await expect(page.locator('main').getByText('900 W', { exact: true })).toBeVisible()
+  await expect(page.locator('main').getByText('disponibles · 100 W réservés', { exact: true })).toBeVisible()
+  // « Mes enchères » en alerte : un surenchéri, lu après le nombre.
+  await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 1 où tu es surenchéri' })).toBeVisible()
+
+  await tablist.getByRole('tab', { name: 'Mes ventes 1 / 5' }).click()
   await expect(tile(page, own)).toBeVisible()
   await expect(tiles(page)).toHaveCount(1)
   await expect(tile(page, own)).toContainText('Mise de départ')
+  await expect(page.getByRole('region', { name: 'Ventes simultanées' })).toContainText('1 / 5 ventes en cours')
+  // Emplacements libres (M6c) : quatre, vers /collection, hors des tuiles du contrat.
+  const slots = page.getByRole('link', { name: /^Emplacement libre/ }).filter({ visible: true })
+  await expect(slots).toHaveCount(4)
+  await expect(slots.first()).toHaveAttribute('href', '/collection')
 
-  await tablist.getByRole('tab', { name: 'Mes enchères (1)' }).click()
-  await expect(tablist.getByRole('tab', { name: 'Mes enchères (1)' })).toHaveClass(ACTIVE)
+  await tablist.getByRole('tab', { name: 'Mes enchères 2' }).click()
+  await expect(tablist.getByRole('tab', { name: 'Mes enchères 2' })).toHaveClass(ACTIVE)
+  await expect(tiles(page)).toHaveCount(2)
   await expect(tile(page, other)).toContainText('En tête')
-  await expect(tiles(page)).toHaveCount(1)
+  await expect(tile(page, other)).toContainText('Ta mise : 100 wikibidous')
+  await expect(tile(page, beaten)).toContainText('Surenchéri')
+  await expect(tile(page, beaten)).toContainText('Ta mise : 100 wikibidous')
+  // Contrat gardé sur les tuiles en cours (R§6.8).
+  await expect(tiles(page).locator(':scope > a.card-frame.block.p-3')).toHaveCount(2)
+  await expect(tiles(page).locator('a p.truncate')).toHaveText(Array(2).fill(/^Vendu par zz_/))
+
+  // Parcourir : mes mises marquées sur les tuiles (fusion avec « Mes enchères »), pas ma propre vente.
+  await tablist.getByRole('tab', { name: 'Parcourir' }).click()
+  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
+  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(tile(page, other)).toContainText('En tête')
+  await expect(tile(page, beaten)).toContainText('Surenchéri')
+  await expect(tile(page, own)).not.toContainText(/En tête|Surenchéri/)
+  await expect(tile(page, other)).not.toContainText('Ta mise')
 })
 
-test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous » ; « Historique » : « Retirée » et « Invendue »', async ({ page, login }) => {
+test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban « Gagnée » ; « Historique » en lignes : « Vendue » et l\'acheteur, « Retirée », « Invendue »', async ({ page, login }) => {
   const me = await login()
   const seller = makePlayer()
   trash.uids.push(me.uid, seller.uid)
   const card = cardOf(title())
   // Lignes réglées posées à la main : ni séquestre (enchères active seulement) ni mouvement d'argent (M3-26).
-  const [cancelled, unsold] = sql(`insert into public.auctions (seller_id, card_id, user_card_id, snapshot_rarity, base_amount, listing_base_amount,
+  const [cancelled, unsold, sold] = sql(`insert into public.auctions (seller_id, card_id, user_card_id, snapshot_rarity, base_amount, listing_base_amount,
   current_bid, current_bidder_id, bids_count, final_price, status, end_at, created_at, settled_at, winner_id)
 select :'seller', :'card', gen_random_uuid(), 'C', 10, 10, 20, :'me', 1, 20, 'settled_sold', now() - make_interval(mins => g),
   now() - make_interval(mins => g + 60), now() - make_interval(mins => g), :'me'
 from generate_series(1, 51) g;
-insert into public.auctions (seller_id, card_id, user_card_id, snapshot_rarity, base_amount, listing_base_amount, status, end_at, created_at, settled_at)
-values (:'me', :'card', gen_random_uuid(), 'C', 10, 10, 'cancelled', now() + interval '1 hour', now() - interval '5 minutes', null),
-  (:'me', :'card', gen_random_uuid(), 'C', 10, 10, 'settled_unsold', now() - interval '10 minutes', now() - interval '70 minutes', now() - interval '10 minutes')
+insert into public.auctions (seller_id, card_id, user_card_id, snapshot_rarity, base_amount, listing_base_amount, current_bid, current_bidder_id,
+  bids_count, final_price, status, end_at, created_at, settled_at, winner_id)
+values (:'me', :'card', gen_random_uuid(), 'C', 10, 10, null, null, 0, null, 'cancelled', now() + interval '1 hour', now() - interval '5 minutes', null, null),
+  (:'me', :'card', gen_random_uuid(), 'C', 10, 10, null, null, 0, null, 'settled_unsold', now() - interval '10 minutes', now() - interval '70 minutes',
+    now() - interval '10 minutes', null),
+  (:'me', :'card', gen_random_uuid(), 'C', 10, 10, 30, :'seller', 1, 30, 'settled_sold', now() - interval '20 minutes', now() - interval '80 minutes',
+    now() - interval '20 minutes', :'seller')
 returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
   await page.goto('/marketplace')
   const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
@@ -245,16 +299,65 @@ returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
   await expect(tiles(page)).toHaveCount(51)
   await expect(page.getByRole('button', { name: 'Charger la suite' })).toHaveCount(0)
   await expect(tiles(page).first()).toContainText('Vendue pour 20 wikibidous')
+  await expect(tiles(page).first()).toContainText('Gagnée')
+  await expect(tiles(page).locator(':scope > a.card-frame.block.p-3')).toHaveCount(51)
 
-  await tablist.getByRole('tab', { name: 'Historique (2)' }).click()
-  await expect(tiles(page)).toHaveCount(2)
-  // Retirée avec un end_at encore futur : terminée quand même, jamais un compte à rebours.
-  await expect(tile(page, cancelled).locator('time')).toHaveText('Terminée')
-  await expect(tile(page, unsold).locator('time')).toHaveText('Terminée')
+  // Historique en lignes (M6c) : chaque ligne garde son id du contrat et son lien vers l'enchère, sans tuile ni compte à rebours.
+  await tablist.getByRole('tab', { name: 'Historique 3' }).click()
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page).locator(':scope > a.card-frame')).toHaveCount(0)
+  await expect(tiles(page).locator('time.text-amber-600')).toHaveCount(0)
+  await expect(tile(page, sold).locator(':scope > a')).toHaveAttribute('href', `/marketplace/${sold}`)
+  await expect(page.getByRole('region', { name: 'Tes ventes terminées' })).toBeVisible()
   // Issue de chaque vente : une retirée ne ressemble plus à une invendue.
   await expect(tile(page, cancelled)).toContainText('Retirée')
   await expect(tile(page, cancelled)).not.toContainText('Invendue')
   await expect(tile(page, unsold)).toContainText('Invendue')
+  await expect(tile(page, unsold)).toContainText('Personne n\'a misé : revenue dans ta collection')
+  await expect(tile(page, sold)).toContainText('Vendue')
+  await expect(tile(page, sold)).toContainText('30 wikibidous')
+  await expect(tile(page, sold)).toContainText(`Achetée par ${seller.username}`)
+})
+
+test('quota atteint (5 / 5) : jauge pleine, « Limite de 5 enchères actives atteinte. », « Voir l\'abonnement » ouvre la boutique ; « Vendre une carte » inactif ; 360 px', async ({ page, login }) => {
+  const me = await login({ humanVerified: true })
+  trash.uids.push(me.uid)
+  const card = cardOf(title())
+  // Compteur de rafale remis à zéro après chaque mise en vente (listAuctions).
+  for (let i = 0; i < 5; i++) {
+    sellCopy(me, card)
+    sql('update wm.user_state set list_window_count = 0 where user_id = :\'me\'', { me: me.uid })
+  }
+  await page.goto('/marketplace')
+  const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
+  // Inactif (aria-disabled, règle 10) et décrit par la limite ; Entrée ne quitte pas la page.
+  const sell = page.getByRole('link', { name: 'Vendre une carte' })
+  await expect(sell).toHaveAttribute('aria-disabled', 'true')
+  await expect(sell).toHaveAccessibleDescription('Limite de 5 enchères actives atteinte.')
+  await sell.focus()
+  await page.keyboard.press('Enter')
+  await expect(sell).toBeFocused()
+  await expect(page).toHaveURL(/\/marketplace$/)
+
+  await tablist.getByRole('tab', { name: 'Mes ventes 5 / 5' }).click()
+  await expect(tiles(page)).toHaveCount(5)
+  const quota = page.getByRole('region', { name: 'Ventes simultanées' })
+  await expect(quota).toContainText('5 / 5 ventes en cours')
+  await expect(quota.locator('[data-quota-bar] > *')).toHaveCount(5)
+  await expect(quota).toContainText('Limite de 5 enchères actives atteinte. Pour en lancer une autre, attends qu\'une vente se termine ou annule une vente sans mise.')
+  await expect(page.getByRole('link', { name: /emplacements? libres?/i })).toHaveCount(0)
+  const pro = quota.getByRole('button', { name: 'Voir l\'abonnement' })
+  await pro.click()
+  await expect(page.getByRole('dialog', { name: 'Boutique' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Boutique' })).toHaveCount(0)
+  await expect(pro).toBeFocused()
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await noSideScroll(page)
+  // Au téléphone, « Vendre » seul à l'écran, même nom.
+  await expect(sell).toHaveText('Vendre une carte')
+  expect(await sell.evaluate((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))).toBeGreaterThanOrEqual(44)
 })
 
 // Détail (Task 12) : une enchère d'une carte neuve, base 10, 1 h, mise en vente par `seller` (vérifié : M3-13).
@@ -589,7 +692,7 @@ update public.auctions set end_at = now() - interval '1 minute' where id = :'id'
   await page.goto('/marketplace')
   await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
   await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
-  await page.getByRole('combobox', { name: 'Trier' }).selectOption({ label: 'Fin proche' })
+  await page.getByRole('combobox', { name: 'Trier les enchères' }).selectOption({ label: 'Fin proche' })
   await expect.poll(() => order(page)).toEqual([due, id])
   // Prefetch de l'enchère échue parti (production seulement), tous finis, et plus aucun depuis 500 ms.
   await expect.poll(() => prefetched.includes(`/marketplace/${due}`) && pending.size === 0 && Date.now() - last > 500).toBe(true)

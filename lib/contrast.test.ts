@@ -225,6 +225,16 @@ describe('page du marché', () => {
     ['« Possédée », « En tête », « Gagnée », émeraude clair', bg, '--color-accent-light'],
     ['« Surenchéri », red-300', bg, '#ffa2a2'],
   ]))('%s, sur %s ≥ 4,5:1', (_label, bg, c) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+  // M6c (Task 13a) : rubans des tuiles (encre sur leur teinte, « Perdue » au neutre de Badge), message du quota (/80 et red-300 sur le
+  // panneau), emplacements libres (/70 sur la page).
+  it.each([
+    ['ruban « En tête », encre sur émeraude', '--color-accent-foreground', '--color-accent'],
+    ['ruban « Surenchéri », encre sur red-400', '#2b0606', '#ff6467'],
+    ['ruban « Gagnée », encre sur green-400', '--color-accent-foreground', '#05df72'],
+    ['ruban « Perdue », /80 sur surface claire', fg(0.8, '--color-surface-light'), '--color-surface-light'],
+    ['message du quota, /80 sur le panneau', fg(0.8, '--color-surface'), '--color-surface'],
+    ['emplacement libre, /70 sur la page', fg(0.7, '--color-background'), '--color-background'],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
 
 // /marketplace/[auctionId] : états et lien posés sur la page (graphite), hors des panneaux.

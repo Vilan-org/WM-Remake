@@ -17,7 +17,7 @@ export function Amount({ n, size = 'md', plus }: { n: number; size?: keyof typeo
       <WCoin className={`${coin} shrink-0 text-[var(--color-coin)]`} />
       {plus && '+'}
       {formatInt(n)}
-      <span className="sr-only"> {wikibidous(n)}</span>
+      <span className="sr-only">{` ${wikibidous(n)}`}</span>
     </span>
   )
 }

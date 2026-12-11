@@ -1,6 +1,7 @@
 import { CheckSquare, Clock } from 'lucide-react'
 import { RarityChips } from '@/components/ui/RarityChips'
 import { pill } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { formatInt } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
@@ -29,8 +30,6 @@ type Props = {
   // Pagination du haut en texte (J17) : « Page x sur y », rien sur une seule page.
   pages: { page: number; total: number } | null
 }
-
-const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
 
 // Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, mode sélection ; puis « Nouvelles », raretés et page.
 export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting, news, newsCount, onNews, pages }: Props) {

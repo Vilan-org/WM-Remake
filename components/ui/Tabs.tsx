@@ -15,16 +15,17 @@ const IDLE = 'border-b-2 border-transparent text-[var(--color-foreground)]/70 ho
 const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]'
 
 // Compteur dans l'onglet (M .tab .n) ; l'espace devant sépare les mots du nom accessible (« Mes ventes 2 »), la flexbox ne la rend pas.
+// Un texte tout fait (« 2 / 5 » des ventes du marché) est rendu tel quel, jamais en alerte.
 // alert : un compteur à traiter (M .tab .n.alert, « Reçues » des échanges), en rouge comme la cloche au-dessus de 0, son sens lu après le
 // nombre (« Reçues 2 à traiter ») : la couleur seule ne le dit pas (WCAG 1.4.1).
-function Count({ n, on, alert }: { n: number | undefined; on: boolean; alert?: string }) {
+function Count({ n, on, alert }: { n: number | string | undefined; on: boolean; alert?: string }) {
   if (n === undefined) return null
-  const red = alert !== undefined && n > 0
+  const red = alert !== undefined && typeof n === 'number' && n > 0
   const look = red ? 'bg-red-600 text-white' : on ? TONES.accent : TONES.neutral
   return (
     <>
       {' '}
-      <span className={`min-w-[22px] rounded-full px-1.5 text-center font-[family-name:var(--font-heading)] text-[11.5px] leading-5 font-bold tabular-nums ${look}`}>{formatInt(n)}</span>
+      <span className={`min-w-[22px] rounded-full px-1.5 text-center font-[family-name:var(--font-heading)] text-[11.5px] leading-5 font-bold tabular-nums ${look}`}>{typeof n === 'number' ? formatInt(n) : n}</span>
       {red && <span className="sr-only">{` ${alert}`}</span>}
     </>
   )
@@ -35,7 +36,7 @@ type Props<T extends string> = {
   tabs: readonly { id: T; label: string }[]
   value: T
   onChange(t: T): void
-  counts?: Partial<Record<T, number>>
+  counts?: Partial<Record<T, number | string>>
   // Compteurs à traiter, par onglet : le texte lu après le nombre (Count).
   alert?: Partial<Record<T, string>>
   // Classes de l'onglet choisi, ajoutées au dessin commun : le contrat du marché (border-amber-500 text-amber-600) les lit.
