@@ -6,7 +6,7 @@ import { Card } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
 import { useShop } from '@/components/shop/ShopProvider'
 import { RarityTag } from '@/components/ui/Badge'
-import { iconBtn, line, pressed } from '@/components/ui/button'
+import { iconBtn, iconOnlyMd, line, lineSm, pressed } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldInput } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
@@ -280,14 +280,14 @@ export function GlobalClient() {
               )}
             </div>
             {/* aria-disabled et une garde (submit) : jamais disabled sous le focus. Au téléphone, l'icône seule (nom gardé). */}
-            <button type="submit" aria-disabled={!text.trim()} className={`${line} shrink-0 max-md:w-11 max-md:px-0`}>
+            <button type="submit" aria-disabled={!text.trim()} className={`${lineSm} shrink-0`}>
               <Search aria-hidden="true" className="size-5 md:hidden" />
               <span className="max-md:sr-only">Rechercher</span>
             </button>
           </form>
           {/* Un seul tri côté serveur (sort=rarity, R§3.4) : la liste le montre sans en promettre d'autre. Au téléphone, l'icône seule
               (M .tool-btn), la liste posée dessus, transparente, bord compris (44 px). */}
-          <label className={`${fieldBox} relative shrink-0 max-md:w-11 max-md:justify-center max-md:px-0 md:w-44`}>
+          <label className={`${fieldBox} relative shrink-0 ${iconOnlyMd} md:w-44`}>
             <ArrowDownWideNarrow aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-foreground)]/70" />
             <select aria-label="Trier les cartes" className={`${fieldInput} text-sm max-md:absolute max-md:-inset-px max-md:h-auto max-md:opacity-0`}>
               <option value="rarity">Rareté</option>

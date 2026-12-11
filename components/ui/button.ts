@@ -36,9 +36,10 @@ export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
 // Bouton à icône et libellé qui devient une icône seule de 44 px au téléphone (libellé en max-md:sr-only chez l'appelant) : lineSm,
-// « Nommer chef » et « Exclure » d'un membre de guilde (M .tbl .gerer).
+// « Nommer chef » et « Exclure » d'un membre de guilde (M .tbl .gerer), le tri de /global-collection (M .tool-btn).
 export const iconOnlyMd = 'max-md:w-11 max-md:justify-center max-md:px-0'
-// line en iconOnlyMd : Message et Échanger d'une ligne d'ami (M .ami .acts), Échanger et Défier de l'en-tête d'un fil (M .fil-h .acts).
+// line en iconOnlyMd : Message et Échanger d'une ligne d'ami (M .ami .acts), Échanger et Défier de l'en-tête d'un fil (M .fil-h .acts),
+// « Rechercher » de /global-collection.
 export const lineSm = `${line} ${iconOnlyMd}`
 // line en accent (M .btn-line.ok : « Accepter » d'une offre d'échange) : accent clair sur l'accent à 10 %, 18 % au survol (lib/contrast.test.ts).
 export const okLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-[var(--color-accent)]/60 bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/18')

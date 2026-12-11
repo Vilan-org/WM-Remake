@@ -16,7 +16,7 @@ import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { split as columns } from '@/components/ui/panel'
+import { split } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { api } from '@/lib/api'
@@ -41,7 +41,7 @@ const SHOWN = 5
 
 // Onglets d'après le joueur de la session du navigateur (P16). Un pending échu arrive en expired (P3) : il passe sous « Historique », qui
 // garde l'ordre de la réponse.
-const split = (me: string, trades: Trade[]): Record<Tab, Trade[]> => ({
+const byTab = (me: string, trades: Trade[]): Record<Tab, Trade[]> => ({
   received: trades.filter((t) => t.status === 'pending' && t.recipient_id === me),
   sent: trades.filter((t) => t.status === 'pending' && t.initiator_id === me),
   history: trades.filter((t) => t.status !== 'pending'),
@@ -154,7 +154,7 @@ export function TradesClient() {
     void read()
   }
 
-  const lists = data && split(data.me, data.trades)
+  const lists = data && byTab(data.me, data.trades)
   const none = data?.trades.length === 0
   const rows = lists?.[tab]
   // Une issue inconnue s'affiche tant que l'échange garde le statut qu'il avait au clic ; un refus, jusqu'à l'action suivante.
@@ -178,7 +178,7 @@ export function TradesClient() {
       </PageHeader>
 
       {/* Offres à gauche, colonne de 372 px à droite dès 1180 px (M .ech-lay), dessous avant. */}
-      <div className={columns}>
+      <div className={split}>
         <div className="min-w-0">
           {!data || !lists || !rows ? (
             failed ? (

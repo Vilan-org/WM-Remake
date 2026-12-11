@@ -78,6 +78,10 @@ export const credit = (uid: string, session: string): string => sql(`with p as (
 // Cible tactile de 44 px à 0,01 près (D§8.6).
 export const MIN_TARGET = 44 - 0.01
 
+// Les plus longs admis, sans espace et uniques : pseudo de 24 caractères (wm.username_problem) et nom de guilde de 40 (public.guilds).
+export const longUsername = (): string => `w${randomUUID().replaceAll('-', '').slice(0, 23)}`
+export const longGuildName = (): string => `g${randomUUID().replaceAll('-', '').slice(0, 31)}abcdefgh`
+
 // Ni la page ni main, ni chaque élément de `scopes`, ne défilent en largeur (D§8.6).
 export async function noSideScroll(page: Page, ...scopes: string[]): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

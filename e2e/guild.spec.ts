@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, makeGuild, makePlayer, routeOnce, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, longGuildName, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin. Leurs guildes (posées par makeGuild ou créées dans
 // la page) le sont avant eux : une suppression de compte ne passe pas par une guilde qui a encore des membres.
 const trash: string[] = []
-// Cible de 44 px à 0,01 près : la mise en page tombe parfois juste sous le pixel (CI run 41034418031), comme profile.spec.ts.
-const MIN_TARGET = 44 - 0.01
 test.afterEach(() => {
   const uids = trash.splice(0).join(',')
   sql(`delete from public.guilds where leader_id = any(string_to_array(:'uids', ',')::uuid[])
@@ -56,16 +54,16 @@ const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 // 360 px (règles 4 et 13) : ni main ni la page ne défilent en largeur ; chaque bouton, lien et onglet de la page fait 44 px au moins.
-async function fits(page: Page) {
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+// `count` : les cibles attendues toutes avant d'être mesurées.
+async function fits(page: Page, count?: number) {
+  await noSideScroll(page)
   const root = page.locator('main [data-ready]')
   const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
+  if (count !== undefined) await expect(targets).toHaveCount(count)
   for (const target of await targets.all()) {
     const box = (await target.boundingBox())!
     expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
   }
-  return targets
 }
 
 test('sans guilde ni invitation : h1 et titre, les deux phrases, « Aucune invitation. » ; /guild n\'est plus « bientôt »', async ({ page, login }) => {
@@ -358,9 +356,9 @@ for (const [label, reply] of FAILS) {
 
 test('360 px, nom de guilde de 40 caractères sans espace, pseudo de 24 : aucun défilement horizontal ; boutons et liens de 44 px au moins', async ({ page, login }) => {
   const me = await viewer(login)
-  const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
+  const long = player({ username: longUsername() })
   expect(long.username).toHaveLength(24)
-  const g = `g${randomUUID().replaceAll('-', '').slice(0, 31)}abcdefgh`
+  const g = longGuildName()
   expect(g).toHaveLength(40)
   makeGuild(me, [long], g)
   await page.setViewportSize({ width: 360, height: 800 })
@@ -368,7 +366,7 @@ test('360 px, nom de guilde de 40 caractères sans espace, pseudo de 24 : aucun 
   await expect(memberRows(page)).toHaveCount(2)
   // « Comment ça marche ? », « Classement des guildes » du héros (le chef, c'est « Toi » : pas de lien), les quatre onglets, les deux
   // pseudos, « Nommer chef » et « Exclure » du long pseudo ; à côté : « Inviter un ami », « Ajouter un ami », « Quitter la guilde ».
-  await expect(await fits(page)).toHaveCount(13)
+  await fits(page, 13)
 })
 
 
@@ -1214,9 +1212,9 @@ for (const [label, reply] of FAILS) {
 
 test('sans guilde, 360 px : invitation d\'une guilde au nom de 40 caractères sans espace par un pseudo de 24, guildes de la semaine, création → aucun défilement horizontal, cibles de 44 px', async ({ page, login }) => {
   const me = await viewer(login)
-  const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
+  const long = player({ username: longUsername() })
   expect(long.username).toHaveLength(24)
-  const g = `g${randomUUID().replaceAll('-', '').slice(0, 31)}abcdefgh`
+  const g = longGuildName()
   expect(g).toHaveLength(40)
   const id = makeGuild(long, [], g)
   invite(long, me)
