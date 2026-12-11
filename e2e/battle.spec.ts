@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, rewriteJson, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (batailles, decks, amitiés, grand livre et
 // notifications suivent en cascade).
@@ -898,9 +898,9 @@ const revanche = (page: Page) => page.locator('main').getByRole('button', { name
 const quit = (page: Page) => page.locator('main').getByRole('button', { name: 'Abandonner' })
 const arenaAlert = (page: Page) => page.locator('main').getByRole('alert')
 const expected = (right: boolean, text: string) => (right ? 'Bonne réponse !' : `Mauvaise réponse. La bonne réponse était : ${text}`)
-// Phrase source de la bonne réponse sous le retour (2430) ; pastille Qk (k de 0) des étapes du quiz, décoratives (M .q-etapes).
+// Phrase source de la bonne réponse sous le retour (2430) ; pastilles des étapes du quiz (M .q-etapes), « Qk, <état> » (état en sr-only).
 const source = (page: Page) => page.locator('main').getByText(/^Source\s:/).filter({ visible: true })
-const steps3 = (page: Page, k: number) => page.locator('main .q-steps').filter({ visible: true }).locator('> span').nth(k)
+const quizSteps = (page: Page) => page.locator('main').getByRole('list', { name: 'Questions de l\'attaque', exact: true }).filter({ visible: true }).getByRole('listitem')
 const ATTACK = 'À toi d\'attaquer : choisis une carte.'
 
 async function press(target: Locator) {
@@ -1185,8 +1185,11 @@ test('attaque et quiz au clavier, deux joueurs : trois radios (une par carte), l
     await expect(source(pb)).toHaveCount(0)
     await press(next(pb))
     await expect(question(pb, 2)).toBeFocused()
+    // Étapes lues au lecteur d'écran : la justesse chez le défenseur, « répondue » seulement chez l'attaquant.
+    await expect(quizSteps(pb)).toHaveText([`Q1, ${right ? 'juste' : 'fausse'}`, 'Q2, en cours', 'Q3, à venir'])
     await pa.clock.runFor(3_000)
     await expect(line(pa, `${b.username} répond aux questions : 1 / 3`)).toBeVisible()
+    await expect(quizSteps(pa)).toHaveText(['Q1, répondue', 'Q2, en cours', 'Q3, à venir'])
   })
 })
 
@@ -1269,10 +1272,11 @@ test('dernière question d\'un tour (deux tours sans erreur, puis q1 fausse et q
   await page.clock.install()
   await enter(page, id)
   await expect(question(page, 3)).toBeVisible()
-  // Mes réponses déjà données (my_answers, 2430), relues à l'ouverture : Q1 fausse, Q2 juste, Q3 en cours.
-  await expect(steps3(page, 0).locator('svg.lucide-x')).toHaveCount(1)
-  await expect(steps3(page, 1).locator('svg.lucide-check')).toHaveCount(1)
-  await expect(steps3(page, 2).locator('svg')).toHaveCount(0)
+  // Mes réponses déjà données (my_answers, 2430), relues à l'ouverture : Q1 fausse, Q2 juste, Q3 en cours ; dites au lecteur d'écran.
+  await expect(quizSteps(page)).toHaveText(['Q1, fausse', 'Q2, juste', 'Q3, en cours'])
+  await expect(quizSteps(page).nth(0).locator('svg.lucide-x')).toHaveCount(1)
+  await expect(quizSteps(page).nth(1).locator('svg.lucide-check')).toHaveCount(1)
+  await expect(quizSteps(page).nth(2).locator('svg')).toHaveCount(0)
   const [wrong, text] = [option(id, q3, false), option(id, q3, true, 'text')]
   await page.locator(`main input[type=radio][value="${wrong}"]`).check()
   await press(send(page))
@@ -1283,8 +1287,8 @@ test('dernière question d\'un tour (deux tours sans erreur, puis q1 fausse et q
   const evidence = sql(`select evidence from wm.battle_secrets where battle_id = :'id' and question_id = :'q'`, { id, q: q3 })
   expect(evidence).not.toBe('')
   await expect(source(page)).toHaveText(`Source : « ${evidence} »`)
-  await expect(steps3(page, 2).locator('svg.lucide-x')).toHaveCount(1)
-  await expect(steps3(page, 0).locator('svg.lucide-x')).toHaveCount(1)
+  await expect(quizSteps(page)).toHaveText(['Q1, fausse', 'Q2, juste', 'Q3, fausse'])
+  await expect(quizSteps(page).nth(2).locator('svg.lucide-x')).toHaveCount(1)
   expect(stateOf(id, `game_state ->> 'phase'`)).toBe('attack')
   const polled = page.waitForResponse((r) => arenaReads(id)(r.request()))
   await page.clock.runFor(6_000)
@@ -1563,14 +1567,16 @@ test('360 px, en quiz, énoncé de 200 caractères : aucun défilement horizonta
   await expect(labels.nth(1)).toHaveCSS('outline-style', 'none')
 })
 
-test('« Revanche » (E13), au clavier : un nouveau défi au même ami, sans passer par le lobby → /battle/<id neuf>, le toast « Défi envoyé à <ami>. », une bataille de plus en base ; la note dit qu\'elle compte dans le quota du jour', async ({ page, login }) => {
+test('« Revanche » (E13), au clavier : un nouveau défi au même ami, sans passer par le lobby → /battle/<id neuf>, le toast « Défi envoyé à <ami>. », une bataille de plus en base ; la note dit qu\'elle compte dans le quota du jour, le plafond lu avec la bataille', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   const id = won(me, friend)
+  // Plafond du jour lu avec la bataille (challenge_limit, la règle de wm.battle_quota), réécrit à 7 : ni 3 ni 10 de la boutique.
+  await rewriteJson<{ challenge_limit: number }>(page, `**/api/battles/${id}`, (b) => { b.challenge_limit = 7 })
   await enter(page, id)
   await expect(page.getByRole('heading', { level: 2, name: 'Victoire !', exact: true })).toBeVisible()
-  await expect(page.locator('main').getByText(/^La revanche est un nouveau défi\s: il compte dans tes \d+ défis du jour\.$/)).toBeVisible()
+  await expect(page.locator('main').getByText(/^La revanche est un nouveau défi\s: il compte dans tes 7 défis du jour\.$/)).toBeVisible()
   const sent = page.waitForRequest(posts)
   await press(revanche(page))
   expect((await sent).postDataJSON()).toEqual({ opponent_id: friend.uid })

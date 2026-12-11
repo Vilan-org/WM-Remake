@@ -209,7 +209,7 @@ do $$ declare a uuid; b uuid; c uuid; x uuid; r jsonb; d jsonb;
     assert d -> 'rules' = '{"questions":3,"pool":6,"quota_free":3,"quota_pro":10,"invite_ttl_h":24,"idle_loss_h":48,"reward_win":50,
       "reward_loss":10,"guild_points_win":500}', d::text;
     -- Détail d'un pending (C5, C6) : les 9 colonnes (end_reason de 2430 compris), les deux joueurs et leur avatar (2430), expires_at,
-    -- idle_at nul, game_state nul ; ni deck ni récompense ; règles, réponses et vues de 2430 (vérifiées dans 44_battle_extras).
+    -- idle_at nul, game_state nul ; ni deck ni récompense ; règles, réponses, vues et plafond du jour de 2430 (vérifiés dans 44_battle_extras).
     d := wm.battle_detail(b, x);
     assert d = jsonb_build_object('battle', jsonb_build_object('id', x, 'challenger_id', a, 'opponent_id', b, 'winner_id', null,
         'status', 'pending', 'game_state', null, 'created_at', now(), 'updated_at', now(), 'end_reason', null,
@@ -217,7 +217,7 @@ do $$ declare a uuid; b uuid; c uuid; x uuid; r jsonb; d jsonb;
         'opponent', jsonb_build_object('id', b, 'username', 'BatCreB', 'avatar_url', null),
         'expires_at', now() + interval '24 hours', 'idle_at', null),
       'decks', '[]'::jsonb, 'reward', null, 'rules', (select value from wm.config where key = 'battle'), 'my_answers', '[]'::jsonb,
-      'views', '{}'::jsonb), d::text;
+      'views', '{}'::jsonb, 'challenge_limit', (select value -> 'quota_free' from wm.config where key = 'battle')), d::text;
     d := pg_temp.err(format('select wm.battle_create(%L, %L)', a, a));
     assert d = pg_temp.berr(400, 'invalid_request', 'Tu ne peux pas te défier toi-même'), coalesce(d::text, 'accepté');
     d := pg_temp.err(format('select wm.battle_create(%L, %L)', a, gen_random_uuid()));
@@ -391,7 +391,8 @@ do $$ declare a uuid; b uuid; c uuid; x uuid; d jsonb; upd timestamptz; begin
     d := wm.battle_action(b, x, 'accept');
     assert d #>> '{battle,status}' = 'deck_selection' and d #> '{battle,game_state}' = '{"players": {}, "turnHistory": [], "pendingAttack": null}'
       and d - 'battle' = jsonb_build_object('decks', '[]'::jsonb, 'reward', null, 'rules', (select value from wm.config where key = 'battle'),
-        'my_answers', '[]'::jsonb, 'views', '{}'::jsonb), d::text;
+        'my_answers', '[]'::jsonb, 'views', '{}'::jsonb, 'challenge_limit', (select value -> 'quota_free' from wm.config where key = 'battle')),
+      d::text;
     assert (d #>> '{battle,updated_at}')::timestamptz > now()
       and (d #>> '{battle,idle_at}')::timestamptz = (d #>> '{battle,updated_at}')::timestamptz + interval '48 hours'
       and d #> '{battle,expires_at}' = 'null', d::text;
@@ -894,7 +895,7 @@ do $$ declare a uuid; b uuid; c uuid[]; d uuid[]; x uuid; q1 uuid; q2 uuid; q3 u
     assert e = pg_temp.berr(400, 'invalid_request', 'Réponse inconnue'), coalesce(e::text, 'accepté');
     -- Réponse juste à q1.
     r := pg_temp.ans(b, x, q1, s1);
-    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views'
+    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views' - 'challenge_limit'
       = jsonb_build_object('correct', true, 'correct_answer_id', s1, 'last_turn', false, 'status', 'active', 'evidence', null)
       and r ?& array['battle', 'decks', 'reward'] and r #> '{battle,game_state,pendingAttack,answered}' = jsonb_build_array(q1), r::text;
     assert (select answer_id = s1 and correct and answered_at is not null from wm.battle_secrets where battle_id = x and question_id = q1), 'secret q1';
@@ -911,11 +912,11 @@ do $$ declare a uuid; b uuid; c uuid[]; d uuid[]; x uuid; q1 uuid; q2 uuid; q3 u
     g := (select to_jsonb(t) from public.battles t where t.id = x) || jsonb_build_object('s', (select to_jsonb(s) from wm.battle_secrets s
       where s.battle_id = x and s.question_id = q1));
     r := pg_temp.ans(b, x, q1, s1);
-    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views'
+    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views' - 'challenge_limit'
       = jsonb_build_object('correct', true, 'correct_answer_id', s1, 'last_turn', false, 'status', 'active', 'evidence', null),
       r::text;
     r := pg_temp.ans(b, x, q1, o1[1]);
-    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views'
+    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views' - 'challenge_limit'
       = jsonb_build_object('correct', true, 'correct_answer_id', s1, 'last_turn', false, 'status', 'active', 'evidence', null)
       and r #> '{battle,game_state,pendingAttack,answered}' = jsonb_build_array(q1), r::text;
     assert (select to_jsonb(t) from public.battles t where t.id = x) || jsonb_build_object('s', (select to_jsonb(s) from wm.battle_secrets s
@@ -927,7 +928,7 @@ do $$ declare a uuid; b uuid; c uuid[]; d uuid[]; x uuid; q1 uuid; q2 uuid; q3 u
     r := pg_temp.ans(b, x, q2, pg_temp.wrong(x, q2));
     assert r ->> 'last_turn' = 'false' and r ->> 'correct' = 'false' and r ->> 'correct_answer_id' = pg_temp.secret(x, q2), r::text;
     r := pg_temp.ans(b, x, q3, pg_temp.wrong(x, q3));
-    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views'
+    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views' - 'challenge_limit'
       = jsonb_build_object('correct', false, 'correct_answer_id', pg_temp.secret(x, q3), 'last_turn', true,
       'status', 'active', 'evidence', (select evidence from wm.battle_secrets where battle_id = x and question_id = q3)), r::text;
     assert r #> '{battle,game_state,turnHistory}' = jsonb_build_array(jsonb_build_object('turnNumber', 1, 'attackerUserId', a, 'defenderId', b,
@@ -939,7 +940,7 @@ do $$ declare a uuid; b uuid; c uuid[]; d uuid[]; x uuid; q1 uuid; q2 uuid; q3 u
     -- Rejeu après la fin du tour (C5, C11) : le résultat enregistré, last_turn vrai, ni updated_at ni game_state écrits.
     g := (select to_jsonb(t) from public.battles t where t.id = x);
     r := pg_temp.ans(b, x, q1, s1);
-    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views'
+    assert r - 'battle' - 'decks' - 'reward' - 'rules' - 'my_answers' - 'views' - 'challenge_limit'
       = jsonb_build_object('correct', true, 'correct_answer_id', s1, 'last_turn', true, 'status', 'active',
       'evidence', (select evidence from wm.battle_secrets where battle_id = x and question_id = q1)),
       r::text;

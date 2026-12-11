@@ -38,10 +38,11 @@ const Battle = z.object({
 // Enveloppes strictes (comme trades.ts) : une clé en plus au premier niveau fait échouer le cas.
 const Quota = z.strictObject({ used: z.int().min(0), limit: z.int().min(1), resets_at: Iso })
 const List = z.strictObject({ battles: z.array(Battle), challenge_quota: Quota, rules: z.record(z.string(), z.int()) })
-// rules, my_answers (au défenseur de l'attaque en cours seul) et views (mes cartes) : 2430.
+// rules, my_answers (au défenseur de l'attaque en cours seul), views (mes cartes) et challenge_limit (mon plafond de défis du jour) : 2430.
 const Detail = z.strictObject({ battle: Battle, decks: z.array(z.strictObject({ user_id: z.uuid(), card_ids: z.array(z.uuid()).length(3) })),
   reward: z.int().nullable(), rules: z.record(z.string(), z.int()),
-  my_answers: z.array(z.strictObject({ question_id: z.uuid(), correct: z.boolean() })), views: z.record(z.uuid(), z.int().min(0)) })
+  my_answers: z.array(z.strictObject({ question_id: z.uuid(), correct: z.boolean() })), views: z.record(z.uuid(), z.int().min(0)),
+  challenge_limit: z.int().min(1) })
 // evidence : phrase source de la question, rendue quand le tour est clos (last_turn), nulle avant (2430).
 const Answer = Detail.extend({ correct: z.boolean(), correct_answer_id: z.uuid(), last_turn: z.boolean(), status: Battle.shape.status,
   evidence: z.string().nullable() })
@@ -220,9 +221,11 @@ export const battleDetail: RouteSpec = {
         const mine = await ok(await api(env, at(id), { uid: a.uid }), Detail)
         const players = mine.battle.game_state?.players ?? {}
         assert.deepEqual([Object.keys(players), mine.decks], [[a.uid], [{ user_id: a.uid, card_ids: players[a.uid]?.cardIds }]])
-        // 2430 : règles = la config battle ; vues des cartes de mon deck seul ; aucune réponse à donner ; pas d'image, avatar nul.
-        assert.deepEqual([mine.rules, seen.views, mine.my_answers, mine.battle.challenger.avatar_url],
-          [JSON.parse(sql(env, `select value from wm.config where key = 'battle'`)), {}, [], null])
+        // 2430 : règles = la config battle ; vues des cartes de mon deck seul ; aucune réponse à donner ; pas d'image, avatar nul ; plafond
+        // du jour d'un joueur sans Pro.
+        const rules = JSON.parse(sql(env, `select value from wm.config where key = 'battle'`))
+        assert.deepEqual([mine.rules, seen.views, mine.my_answers, mine.battle.challenger.avatar_url, mine.challenge_limit],
+          [rules, {}, [], null, rules.quota_free])
         assert.deepEqual(mine.views, JSON.parse(sql(env, `select json_object_agg(id, pageviews) from public.cards
 where id = any (string_to_array(:'ids', ',')::uuid[])`, { ids: (players[a.uid]?.cardIds ?? []).join(',') })))
       },

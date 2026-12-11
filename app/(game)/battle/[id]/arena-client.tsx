@@ -26,7 +26,6 @@ import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatDateTime, formatInt } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { BattleParams } from '@/lib/schemas'
-import { isPro } from '@/lib/shop'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/battle')
@@ -66,7 +65,7 @@ function screenOf(b: Battle, me: string): string {
 export function ArenaClient() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const { reload, state: shop } = useShop()
+  const { reload } = useShop()
   const uid = useId()
   const bad = !BattleParams.safeParse({ battleId: id }).success
   const [detail, setDetail] = useState<Reply | null>(null)
@@ -316,9 +315,9 @@ export function ArenaClient() {
   // Ce qu'un abandon ferait maintenant : la confirmation ouverte sur une autre phase se ferme (le focus revient à « Abandonner »).
   const stake = choosing ? 'cancel' : b.status === 'active' ? 'lose' : null
   // Règles lues avec la bataille (rules du détail, 2430) : coût d'une erreur, aide, déroulé ; sans elles (réponse d'avant 2430), rien de
-  // tout cela. Défis du jour (note de « Revanche ») : le plafond de la boutique de la coquille, Pro ou non, comme battle_quota.
+  // tout cela. Défis du jour (note de « Revanche ») : mon plafond, lu avec la bataille (challenge_limit, la règle de wm.battle_quota).
   const rules = detail?.rules ?? null
-  const limit = shop ? shop.rules.battle_quota[isPro(shop.me) ? 'pro' : 'free'] : null
+  const limit = detail?.challenge_limit ?? null
   const n = rules?.questions ?? null
   // Justesse de mes réponses à l'attaque en cours (my_answers, 2430), dans l'ordre de ses questions.
   const results = (p: PendingAttack) => p.questions.map((q) => detail?.my_answers?.find((x) => x.question_id === q.id)?.correct)

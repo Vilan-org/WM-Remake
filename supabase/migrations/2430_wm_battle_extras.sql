@@ -1,10 +1,10 @@
 -- ADDITIVE : bataille enrichie du M6c (Task 19, O4 : B1 à B5 et B7 de A/jouer-bataille.md §5) — avatars des deux joueurs dans l'objet
 -- Battle (battle_json), cause de fin des parties closes (colonne end_reason de public.battles, écrite par battle_create, battle_action,
--- battle_finish et expire_battles, redéfinies) et résumé des PV des closes de la liste (battles_list), règles, mes réponses du tour en cours
--- et vues de mes cartes dans le détail (battle_detail), phrase source de la bonne réponse (colonne evidence de wm.battle_secrets, posée
--- par battle_submit_attack, rendue par battle_answer avec la réponse qui clôt le tour : avant, l'extrait d'une question pourrait donner la
--- réponse d'une question suivante du même article). Effet sur les règles du jeu : aucun (questions, dégâts, vainqueur et récompenses
--- inchangés). Idempotente.
+-- battle_finish et expire_battles, redéfinies) et résumé des PV des closes de la liste (battles_list), règles, mes réponses du tour en cours,
+-- vues de mes cartes et mon plafond de défis du jour dans le détail (battle_detail), phrase source de la bonne réponse (colonne evidence de
+-- wm.battle_secrets, posée par battle_submit_attack, rendue par battle_answer avec la réponse qui clôt le tour : avant, l'extrait d'une
+-- question pourrait donner la réponse d'une question suivante du même article). Effet sur les règles du jeu : aucun (questions, dégâts,
+-- vainqueur et récompenses inchangés). Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
 -- Nulles et sans défaut : aucune réécriture des tables. end_reason d'une bataille close : completed → ko (un joueur à 0 PV), ratio (fin du
@@ -65,7 +65,8 @@ $$;
 
 -- Même signature, même corps et même réponse qu'en 1920 (déployée, non retouchée), plus rules (la config battle, comme battles_list : coût
 -- d'une erreur et aide de l'arène, B3), my_answers (justesse de mes réponses déjà données à l'attaque en cours, au défenseur seul : il l'a
--- lue réponse par réponse, jamais l'attaquant, B5) et views (vues actuelles des cartes de mon deck, {card_id: pageviews}, B7).
+-- lue réponse par réponse, jamais l'attaquant, B5), views (vues actuelles des cartes de mon deck, {card_id: pageviews}, B7) et
+-- challenge_limit (mon plafond de défis du jour, la limite de battle_quota : note de « Revanche » ; le fuseau n'y joue pas).
 -- {battle, decks, reward} (C5) : decks du lecteur seul tant que les deux ne sont pas posés (M5a-11) ; reward = sa ligne battle:<id>.
 create or replace function wm.battle_detail(p_uid uuid, p_battle_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -87,7 +88,8 @@ begin
         with ordinality a (q, o)
       join wm.battle_secrets s on s.battle_id = b.id and s.question_id::text = a.q and s.defender_id = p_uid),
     'views', (select coalesce(jsonb_object_agg(c.id, c.pageviews), '{}') from public.cards c
-      where c.id = any (select unnest(card_ids) from public.battle_decks where battle_id = b.id and user_id = p_uid)));
+      where c.id = any (select unnest(card_ids) from public.battle_decks where battle_id = b.id and user_id = p_uid)),
+    'challenge_limit', wm.battle_quota(p_uid, null) -> 'limit');
 end $$;
 
 -- Même signature, même corps et même réponse qu'en 1920 (déployée, non retouchée), plus end_reason « expired » du défi échu de la paire

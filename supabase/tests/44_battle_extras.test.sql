@@ -91,7 +91,12 @@ $$;
 
 select pg_temp.inv('début de 44');
 
--- Rejeu de 2430, deux fois (M5b-18) : colonnes nulles, sans défaut ; réglages des fonctions redéfinies ; aucun droit hors service_role.
+-- Rejeu de 1920, 1930 et 1940, qui définissent les neuf fonctions de 2430 (battle_finish passe aussi par 2040, rejouée dans 31) et dont
+-- toutes les autres fonctions ont là leur dernière définition, puis de 2430 deux fois (M5b-18, R-num) : la suite exerce les corps qu'on
+-- obtient dans l'ordre lexical. Colonnes nulles, sans défaut ; réglages des fonctions redéfinies ; aucun droit hors service_role.
+\ir ../migrations/1920_wm_battles.sql
+\ir ../migrations/1930_wm_battle_play.sql
+\ir ../migrations/1940_wm_battle_expire.sql
 \ir ../migrations/2430_wm_battle_extras.sql
 \ir ../migrations/2430_wm_battle_extras.sql
 do $$ begin
@@ -109,7 +114,7 @@ do $$ begin
 end $$;
 
 -- B1, B3, B7 : avatar_url des deux joueurs (l'un sans image), rules = la config battle, views de mes cartes seulement ({} sans deck) ;
--- end_reason nul tant que la bataille est ouverte.
+-- end_reason nul tant que la bataille est ouverte ; challenge_limit = la limite de battle_quota (quota_free, quota_pro en Pro ou VIP).
 do $$ declare a uuid; b uuid; ca uuid[]; cb uuid[]; x uuid; d jsonb; begin
   begin
     a := pg_temp.player('BxAvaA'); b := pg_temp.player('BxAvaB');
@@ -120,6 +125,12 @@ do $$ declare a uuid; b uuid; ca uuid[]; cb uuid[]; x uuid; d jsonb; begin
     assert d #> '{battle,challenger}' = jsonb_build_object('id', a, 'username', 'BxAvaA', 'avatar_url', 'https://upload.wikimedia.org/a.png')
       and d #> '{battle,opponent}' = jsonb_build_object('id', b, 'username', 'BxAvaB', 'avatar_url', null), d::text;
     assert d -> 'rules' = (select value from wm.config where key = 'battle'), d::text;
+    assert d -> 'challenge_limit' = d #> '{rules,quota_free}' and d -> 'challenge_limit' <> d #> '{rules,quota_pro}', d::text;
+    update public.profiles set is_pro = true where id = b;
+    assert wm.battle_detail(b, x) -> 'challenge_limit' = d #> '{rules,quota_pro}', 'plafond Pro';
+    update public.profiles set is_pro = false, is_vip = true where id = b;
+    assert wm.battle_detail(b, x) -> 'challenge_limit' = d #> '{rules,quota_pro}', 'plafond VIP';
+    update public.profiles set is_vip = false where id = b;
     assert d -> 'views' = '{}' and d -> 'my_answers' = '[]' and d #> '{battle,end_reason}' = 'null', d::text;
     perform wm.battle_action(a, x, 'submit_deck', jsonb_build_object('card_ids', ca));
     assert wm.battle_detail(a, x) -> 'views' = jsonb_build_object(ca[1], 1000, ca[2], 2000, ca[3], 3000), wm.battle_detail(a, x)::text;
@@ -263,6 +274,25 @@ do $$ declare a uuid; b uuid; ca uuid[]; cb uuid[]; x uuid; i int; begin
     assert (select jsonb_object_agg(user_id, delta) from wm.wb_ledger where reason = 'battle' and ref = 'battle:' || x) = jsonb_build_object(a, 10, b, 50),
       'récompenses';
     perform pg_temp.inv('fins');
+    raise exception using errcode = 'WMT00';
+  exception when sqlstate 'WMT00' then null;
+  end;
+end $$;
+
+-- Suppression d'un compte (2250, non redéfinie) : sa partie active est finie par battle_finish (forfeit : « X a abandonné la partie. ») ;
+-- son défi en attente est annulé sans cause (end_reason nul : la ligne du lobby n'a que sa date et « Annulée »).
+do $$ declare a uuid; b uuid; c uuid; x uuid; y uuid; begin
+  begin
+    a := pg_temp.player('BxDelA'); b := pg_temp.player('BxDelB'); c := pg_temp.player('BxDelC');
+    x := pg_temp.active(a, b, pg_temp.deck(a, 'BxDel A', 1000, 500), pg_temp.deck(b, 'BxDel B', 1000, 500));
+    perform pg_temp.friends(a, c);
+    y := (wm.battle_create(a, c) ->> 'id')::uuid;
+    assert wm.account_delete(a, 'BxDelA') @> '{"finished_battles": 1, "cancelled_battles": 1}', 'suppression';
+    assert (select status::text || ' ' || end_reason || ' ' || (winner_id = b) from public.battles where id = x) = 'completed forfeit true',
+      'partie finie par la suppression';
+    assert (select status::text || ' ' || coalesce(end_reason, 'nul') from public.battles where id = y) = 'cancelled nul',
+      'défi annulé par la suppression';
+    perform pg_temp.inv('suppression d''un compte');
     raise exception using errcode = 'WMT00';
   exception when sqlstate 'WMT00' then null;
   end;

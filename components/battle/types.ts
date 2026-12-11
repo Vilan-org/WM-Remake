@@ -1,5 +1,6 @@
 import type { CardFace } from '@/components/card/Card'
 import { formatInt, plural } from '@/lib/format'
+import type { Player } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 
 // Objet Battle de wm.battle_json (C5, C6, contract/spec/battles.ts) ; un pending échu arrive déjà en cancelled (C6).
@@ -59,9 +60,6 @@ export type GameState = {
 // declined, withdrawn ; nulle sur une bataille ouverte ou close avant 2430.
 export type EndReason = 'ko' | 'ratio' | 'forfeit' | 'idle' | 'expired' | 'declined' | 'withdrawn'
 
-// Joueur de l'objet Battle ; avatar_url depuis 2430 (B1).
-export type Duelist = { id: string; username: string; avatar_url?: string | null }
-
 export type Battle = {
   id: string
   challenger_id: string
@@ -70,8 +68,9 @@ export type Battle = {
   status: BattleStatus
   created_at: string
   updated_at: string
-  challenger: Duelist
-  opponent: Duelist
+  // Profils publics, avatar_url depuis 2430 (B1).
+  challenger: Player
+  opponent: Player
   expires_at: string | null
   idle_at: string | null
   // Nul en pending ; absent des batailles closes de la liste (C6).
@@ -81,7 +80,8 @@ export type Battle = {
   summary?: { my_hp: number | null; my_max: number | null; their_hp: number | null; their_max: number | null } | null
 }
 
-// rules, my_answers (justesse de mes réponses à l'attaque en cours, au défenseur seul) et views ({card_id: vues} de mes cartes) : 2430.
+// rules, my_answers (justesse de mes réponses à l'attaque en cours, au défenseur seul), views ({card_id: vues} de mes cartes) et
+// challenge_limit (mon plafond de défis du jour, wm.battle_quota) : 2430.
 export type BattleDetail = {
   battle: Battle
   decks: { user_id: string; card_ids: string[] }[]
@@ -89,6 +89,7 @@ export type BattleDetail = {
   rules?: Rules
   my_answers?: { question_id: string; correct: boolean }[]
   views?: Record<string, number>
+  challenge_limit?: number
 }
 
 // Valeur entière de wm.config.battle (C2, M5a-16).
@@ -128,7 +129,7 @@ export const openIn = (battles: Battle[], friend: string) => battles.find((b) =>
 export const isIncoming = (b: Battle, me: string): boolean => b.status === 'pending' && b.opponent_id === me
 
 // Les deux joueurs vus par `me` : lui d'abord, l'autre ensuite (face-à-face, arène).
-export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Duelist, Duelist]
+export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Player, Player]
 
 // Coût d'une erreur pour le défenseur : ATK ÷ questions, en PV (« environ » quand la division ne tombe pas juste ; le serveur arrondit
 // le total du tour), précédé de `sign` (« − » dans l'arène : « environ −n PV »). Lobby (duel mis en scène) et arène.

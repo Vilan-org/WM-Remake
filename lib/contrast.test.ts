@@ -374,6 +374,8 @@ describe('arène de bataille', () => {
     ['retour juste, green-300 sur green-400 à 8 %', '#7bf1a8', tint('#05df72', 0.08)],
     ['tuile juste, green-300 sur green-400 à 10 %', '#7bf1a8', tint('#05df72', 0.1)],
     ['retour faux, red-300 sur red-400 à 8 %', '#ffa2a2', tint('#ff6467', 0.08)],
+    ['« Source : … » (2430), /80 sur green-400 à 8 %', over(resolve('--color-foreground'), 0.8, tint('#05df72', 0.08)), tint('#05df72', 0.08)],
+    ['« Source : … » (2430), /80 sur red-400 à 8 %', over(resolve('--color-foreground'), 0.8, tint('#ff6467', 0.08)), tint('#ff6467', 0.08)],
     ['tuile fausse, red-300 sur red-400 à 10 %', '#ffa2a2', tint('#ff6467', 0.1)],
     ['pastille juste, green-300 sur green-400 à 15 %', '#7bf1a8', tint('#05df72', 0.15)],
     ['pastille fausse, red-300 sur red-400 à 15 %', '#ffa2a2', tint('#ff6467', 0.15)],

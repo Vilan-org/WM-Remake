@@ -482,7 +482,7 @@ function Row({ battle: b, me, ttl, onReceived }: { battle: Battle; me: string; t
   const control = `${frameless} ${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-left`
   return (
     <li className="relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-[var(--color-surface-light)]">
-      <Avatar url={other.avatar_url ?? null} name={other.username} size="md" />
+      <Avatar url={other.avatar_url} name={other.username} size="md" />
       {incoming ? (
         <button type="button" data-row aria-haspopup="dialog" onClick={() => onReceived(b)} className={control}>{body}</button>
       ) : (

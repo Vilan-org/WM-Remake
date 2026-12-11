@@ -7,7 +7,8 @@ import { Card } from '@/components/card/Card'
 import { Avatar } from '@/components/ui/Avatar'
 import { line, playSm } from '@/components/ui/button'
 import { formatInt, plural, wikibidous } from '@/lib/format'
-import { toFace, type Duelist, type FrozenCard, type PlayerState } from './types'
+import type { Player } from '@/lib/friends'
+import { toFace, type FrozenCard, type PlayerState } from './types'
 
 // Texte d'appoint de l'arène et du choix des cartes ; il cite souvent le pseudo adverse (texte libre, 24 caractères sans espace) : wrap-anywhere.
 export const hint = 'text-sm text-[var(--color-foreground)]/70 wrap-anywhere'
@@ -17,11 +18,11 @@ export const stateTitle = 'font-[family-name:var(--font-heading)] text-2xl leadi
 // Carte d'attaque en grand à gauche du panneau (M .a-carte) : grande (lg) dès 1 180 px, sinon de grille, à côté de son texte.
 // `who` : « Tu attaques avec », précédé de l'avatar de `by` (2430) ; `cost` : ce que coûte une erreur au défenseur (errorCost, signé),
 // absent sans les règles.
-export function AttackCard({ who, by, card, against, cost }: { who: string; by: Duelist; card: FrozenCard; against: string; cost: string | null }) {
+export function AttackCard({ who, by, card, against, cost }: { who: string; by: Player; card: FrozenCard; against: string; cost: string | null }) {
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-4 gap-y-3 min-[1180px]:grid-cols-1 min-[1180px]:justify-items-center min-[1180px]:text-center">
       <p className="col-start-2 inline-flex items-center gap-2 self-end font-semibold min-[1180px]:col-start-1">
-        <Avatar url={by.avatar_url ?? null} name={by.username} size="xs" />
+        <Avatar url={by.avatar_url} name={by.username} size="xs" />
         {who}
       </p>
       <div className="row-span-2 row-start-1 min-[1180px]:row-span-1 min-[1180px]:row-start-auto">

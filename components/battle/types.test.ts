@@ -4,7 +4,7 @@ import { allows, battleLine, closedNote, endReason, errorCost, forget, isOpen, m
 const [A, B] = ['a', 'b']
 const battle = (status: Battle['status'], game_state: GameState | null = null, winner_id: string | null = null): Battle => ({
   id: 'x', challenger_id: A, opponent_id: B, winner_id, status, created_at: '2026-10-30T10:00:00Z', updated_at: '2026-10-30T10:00:00Z',
-  challenger: { id: A, username: 'Alice' }, opponent: { id: B, username: 'Bob' }, expires_at: null, idle_at: null, game_state,
+  challenger: { id: A, username: 'Alice', avatar_url: null }, opponent: { id: B, username: 'Bob', avatar_url: null }, expires_at: null, idle_at: null, game_state,
 })
 const state = (s: Partial<GameState>): GameState => ({ players: {}, turnHistory: [], ...s })
 const quiz = (defenderId: string) => state({ phase: 'quiz', pendingAttack: { attackerUserId: defenderId === A ? B : A, defenderId,

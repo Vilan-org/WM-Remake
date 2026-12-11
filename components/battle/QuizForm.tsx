@@ -35,27 +35,33 @@ export function QuizEyebrow({ title }: { title: string }) {
   )
 }
 
-// Pastilles Q1…Qn (M .q-etapes), décoratives : le h3 dit déjà « Question k / n ». Répondue : juste ou fausse (coche, croix) quand le
-// serveur l'a dit au défenseur (`results`, my_answers de 2430, dans l'ordre des questions), sinon grisée ; en cours : émeraude, ou juste ou
-// fausse au retour.
+// État d'une pastille, dit en sr-only après « Qk » (M .q-etapes) : la couleur et l'icône ne le disent qu'aux yeux (WCAG 1.3.1).
+const STEP = {
+  juste: 'bg-green-400/15 text-green-300',
+  fausse: TONES.alert,
+  répondue: 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70',
+  'en cours': `${TONES.accent} shadow-[inset_0_0_0_1px_var(--color-accent)]`,
+  'à venir': 'text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)]',
+}
+
+// Pastilles Q1…Qn (M .q-etapes), liste nommée « Questions de l'attaque ». Répondue : juste ou fausse (coche, croix) quand le serveur l'a dit
+// au défenseur (`results`, my_answers de 2430, dans l'ordre des questions), sinon grisée ; en cours : émeraude, ou juste ou fausse au retour.
+// role="list" : une liste sans puces n'est pas annoncée comme liste par VoiceOver (Tailwind, Preflight).
 export function QuizSteps({ k, n, verdict, results = [] }: { k: number; n: number; verdict: Verdict | null; results?: (boolean | undefined)[] }) {
   return (
-    <span aria-hidden="true" className="q-steps flex gap-1.5">
+    <ol role="list" aria-label="Questions de l'attaque" className="flex gap-1.5">
       {Array.from({ length: n }, (_, i) => {
         const ok = i + 1 < k ? results[i] : i + 1 === k ? verdict?.correct : undefined
-        const tone = ok === true ? 'bg-green-400/15 text-green-300' : ok === false ? TONES.alert
-          : i + 1 < k ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70'
-            : i + 1 !== k ? 'text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)]'
-              : `${TONES.accent} shadow-[inset_0_0_0_1px_var(--color-accent)]`
+        const step: keyof typeof STEP = ok === true ? 'juste' : ok === false ? 'fausse' : i + 1 < k ? 'répondue' : i + 1 === k ? 'en cours' : 'à venir'
         return (
-          <span key={i} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-[family-name:var(--font-heading)] text-xs font-bold ${tone}`}>
-            {ok === true && <Check className="size-3.5" />}
-            {ok === false && <X className="size-3.5" />}
-            {`Q${i + 1}`}
-          </span>
+          <li key={i} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-[family-name:var(--font-heading)] text-xs font-bold ${STEP[step]}`}>
+            {ok === true && <Check aria-hidden="true" className="size-3.5" />}
+            {ok === false && <X aria-hidden="true" className="size-3.5" />}
+            {`Q${i + 1}`}<span className="sr-only">{`, ${step}`}</span>
+          </li>
         )
       })}
-    </span>
+    </ol>
   )
 }
 
