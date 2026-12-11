@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { subTitle } from '@/components/ui/panel'
 
 export type Column<T> = { key: string; header: string; headerClassName?: string; cellClassName?: string; cell: (row: T) => ReactNode }
 
@@ -6,7 +7,7 @@ export type Column<T> = { key: string; header: string; headerClassName?: string;
 // lignes de 64 px avec avatar ou blason, la ligne du lecteur en émeraude, son rang en accent).
 const list = {
   frame: 'card-frame px-1.5 pb-1.5 sm:px-2',
-  th: 'px-2 pt-3 pb-2 text-[11.5px] font-semibold tracking-[0.07em] text-[var(--color-foreground)]/60 uppercase sm:px-3',
+  th: `px-2 pt-3 pb-2 ${subTitle} text-[var(--color-foreground)]/60 sm:px-3`,
   td: 'px-2 py-2.5 sm:px-3',
   own: 'bg-[var(--color-accent)]/8 [&>td:first-child]:text-[var(--color-accent-light)]',
 }

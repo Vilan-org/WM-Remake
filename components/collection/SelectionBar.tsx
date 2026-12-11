@@ -5,7 +5,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createTag } from '@/components/card/TagPicker'
 import { Gain } from '@/components/ui/Badge'
 import { danger as dangerBase, ghost as ghostBase } from '@/components/ui/button'
-import { control } from '@/components/ui/field'
+import { control, fieldLabel } from '@/components/ui/field'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
@@ -196,7 +196,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
           <form onSubmit={(e) => submit(e, apply)} className="space-y-4">
             <p className="text-sm text-[var(--color-foreground)]/70">À {n(ids.length, 'carte sélectionnée', 'cartes sélectionnées')}.</p>
             <div className="space-y-1.5">
-              <label htmlFor={`${id}-name`} className="text-sm font-medium">Étiquette</label>
+              <label htmlFor={`${id}-name`} className={fieldLabel}>Étiquette</label>
               <input
                 id={`${id}-name`}
                 list={`${id}-tags`}
@@ -226,7 +226,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
             <p className="text-sm text-[var(--color-foreground)]/70">Des {n(ids.length, 'carte sélectionnée', 'cartes sélectionnées')}.</p>
             {tagsFailed ? tagsError : tags.length ? (
               <div className="space-y-1.5">
-                <label htmlFor={`${id}-tag`} className="text-sm font-medium">Étiquette</label>
+                <label htmlFor={`${id}-tag`} className={fieldLabel}>Étiquette</label>
                 <select id={`${id}-tag`} required value={tagId} onChange={(e) => setTagId(e.target.value)} className={field}>
                   <option value="">Choisir une étiquette</option>
                   {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

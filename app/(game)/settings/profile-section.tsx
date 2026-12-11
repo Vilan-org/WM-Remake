@@ -11,7 +11,7 @@ import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
 import { Avatar } from '@/components/ui/Avatar'
 import { line, link, quiet } from '@/components/ui/button'
-import { control, fieldHint } from '@/components/ui/field'
+import { control, fieldHint, fieldLabel } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
@@ -25,7 +25,6 @@ import { ok, save } from './form'
 type Row = { id: string; username: string; bio: string | null; avatar_url: string | null }
 type Part = 'avatar' | 'bio'
 const FIELD = { avatar: 'avatar_url', bio: 'bio' } as const satisfies Record<Part, keyof Row>
-const label = 'text-sm font-medium'
 
 const dateFr = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' })
 const nextChange = (iso: unknown) => (typeof iso === 'string' ? ` Prochain changement possible le ${dateFr.format(new Date(iso))}.` : '')
@@ -132,7 +131,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-b border-[var(--color-border)] pb-[18px] md:gap-x-5">
             <Avatar url={row.avatar_url} name={row.username} size="ml" className="md:row-span-2 md:size-[72px] md:text-[30px]" />
             <div>
-              <p className={label}>Avatar</p>
+              <p className={fieldLabel}>Avatar</p>
               <p className={fieldHint}>L&apos;image d&apos;une de tes cartes illustrées, ou ton initiale.</p>
             </div>
             <div className="flex flex-wrap gap-2 max-md:col-span-2">
@@ -158,7 +157,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
           <form onSubmit={saveBio} className="flex flex-col gap-3">
             <div className="space-y-2">
               <div className="flex items-baseline justify-between gap-3">
-                <label htmlFor={`${id}-bio`} className={label}>À propos</label>
+                <label htmlFor={`${id}-bio`} className={fieldLabel}>À propos</label>
                 {/* value.length : unités UTF-16, plus strict que les caractères comptés par le serveur, jamais plus large. */}
                 <p id={`${id}-bio-count`} className="text-xs tabular-nums text-[var(--color-foreground)]/70">{`${formatInt(bio.length)} / 280`}</p>
               </div>
@@ -251,7 +250,7 @@ function UsernameForm({ current, onSaved }: { current: string; onSaved: (usernam
         }}
         onBlur={onBlur}
       />
-      <p id="settings-username-hint" className={fieldHint}>{'3 à 24 caractères : lettres, chiffres, « _ », « . » ou « - ». Un changement tous les 30 jours.'}</p>
+      <p id="settings-username-hint" className={fieldHint}>{'3 à 24 caractères\u00a0: lettres, chiffres, « _ », « . » ou « - ». Un changement tous les 30 jours.'}</p>
       {/* disabled jusqu'à l'hydratation seulement (aucun focus possible avant) ; ensuite aria-disabled et la garde de submit. */}
       <button type="submit" disabled={!hydrated} aria-disabled={off} className={save}>Enregistrer le pseudo</button>
       <p role="status" className={ok}>{done}</p>

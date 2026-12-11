@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { apiOnce } from '@/lib/api'
 import { pushState, unsubscribePush } from '@/lib/push-browser'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -42,15 +42,4 @@ export function useSignOut() {
     }
   }
   return { pending, error, run, clear: () => setError(null) }
-}
-
-// L'échec s'ajoute sous le bouton, parfois au bas de la zone qui défile (feuille du menu, main de /settings) : ramené à l'écran. À appeler
-// après l'effet qui ouvre la zone (showModal de la feuille), qui doit l'avoir rendue visible ; ref : l'alerte (FormError), ou son
-// enveloppe quand une marge doit la suivre (sans elle, un arrondi de défilement en rogne une fraction de pixel).
-export function useRevealAlert<T extends HTMLElement = HTMLParagraphElement>(error: string | null) {
-  const ref = useRef<T>(null)
-  useEffect(() => {
-    if (error) ref.current?.scrollIntoView({ block: 'nearest' })
-  }, [error])
-  return ref
 }

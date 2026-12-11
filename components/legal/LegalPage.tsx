@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { linkClass } from '@/components/auth/Field'
+import { AnchorLink } from '@/components/ui/AnchorLink'
 
 export type LegalSection = { id: string; heading: string; body: ReactNode }
 
@@ -16,7 +17,7 @@ export function LegalPage({ title, updated, sections }: { title: string; updated
           <ul className="space-y-1 text-sm">
             {sections.map((s) => (
               <li key={s.id}>
-                <a href={`#${s.id}`} className={linkClass}>{s.heading}</a>
+                <AnchorLink href={`#${s.id}`} className={linkClass}>{s.heading}</AnchorLink>
               </li>
             ))}
           </ul>

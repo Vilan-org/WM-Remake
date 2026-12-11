@@ -1,13 +1,14 @@
 'use client'
 
 import { useActionState } from 'react'
+import { fieldLabel } from '@/components/ui/field'
 import { enterGate } from './actions'
 
 export function GateForm() {
   const [error, action, pending] = useActionState(enterGate, null)
   return (
     <form action={action} className="flex flex-col gap-4">
-      <label htmlFor="gate-password" className="text-sm font-medium">
+      <label htmlFor="gate-password" className={fieldLabel}>
         Mot de passe de la démo
       </label>
       <input

@@ -7,7 +7,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { navEntry } from '@/components/shell/nav'
 import { Badge } from '@/components/ui/Badge'
 import { line } from '@/components/ui/button'
-import { pic } from '@/components/ui/panel'
+import { pic, subTitle } from '@/components/ui/panel'
 import { fieldHint } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
@@ -205,7 +205,7 @@ export function PushSection() {
           {empty && view.vapid_public && <p id={`${id}-first`} className={fieldHint}>Coche d&apos;abord au moins une famille.</p>}
           {failure?.at === shownAt(view) && <p role="alert" className="text-sm font-medium text-red-400">{failure.text}</p>}
           <div>
-            <p id={`${id}-topics`} className="text-[11.5px] leading-4 font-semibold tracking-[0.07em] text-[var(--color-foreground)]/60 uppercase">Me prévenir pour</p>
+            <p id={`${id}-topics`} className={`${subTitle} text-[var(--color-foreground)]/60`}>Me prévenir pour</p>
             <ul aria-labelledby={`${id}-topics`} className="divide-y divide-[var(--color-border)]">
               {PUSH_FAMILIES.map(({ label, types }) => (
                 <li key={label}>

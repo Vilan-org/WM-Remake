@@ -2,7 +2,7 @@
 
 import { Check, EyeOff, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/auth/Field'
 import { useHydrated } from '@/components/auth/Submit'
 import { Contact } from '@/components/settings/Contact'
@@ -11,15 +11,18 @@ import { DeleteAccount } from '@/components/settings/DeleteAccount'
 import { PrefRow, SwitchRow } from '@/components/settings/PrefRow'
 import { SECTIONS } from '@/components/settings/sections'
 import { Subscription } from '@/components/settings/Subscription'
+import { AnchorLink, useHash } from '@/components/ui/AnchorLink'
 import { Badge } from '@/components/ui/Badge'
 import { line, linkAccent } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
+import { subTitle } from '@/components/ui/panel'
 import { ReadError, Section } from '@/components/ui/Section'
 import { ACTIVE, IDLE, ROW, TAB } from '@/components/ui/Tabs'
 import { api, UNSURE, unsure, userMessage } from '@/lib/api'
 import { authErrorMessage } from '@/lib/auth'
 import { setPrefs } from '@/lib/prefs'
-import { useRevealAlert, useSignOut } from '@/lib/sign-out'
+import { useRevealAlert } from '@/lib/reveal'
+import { useSignOut } from '@/lib/sign-out'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { ok, save } from './form'
 import { ProfileSection } from './profile-section'
@@ -39,12 +42,7 @@ const PREF_FAILED = 'Ta préférence n\'a pas pu être enregistrée.'
 // Adresse de la session (lecture locale de son cookie, sans réseau) : le bloc « Compte ».
 type Account = { email: string; verified: boolean }
 
-// Section courante du sommaire : l'ancre de l'adresse (clic, lien « Modifier le profil », historique), la première sinon.
 const LIST = Object.values(SECTIONS)
-const onHash = (cb: () => void) => {
-  window.addEventListener('hashchange', cb)
-  return () => window.removeEventListener('hashchange', cb)
-}
 
 // /settings (R§2.2 « Général », E11, M parametres.html) : sommaire, puis profil, compte, notifications, préférences, abonnement, contact,
 // déconnexion et compte. Page jamais capturée (D§8.5) : chaque section a ses états de chargement, d'échec avec « Réessayer » et
@@ -52,7 +50,8 @@ const onHash = (cb: () => void) => {
 export function SettingsClient({ contact }: { contact: string }) {
   // Pseudo lu par la section « Profil » : la confirmation de la suppression du compte.
   const [name, setName] = useState<string | null>(null)
-  const [account, setAccount] = useState<Account | null>(null)
+  // undefined : en lecture ; null : sans adresse (session sans courriel, ou lecture en échec : rien à montrer).
+  const [account, setAccount] = useState<Account | null>()
   // null : en lecture ; false : lecture en échec.
   const [prefs, setPrefsView] = useState<Prefs | null | false>(null)
   const [prefError, setPrefError] = useState<string | null>(null)
@@ -133,7 +132,7 @@ export function SettingsClient({ contact }: { contact: string }) {
       <div className="grid max-w-[880px] gap-5 max-md:gap-4 [&>*]:min-w-0">
         <ProfileSection onName={setName} />
 
-        <Section {...SECTIONS.account}>
+        <Section {...SECTIONS.account} ready={account !== undefined}>
           <div className="divide-y divide-[var(--color-border)]">
             {account && (
               <PrefRow
@@ -207,16 +206,17 @@ export function SettingsClient({ contact }: { contact: string }) {
   )
 }
 
-// Sommaire (M .set-nav) : onglets soulignés qui défilent seuls sous lg, liste collée à gauche dès lg ; la section courante en aria-current.
+// Sommaire (M .set-nav) : onglets soulignés qui défilent seuls sous lg, liste collée à gauche dès lg ; la section courante en aria-current :
+// l'ancre de l'adresse (clic, lien « Modifier le profil », historique), la première sinon.
 function Sommaire() {
-  const hash = useSyncExternalStore(onHash, () => location.hash, () => '')
+  const hash = useHash()
   const here = LIST.find((s) => `#${s.id}` === hash)?.id ?? LIST[0].id
   return (
     <nav aria-label="Sections des paramètres" className="min-w-0 lg:sticky lg:top-6">
-      <p className="eyebrow mb-2 px-3 max-lg:hidden">Général</p>
+      <p className={`${subTitle} mb-2 px-3 text-[var(--color-foreground)]/60 max-lg:hidden`}>Général</p>
       <div className={`${ROW} lg:grid lg:gap-0.5 lg:overflow-visible lg:border-b-0`}>
         {LIST.map(({ id, title, icon: Icon }) => (
-          <a
+          <AnchorLink
             key={id}
             href={`#${id}`}
             aria-current={id === here ? 'true' : undefined}
@@ -224,7 +224,7 @@ function Sommaire() {
           >
             <Icon aria-hidden="true" className="size-[18px] shrink-0 max-lg:hidden" />
             {title}
-          </a>
+          </AnchorLink>
         ))}
       </div>
     </nav>

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useId } from 'react'
 import { Avatar } from '@/components/ui/Avatar'
 import { dangerLine, line, okLine, quiet } from '@/components/ui/button'
+import { subTitle } from '@/components/ui/panel'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatAgo, formatInt, wikibidous } from '@/lib/format'
 import { ItemChips } from './ItemChips'
@@ -28,7 +29,7 @@ function TradeSides({ trade: t, me }: { trade: Trade; me?: string }) {
     return (
       <span className="flex min-w-0 flex-col gap-2.5 max-md:gap-2">
         <span className="flex items-baseline justify-between gap-2 max-md:flex-col max-md:gap-0">
-          <span className={`min-w-0 text-[11.5px] leading-4 font-semibold tracking-[0.07em] uppercase wrap-anywhere ${tone}`}>{title}</span>
+          <span className={`min-w-0 ${subTitle} wrap-anywhere ${tone}`}>{title}</span>
           {sens && <span className={`shrink-0 text-xs font-semibold ${tone}`}>{sens.text}</span>}
         </span>
         <ItemChips items={t.items.filter((i) => i.offered_by === who)} />

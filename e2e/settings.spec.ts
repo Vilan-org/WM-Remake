@@ -769,11 +769,14 @@ test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse de la se
   await expect(page.getByRole('heading', { name: 'Contact', exact: true })).toBeInViewport()
   await expect(link('Contact')).toHaveAttribute('aria-current', 'true')
   await expect(sommaire(page).locator('[aria-current]')).toHaveCount(1)
-  // Arrivée par l'ancre (lien « Modifier le profil » de /profile) : la section visée est la courante.
+  // Adresse ouverte avec une ancre (chargement complet) : la section visée est la courante. Le lien « Modifier le profil » de /profile
+  // (navigation du client) : test suivant.
   await page.goto('/settings#settings-prefs')
   await expect(link('Préférences')).toHaveAttribute('aria-current', 'true')
 
   const account = region(page, 'Compte')
+  // Lecture de la session finie (règle 12).
+  await expect(page.locator('section[aria-labelledby="settings-account"][data-ready]')).toBeAttached()
   await expect(account.getByText(`${uid}@test.local`, { exact: true })).toBeVisible()
   await expect(account.getByText('Vérifiée', { exact: true })).toBeVisible()
   // Pas de changement d'adresse avant la Task 25 (O10).
@@ -784,6 +787,46 @@ test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse de la se
   // Banc sans LEGAL_CONTACT : l'adresse « à compléter » des pages légales, sans formulaire vers une adresse fausse.
   await expect(region(page, 'Contact')).toContainText('à compléter')
   await expect(region(page, 'Contact').locator('form')).toHaveCount(0)
+})
+
+// Revue 0 de la Task 16a : une ancre native pose une entrée d'historique sans état, que le routeur de Next ignore au Retour (l'adresse
+// revenait, la page quittée restait ; un second Retour ramenait /settings).
+test('sommaire : « Contact », « Collection », puis un seul Retour → /settings à « Contact » ; Retour d\'ancre en ancre ; « Modifier le profil » de /profile (navigation du client) → « Profil » courant, à l\'écran', async ({ page, login }) => {
+  await login()
+  await page.goto('/settings')
+  await page.locator(READY).waitFor()
+  const link = (name: string) => sommaire(page).getByRole('link', { name, exact: true })
+  const h1 = page.locator('main h1').filter({ visible: true })
+  await hydrated(link('Contact'))
+  // Marqueur du document : un rechargement complet l'efface.
+  await page.evaluate(() => void Object.assign(window, { __spa: true }))
+  await link('Contact').click()
+  await expect(page).toHaveURL(/\/settings#settings-contact$/)
+  // Comme l'ancre native : le titre à l'écran et focalisé.
+  await expect(page.getByRole('heading', { name: 'Contact', exact: true })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Contact', exact: true })).toBeInViewport()
+  await page.locator('nav a[href="/collection"]').filter({ visible: true }).first().click()
+  await expect(h1).toHaveText('Collection')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings#settings-contact$/)
+  await expect(h1).toHaveText('Paramètres')
+  await expect(link('Contact')).toHaveAttribute('aria-current', 'true')
+
+  await link('Préférences').click()
+  await expect(link('Préférences')).toHaveAttribute('aria-current', 'true')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings#settings-contact$/)
+  await expect(h1).toHaveText('Paramètres')
+  await expect(link('Contact')).toHaveAttribute('aria-current', 'true')
+
+  await page.locator('nav a[href="/profile"]').filter({ visible: true }).first().click()
+  await expect(h1).toHaveText('Profil')
+  await page.getByRole('link', { name: 'Modifier le profil', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings#settings-profile$/)
+  await expect(h1).toHaveText('Paramètres')
+  await expect(link('Profil')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('heading', { name: 'Profil', exact: true })).toBeInViewport()
+  expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle de la navigation du client').toBe(true)
 })
 
 test('« Se déconnecter » en échec, main défilée jusqu\'au bouton : le message entier à l\'écran, le bouton de nouveau actif', async ({ page, login }) => {

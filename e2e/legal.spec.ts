@@ -1,5 +1,5 @@
 import { brand } from '../lib/brand.ts'
-import { expect, test } from './fixtures'
+import { expect, hydrated, test } from './fixtures'
 
 const PAGES = [
   ['/terms', 'Conditions d\'utilisation', '2 novembre 2026'],
@@ -27,6 +27,24 @@ for (const [path, h1, updated] of PAGES) {
     }
   })
 }
+
+// Revue 0 de la Task 16a (Minor 4) : même ancre que le sommaire de /settings (components/ui/AnchorLink.tsx) ; une ancre native laissait,
+// au Retour, la page quittée à l'écran sous l'adresse de /terms.
+test('/terms : une ancre du sommaire, « Règles de la communauté » du pied, puis un seul Retour → /terms', async ({ page }) => {
+  await page.goto('/terms')
+  const h1 = page.locator('main h1').filter({ visible: true })
+  const first = page.getByRole('navigation', { name: 'Sommaire' }).getByRole('link').first()
+  await hydrated(first)
+  const href = (await first.getAttribute('href'))!
+  await first.click()
+  await expect(page).toHaveURL(new RegExp(`/terms${href}$`))
+  await expect(page.locator(href)).toBeFocused()
+  await page.locator('article footer').getByRole('link', { name: 'Règles de la communauté', exact: true }).click()
+  await expect(h1).toHaveText('Règles de la communauté')
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/terms${href}$`))
+  await expect(h1).toHaveText('Conditions d\'utilisation')
+})
 
 test('/rules : neuf sections', async ({ page }) => {
   await page.goto('/rules')

@@ -2,7 +2,7 @@ import { Send } from 'lucide-react'
 import { useId } from 'react'
 import { SECTIONS } from '@/components/settings/sections'
 import { line } from '@/components/ui/button'
-import { control, fieldHint } from '@/components/ui/field'
+import { control, fieldHint, fieldLabel } from '@/components/ui/field'
 import { Section } from '@/components/ui/Section'
 
 // Sujets de la maquette (M parametres.html, #contact).
@@ -18,13 +18,13 @@ export function Contact({ to }: { to: string }) {
       {/^[^\s@]+@[^\s@]+$/.test(to) ? (
         <form action={`mailto:${to}`} method="get" className="grid gap-4">
           <div className="grid gap-2 md:max-w-md">
-            <label htmlFor={`${id}-subject`} className="text-sm font-medium">Sujet</label>
+            <label htmlFor={`${id}-subject`} className={fieldLabel}>Sujet</label>
             <select id={`${id}-subject`} name="subject" className={control}>
               {SUBJECTS.map((s) => <option key={s}>{s}</option>)}
             </select>
           </div>
           <div className="grid gap-2">
-            <label htmlFor={`${id}-body`} className="text-sm font-medium">Message</label>
+            <label htmlFor={`${id}-body`} className={fieldLabel}>Message</label>
             <textarea id={`${id}-body`} name="body" rows={4} placeholder="Décris ta question ou ce qui s'est passé…" className={`${control} py-2.5`} />
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--color-border)] pt-4">
@@ -36,7 +36,7 @@ export function Contact({ to }: { to: string }) {
           </div>
         </form>
       ) : (
-        <p className="text-sm">{`Pour toute question : ${to}.`}</p>
+        <p className="text-sm">{`Pour toute question\u00a0: ${to}.`}</p>
       )}
     </Section>
   )
