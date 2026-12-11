@@ -485,3 +485,16 @@ describe('messages', () => {
     ['texte indicatif du champ, /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// /guild (Task 15c) : tuile du rang du héros et ligne du lecteur dans « Entraide de la semaine » (émeraude à 8 % sur le panneau) ; le 1er
+// de ces rangs en pièce. Les autres couples (tuiles d'invitation, demandes et vignettes sur surface claire, okLine, dangerLine, « Chef » et
+// textes /70) sont déjà mesurés plus haut.
+describe('guilde', () => {
+  const own = over(resolve('--color-accent'), 0.08, resolve('--color-surface'))
+  it.each([
+    ['tuile du rang et ligne du lecteur : chiffre et pseudo', '--color-foreground', own],
+    ['tuile du rang : « au classement », /70', over(resolve('--color-foreground'), 0.7, own), own],
+    ['ligne du lecteur : rang, /70', over(resolve('--color-foreground'), 0.7, own), own],
+    ['ligne du lecteur 1re : rang en pièce', '--color-coin', own],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})

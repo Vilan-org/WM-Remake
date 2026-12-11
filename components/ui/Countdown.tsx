@@ -8,10 +8,12 @@ import { formatRemaining } from '@/lib/format'
 // over : enchère qui n'est plus active, même avant end_at (une vente retirée garde son end_at futur, wm.cancel_auction).
 // Rendu serveur (troisième argument, comme PackStock.tsx) : « Terminée » si over, sinon rien, l'heure n'existant qu'au client.
 // className s'ajoute aux classes du contrat (R§6.8 : time[datetime].text-amber-600.tabular-nums), jamais à leur place.
-export function Countdown({ endAt, over = false, className }: { endAt: string; over?: boolean; className?: string }) {
+// lead : les mots avant le temps restant (« fin dans »), tus une fois l'échéance passée : « Terminée » se lit seul.
+export function Countdown({ endAt, over = false, className, lead }: { endAt: string; over?: boolean; className?: string; lead?: string }) {
   const left = useSyncExternalStore(subscribeClock, () => {
     const ms = Date.parse(endAt) - serverNow()
     return over || ms <= 0 ? 'Terminée' : formatRemaining(ms)
   }, () => (over ? 'Terminée' : null))
-  return <time dateTime={endAt} className={`text-amber-600 tabular-nums${className ? ` ${className}` : ''}`}>{left}</time>
+  const time = <time dateTime={endAt} className={`text-amber-600 tabular-nums${className ? ` ${className}` : ''}`}>{left}</time>
+  return lead && left !== 'Terminée' ? <>{`${lead} `}{time}</> : time
 }

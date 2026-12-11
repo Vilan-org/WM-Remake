@@ -168,8 +168,9 @@ test('parcours M5b : guilde créée, invitation par la cloche, adhésion, chat, 
     await expect(async () => {
       await openGuild(ap)
       await tab(ap, 'Membres').click()
-      await expect(ap.getByRole('tabpanel').getByRole('listitem').filter({ hasText: a.username })).toHaveCount(1, { timeout: 3_000 })
-      await expect(ap.getByRole('tabpanel').getByRole('listitem').filter({ hasText: b.username })).toHaveCount(0)
+      // Membres en tableau (M .tbl) : une ligne par membre.
+      await expect(ap.getByRole('tabpanel').getByRole('row').filter({ hasText: a.username })).toHaveCount(1, { timeout: 3_000 })
+      await expect(ap.getByRole('tabpanel').getByRole('row').filter({ hasText: b.username })).toHaveCount(0)
     }).toPass({ timeout: 20_000 })
 
     // 9. Fin : plancher de requêtes, aucune 5xx, invariants vides pour A, B et leur bataille.

@@ -1,16 +1,21 @@
 'use client'
 
+import { ArrowRight, Crown, LogOut, Send, UserPlus, Users, UserX } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { danger, ghost, link, primary } from '@/components/ui/button'
+import { SelfMark } from '@/components/ui/Badge'
+import { danger, dangerLine, ghost, line, link, primary, quiet } from '@/components/ui/button'
+import { DataTable } from '@/components/ui/DataTable'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
+import { split, stack } from '@/components/ui/panel'
+import { rule, RuleList } from '@/components/ui/RuleList'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatShortDate } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
-import { isNoGuild, keepOnly, type Member, type MemberPage } from './types'
+import { isNoGuild, keepOnly, membersLabel, type Member, type MemberPage } from './types'
 
 type Act = { kind: 'kick' | 'lead'; m: Member }
 
@@ -18,14 +23,18 @@ export function ChefPill() {
   return <span className="rounded-full border border-[var(--color-accent)] px-2 py-0.5 text-xs font-semibold text-[var(--color-accent-light)]">Chef</span>
 }
 
-const readable = (r: MemberPage | null): MemberPage | null => (Array.isArray(r?.members) && typeof r.hasMore === 'boolean' ? r : null)
+// Une page de GET /api/guilds/members lisible (onglet, modale d'invitation, chef du héros de /guild) ; sinon null.
+export const readMembers = (r: MemberPage | null): MemberPage | null => (Array.isArray(r?.members) && typeof r.hasMore === 'boolean' ? r : null)
 const fail = (e: unknown) => (unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
+// Action de gestion d'une ligne (M .tbl .gerer) : icône et libellé, icône seule de 44 px au téléphone (libellé lu).
+const manage = 'shrink-0 whitespace-nowrap max-md:w-11 max-md:justify-center max-md:px-0'
 
-// Onglet « Membres » : le chef d'abord, 50 par page. Exclusion et transfert (chef seulement) confirmés en modale ; « Inviter un ami » pour tous.
-// isLeader : le rôle de l'adhésion lue par la page. onLost : un 404 « aucune guilde » (exclu entre-temps) ; onChanged : relire la guilde ;
-// onHeading / onTab : cibles du focus.
-export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab }: {
-  me: string; isLeader: boolean; onLost: () => void; onChanged: () => void; onHeading: () => void; onTab: () => void
+// Onglet « Membres » (M guilde--membres) : le tableau (le chef d'abord, 50 par page ; sans statistiques ni présence, Tasks 24 et 26),
+// puis « Inviter un ami » et les rôles avec « Quitter la guilde » (onLeave : la modale de la page). Exclusion et transfert (chef seulement)
+// confirmés en modale. isLeader : le rôle de l'adhésion lue par la page ; count : ses membres. onLost : un 404 « aucune guilde » (exclu
+// entre-temps) ; onChanged : relire la guilde ; onHeading / onTab : cibles du focus.
+export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading, onTab, onLeave }: {
+  me: string; isLeader: boolean; count: number; onLost: () => void; onChanged: () => void; onHeading: () => void; onTab: () => void; onLeave: () => void
 }) {
   const id = useId()
   const [members, setMembers] = useState<Member[] | null>(null)
@@ -33,7 +42,6 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
   const [failed, setFailed] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
   const [act, setAct] = useState<Act | null>(null)
-  const [inviting, setInviting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inflight = useRef(false)
@@ -41,13 +49,13 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
   const gen = useRef(0)
   // Lignes déjà lues côté serveur : le décalage de la page suivante, que l'exclusion d'un membre ne raccourcit pas.
   const offset = useRef(0)
-  const list = useRef<HTMLUListElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   // Cible du focus quand l'élément focalisé disparaît : rang de l'« Exclure » retiré, ou le titre de la guilde.
   const pending = useRef<number | 'heading' | 'tab' | null>(null)
 
   const load = (offset: number) => {
     const g = ++gen.current
-    return api<MemberPage | null>(`/api/guilds/members?limit=50&offset=${offset}`).then(readable, (e) => {
+    return api<MemberPage | null>(`/api/guilds/members?limit=50&offset=${offset}`).then(readMembers, (e) => {
       if (isNoGuild(e)) onLost()
       return null
     }).then((r) => (g === gen.current ? r : undefined))
@@ -97,6 +105,7 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
   useEffect(() => refocus(), [members, failed, isLeader])
 
   const others = members?.filter((m) => m.user_id !== me) ?? []
+  const chef = members?.find((m) => m.role === 'leader')
 
   async function confirm() {
     if (!act || inflight.current) return
@@ -131,38 +140,83 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
   }
 
   return (
-    <div className="space-y-4">
-      <button type="button" aria-haspopup="dialog" onClick={() => setInviting(true)} className={primary}>Inviter un ami</button>
-      {members ? (
-        <>
-          <ul ref={list} className="card-frame divide-y divide-[var(--color-border)] px-4">
-            {members.map((m) => {
-              const who = `${id}-who-${m.user_id}`
-              return (
-                <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <Link id={who} href={`/profile/${encodeURIComponent(m.username)}`} className={`${link} min-w-0 wrap-anywhere`}>{m.username}</Link>
-                    {m.role === 'leader' && <ChefPill />}
-                    <span className="text-sm text-[var(--color-foreground)]/70">{`Membre depuis le ${formatShortDate(m.joined_at)}`}</span>
-                  </div>
-                  {isLeader && m.user_id !== me && (
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" aria-haspopup="dialog" aria-describedby={who} onClick={() => setAct({ kind: 'lead', m })} className={ghost}>Nommer chef</button>
-                      <button type="button" data-kick="" aria-haspopup="dialog" aria-describedby={who} onClick={() => setAct({ kind: 'kick', m })} className={ghost}>Exclure</button>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-          {moreFailed && <ReadError onRetry={more}>Les membres n&apos;ont pas pu être chargés.</ReadError>}
-          {hasMore && !moreFailed && <button type="button" onClick={more} className={ghost}>Charger la suite</button>}
-        </>
-      ) : failed ? (
-        <ReadError onRetry={retry}>Les membres n&apos;ont pas pu être chargés.</ReadError>
-      ) : (
-        <Loading label="Chargement des membres" />
-      )}
+    <div className={split}>
+      <section aria-labelledby={`${id}-t`} className="card-frame panel">
+        <div className="panel-h">
+          <h2 id={`${id}-t`}><Users />Membres</h2>
+          <small>{membersLabel(count)}</small>
+        </div>
+        {members ? (
+          <div ref={list} className="space-y-3">
+            <DataTable
+              look="panel"
+              caption="Membres de la guilde"
+              rows={members}
+              rowKey={(m) => m.user_id}
+              current={(m) => m.user_id === me}
+              columns={[
+                {
+                  key: 'member',
+                  header: 'Membre',
+                  cell: (m) => (
+                    <span className="grid min-w-0">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                        <Link id={`${id}-who-${m.user_id}`} href={`/profile/${encodeURIComponent(m.username)}`} className={`${link} min-w-0 font-semibold wrap-anywhere`}>{m.username}</Link>
+                        {m.role === 'leader' && <ChefPill />}
+                        {m.user_id === me && <SelfMark label="Toi" />}
+                      </span>
+                      <small className="text-[12.5px] text-[var(--color-foreground)]/60">{`Membre depuis le ${formatShortDate(m.joined_at)}`}</small>
+                    </span>
+                  ),
+                },
+                ...(isLeader ? [{
+                  key: 'manage',
+                  header: 'Gérer',
+                  headerClassName: 'w-[108px] text-right md:w-[290px]',
+                  cellClassName: 'text-right',
+                  cell: (m: Member) => m.user_id !== me && (
+                    <span className="flex justify-end gap-1.5 max-md:gap-0.5">
+                      <button type="button" aria-haspopup="dialog" aria-describedby={`${id}-who-${m.user_id}`} onClick={() => setAct({ kind: 'lead', m })} className={`${quiet} ${manage}`}>
+                        <Crown aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-coin)]" />
+                        <span className="max-md:sr-only">Nommer chef</span>
+                      </button>
+                      <button type="button" data-kick="" aria-haspopup="dialog" aria-describedby={`${id}-who-${m.user_id}`} onClick={() => setAct({ kind: 'kick', m })} className={`${dangerLine} ${manage}`}>
+                        <UserX aria-hidden="true" className="size-[18px] shrink-0" />
+                        <span className="max-md:sr-only">Exclure</span>
+                      </button>
+                    </span>
+                  ),
+                }] : []),
+              ]}
+            />
+            {moreFailed && <ReadError onRetry={more}>Les membres n&apos;ont pas pu être chargés.</ReadError>}
+            {hasMore && !moreFailed && <button type="button" onClick={more} className={ghost}>Charger la suite</button>}
+          </div>
+        ) : failed ? (
+          <ReadError onRetry={retry}>Les membres n&apos;ont pas pu être chargés.</ReadError>
+        ) : (
+          <Loading label="Chargement des membres" />
+        )}
+      </section>
+
+      <div className={stack}>
+        <InvitePanel me={me} onLost={onLost} />
+        <section aria-labelledby={`${id}-roles`} className="card-frame panel">
+          <div className="panel-h">
+            <h2 id={`${id}-roles`}><Crown />Rôles</h2>
+          </div>
+          <RuleList rules={[
+            [Crown, 'coin', isLeader
+              ? rule('Tu es chef.', 'Tu peux exclure un membre et nommer un autre membre chef.')
+              : rule(chef ? `${chef.username} est chef.` : 'Le chef.', 'Il peut exclure un membre et nommer un autre membre chef.')],
+            [LogOut, 'accent', rule('Partir.', 'Un membre peut quitter la guilde quand il veut. Le chef doit d\'abord transmettre son rôle s\'il reste des membres.')],
+          ]} />
+          <button type="button" aria-haspopup="dialog" onClick={onLeave} className={`${dangerLine} mt-4 w-full`}>
+            <LogOut aria-hidden="true" className="size-[18px] shrink-0" />
+            Quitter la guilde
+          </button>
+        </section>
+      </div>
 
       {act && (
         <Modal onClose={close} labelledBy={`${id}-act`} className="card-frame relative w-full max-w-md animate-fade-in-up space-y-4 p-6">
@@ -179,15 +233,38 @@ export function GuildMembers({ me, isLeader, onLost, onChanged, onHeading, onTab
           </div>
         </Modal>
       )}
-      {inviting && <InviteDialog me={me} members={members ?? []} onClose={() => setInviting(false)} onLost={onLost} />}
     </div>
   )
 }
 
-// « Inviter un ami » : les amis acceptés qui ne sont pas déjà dans la liste des membres lus.
-function InviteDialog({ me, members, onClose, onLost }: { me: string; members: Member[]; onClose: () => void; onLost: () => void }) {
+// « Inviter un ami » (M .panel « Inviter un ami ») : la règle, le bouton de la modale gardée (V10) et le chemin vers /friends. Accueil et
+// onglet Membres de /guild.
+export function InvitePanel({ me, onLost }: { me: string; onLost: () => void }) {
   const id = useId()
-  const [friends, setFriends] = useState<Player[] | null>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    <section aria-labelledby={`${id}-t`} className="card-frame panel">
+      <div className="panel-h">
+        <h2 id={`${id}-t`}><UserPlus />Inviter un ami</h2>
+      </div>
+      <p className="text-[13px] text-[var(--color-foreground)]/70">Seuls tes amis peuvent être invités.</p>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={`${line} mt-3.5 w-full`}>
+        <Send aria-hidden="true" className="size-[18px] shrink-0" />
+        Inviter un ami
+      </button>
+      <Link href="/friends" className={`${link} mt-1.5 gap-1`}>
+        Ajouter un ami
+        <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+      </Link>
+      {open && <InviteDialog me={me} onClose={() => setOpen(false)} onLost={onLost} />}
+    </section>
+  )
+}
+
+// « Inviter un ami » : les amis acceptés qui ne sont pas dans la première page des membres (le chef d'abord), lus à l'ouverture.
+function InviteDialog({ me, onClose, onLost }: { me: string; onClose: () => void; onLost: () => void }) {
+  const id = useId()
+  const [rows, setRows] = useState<Player[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [invited, setInvited] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -196,9 +273,20 @@ function InviteDialog({ me, members, onClose, onLost }: { me: string; members: M
   const keys = useRef(new Map<string, string>())
 
   function read() {
-    void api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null).then((r) => {
-      if (!Array.isArray(r?.friendships)) return setFailed(true)
-      setFriends(acceptedFriends(r.friendships, me))
+    let lost = false
+    void Promise.all([
+      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
+      api<MemberPage | null>('/api/guilds/members').then(readMembers, (e) => {
+        lost = isNoGuild(e)
+        return null
+      }),
+    ]).then(([r, m]) => {
+      if (lost) {
+        onClose()
+        return onLost()
+      }
+      if (!Array.isArray(r?.friendships) || !m) return setFailed(true)
+      setRows(acceptedFriends(r.friendships, me).filter((f) => !m.members.some((x) => x.user_id === f.id)))
       setFailed(false)
     })
   }
@@ -226,7 +314,6 @@ function InviteDialog({ me, members, onClose, onLost }: { me: string; members: M
     }
   }
 
-  const rows = friends?.filter((f) => !members.some((m) => m.user_id === f.id))
   return (
     <Modal onClose={onClose} labelledBy={`${id}-title`} className="card-frame relative w-full max-w-md max-h-[90vh] animate-fade-in-up space-y-4 overflow-y-auto p-6">
       <h2 id={`${id}-title`} className="text-xl font-bold">Inviter un ami</h2>

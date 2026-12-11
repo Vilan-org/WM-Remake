@@ -4,6 +4,7 @@ import { BookOpen, Castle, Clock, Crown, Swords, User } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { GuildBoard } from '@/components/guild/GuildBoard'
+import { guildScale, useGuildPoints } from '@/components/guild/rules'
 import type { GuildBoardData } from '@/components/guild/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
@@ -20,9 +21,7 @@ import { rule, RuleList } from '@/components/ui/RuleList'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
-import { WCoin } from '@/components/ui/WCoin'
 import { api } from '@/lib/api'
-import { readBattleList } from '@/lib/challenge'
 import { formatInt, ordinal, plural } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -204,20 +203,6 @@ export function LeaderboardClient() {
   )
 }
 
-// Points de guilde d'une victoire (battle.guild_points_win), lus dans les règles de GET /api/battles à l'ouverture de l'aide (montée
-// avec elle) ; lecture en échec ou illisible : la règle se dit sans le nombre, jamais un nombre écrit ici.
-function useGuildPoints(): string {
-  const [n, setN] = useState<number | null>(null)
-  useEffect(() => {
-    let ignore = false
-    readBattleList().then((r) => {
-      if (!ignore && typeof r?.rules?.guild_points_win === 'number') setN(r.rules.guild_points_win)
-    }, () => {})
-    return () => { ignore = true }
-  }, [])
-  return n === null ? 'Des points' : `${formatInt(n)}\u202fpoints`
-}
-
 // Aide des joueurs (M classement--aide) : les règles de l'app, plus riches que M (trois critères, deux périodes).
 function PlayerRules() {
   const points = useGuildPoints()
@@ -231,14 +216,7 @@ function PlayerRules() {
   )
 }
 
-// Barème des guildes (M classement--guildes--aide) : le W des enchères est le prix final reçu par le vendeur (wm.settle_auction).
+// Barème des guildes (M classement--guildes--aide), partagé avec l'aide de /guild.
 function GuildScale() {
-  const points = useGuildPoints()
-  return (
-    <RuleList rules={[
-      [Swords, 'accent', rule(`${points} par bataille gagnée`, 'par un membre de la guilde.')],
-      [WCoin, 'coin', rule('1 point par W gagné aux enchères', '(le prix de vente reçu) par un membre de la guilde.')],
-      [Clock, 'accent', rule('Remise à zéro le lundi.', 'À 0\u00a0h UTC, une nouvelle saison commence.')],
-    ]} />
-  )
+  return <RuleList rules={guildScale(useGuildPoints())} />
 }

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRightLeft, MessageCircle, SendHorizontal, Swords } from
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { ChefPill } from '@/components/guild/GuildMembers'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { iconBtn, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
@@ -45,8 +46,9 @@ const FRESH = `${SEP} text-[var(--color-accent-light)] before:bg-[var(--color-ac
 // demande reçue, envoyée ou à faire (Peer.tsx) à la place de la saisie.
 // Chat de guilde : main défile, la saisie collée en bas ; /api/guilds/chat, 1 000 caractères, pseudo au-dessus de la bulle d'un autre,
 // ni pair, ni marquage lu, ni « Joueur introuvable » ; un 404 (plus de guilde) appelle onGone.
+// leaderId : le chef de la guilde, « Chef » à côté de son pseudo (M .auteur .chef).
 export function Thread({ channel, me, onSent, onSettled, onGone }: {
-  channel: { kind: 'dm'; peerId: string } | { kind: 'guild' }; me: string; onSent: () => void; onSettled: () => void; onGone?: () => void
+  channel: { kind: 'dm'; peerId: string } | { kind: 'guild'; leaderId?: string | null }; me: string; onSent: () => void; onSettled: () => void; onGone?: () => void
 }) {
   const guild = channel.kind === 'guild'
   const peerId = channel.kind === 'dm' ? channel.peerId : ''
@@ -112,7 +114,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const show = (next: Message[]) => {
     const old = new Set(shown.current.map((m) => m.id))
     const isNew = next.some((m) => !old.has(m.id))
-    if (isNew && stick.current === null && atBottom()) stick.current = reduced() ? 'instant' : 'smooth'
+    // Chat de guilde : rien à la première lecture (la page garde son en-tête), seulement pour un message venu après.
+    if (isNew && stick.current === null && (!guild || shown.current.length > 0) && atBottom()) stick.current = reduced() ? 'instant' : 'smooth'
     shown.current = next
     setMessages(next)
     return isNew
@@ -192,7 +195,9 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
 
   useLayoutEffect(() => {
     if (!loaded || !stick.current) return
-    ;(guild ? root.current?.closest('main') : log.current)?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: stick.current })
+    // Chat de guilde : le bas du fil (sa saisie) au bas de main, jamais le bas de la page (l'accueil de /guild a d'autres panneaux dessous).
+    if (guild) root.current?.scrollIntoView({ block: 'end', behavior: stick.current })
+    else log.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: stick.current })
     stick.current = null
   }, [guild, loaded, messages])
 
@@ -372,7 +377,10 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
                 return (
                   <Bubble key={m.id} mine={mine} name={who} content={m.content} at={m.created_at}>
                     {guild && !mine && (
-                      <Link href={`/profile/${encodeURIComponent(who)}`} className={`${link} wrap-anywhere`}>{who}</Link>
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <Link href={`/profile/${encodeURIComponent(who)}`} className={`${link} wrap-anywhere`}>{who}</Link>
+                        {channel.kind === 'guild' && m.sender_id === channel.leaderId && <ChefPill />}
+                      </span>
                     )}
                   </Bubble>
                 )
@@ -380,7 +388,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
             </ol>
           </Fragment>
         )) : guild ? (
-          <p className="card-frame p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
+          // card-frame gardé (règle 1), son cadre effacé : le panneau « Chat de la guilde » encadre déjà (Task 15c).
+          <p className="card-frame border-0 bg-transparent p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
         ) : head.isFriend && (
           <div className="m-auto"><Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucun message pour l'instant." /></div>
         )}
@@ -407,7 +416,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
         <div
           ref={bottom}
           className={guild
-            ? 'sticky bottom-0 border-t border-[var(--color-border)] bg-[var(--color-background)] py-3'
+            // Collée en bas dès md ; au téléphone, à la fin du fil (M .chat-p) : collée, elle cacherait les messages du premier écran.
+            ? 'border-t border-[var(--color-border)] bg-[var(--color-surface)] py-3 md:sticky md:bottom-0'
             : 'border-t border-[var(--color-border)] px-4 pt-2.5 pb-3 md:px-[18px] max-md:bg-[var(--color-surface)]'}
         >
           {/* Zone d'écriture (M .compose) : le champ et « Envoyer », puis le compteur et l'aide du clavier. */}
@@ -416,7 +426,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
               ref={field}
               aria-label="Ton message"
               aria-describedby={`${id}-help ${id}-count`}
-              placeholder={guild ? undefined : `Écris à ${name}…`}
+              placeholder={guild ? 'Écris à la guilde…' : `Écris à ${name}…`}
               value={value}
               maxLength={max}
               rows={1}

@@ -64,10 +64,11 @@ export function Place({ portrait, place, children }: { portrait?: ReactNode; pla
   )
 }
 
-// Chiffre d'un panneau (M .stat) : le nombre en grand, son libellé dessous, sur surface claire.
-export function Stat({ n, label }: { n: string; label: string }) {
+// Chiffre d'un panneau (M .stat) : le nombre en grand, son libellé dessous, sur surface claire ; accent : la tuile du rang (M .stat.rang,
+// héros de /guild), voile et liseré émeraude.
+export function Stat({ n, label, accent = false }: { n: string; label: string; accent?: boolean }) {
   return (
-    <p className="grid gap-1 rounded-[14px] bg-[var(--color-surface-light)] p-3.5">
+    <p className={`grid gap-1 rounded-[14px] p-3.5 ${accent ? 'bg-[var(--color-accent)]/8 shadow-[inset_0_0_0_1px_rgb(52_211_153/0.3)]' : 'bg-[var(--color-surface-light)]'}`}>
       <b className="stat font-[family-name:var(--font-heading)] text-[22px]">{n}</b>
       <small className="text-[12.5px] text-[var(--color-foreground)]/70">{label}</small>
     </p>

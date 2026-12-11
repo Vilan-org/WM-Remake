@@ -4,11 +4,13 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { ghost } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { api } from '@/lib/api'
+import { frenchSpaces } from '@/lib/format'
 
-const field = 'min-h-11 w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm'
+const field = `${control} w-full py-2.5`
 
 // Choix d'une carte du catalogue à demander à la guilde : recherche envoyée sur Entrée (2 caractères au moins, comme le catalogue), première
 // page de /api/cards?q=… seulement. onPick lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste ouverte
@@ -55,7 +57,8 @@ export function CatalogPicker({ onPick, onClose, title: heading = 'Choisir une c
       // Réussi : l'appelant ferme la modale.
       await onPick(c.id, c.wikipedia_title)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      // Texte d'un refus du serveur, mis en forme à l'affichage (V11).
+      setError(frenchSpaces(e instanceof Error ? e.message : String(e)))
     } finally {
       inflight.current = false
       setBusy(false)

@@ -1,30 +1,41 @@
 'use client'
 
-import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowRight, CalendarDays, MessageCircle, Users } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { Thread } from '@/components/dms/Thread'
-import { GuildBoard } from '@/components/guild/GuildBoard'
+import { BoardView, useGuildBoard } from '@/components/guild/GuildBoard'
 import { GuildHelp } from '@/components/guild/GuildHelp'
-import { ChefPill, GuildMembers } from '@/components/guild/GuildMembers'
+import { ChefPill, GuildMembers, InvitePanel, readMembers } from '@/components/guild/GuildMembers'
 import { NoGuild } from '@/components/guild/NoGuild'
-import { isGuildState, isNoGuild, keepOnly, membersLabel, type GuildState } from '@/components/guild/types'
+import { GuildRules, HelpRules, JoinRules } from '@/components/guild/rules'
+import { isGuildState, isNoGuild, keepOnly, membersLabel, type Guild, type GuildBoardData, type GuildState, type Member, type MemberPage } from '@/components/guild/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { danger, ghost } from '@/components/ui/button'
+import { danger, ghost, link } from '@/components/ui/button'
+import { GuildCrest } from '@/components/ui/GuildCrest'
+import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
-import { tabKey } from '@/components/ui/tabs'
+import { split, stack } from '@/components/ui/panel'
+import { Stat } from '@/components/ui/Podium'
+import { SeasonBadge } from '@/components/ui/SeasonBadge'
+import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { formatInt, formatMonthYear, ordinal } from '@/lib/format'
 import { unreadStore } from '@/lib/notifications'
 
 const entry = navEntry('/guild')
-const TABS = ['chat', 'help', 'members', 'board'] as const
-type Tab = (typeof TABS)[number]
-const LABELS: Record<Tab, string> = { chat: 'Chat', help: 'Entraide', members: 'Membres', board: 'Classement' }
+// « Chat » gardé (J4, V10) : l'onglet est l'accueil de la guilde (M guilde) ; « Classement » gardé (J8).
+const TABS = [{ id: 'chat', label: 'Chat' }, { id: 'help', label: 'Entraide' }, { id: 'members', label: 'Membres' }, { id: 'board', label: 'Classement' }] as const
+type Tab = (typeof TABS)[number]['id']
 
-// /guild : sans guilde (invitations, création) ou membre (en-tête, onglets). Relue à chaque affichage et à chaque version de la cloche
-// (une invitation ou une exclusion y arrive) ; l'état vient de /api/guilds, l'identité du joueur de son adhésion.
+// /guild : sans guilde (invitations, création, guildes de la semaine) ou membre (héros, onglets). Relue à chaque affichage et à chaque
+// version de la cloche (une invitation ou une exclusion y arrive) ; l'état vient de /api/guilds, l'identité du joueur de son adhésion. Le
+// classement de la semaine est lu une fois pour la page (héros, saison de l'en-tête, onglet Classement, guildes de la semaine) ; la page
+// est prête quand la guilde et lui sont lus (ou en échec).
 export function GuildClient() {
   const id = useId()
   const [state, setState] = useState<GuildState | null>(null)
@@ -33,6 +44,9 @@ export function GuildClient() {
   const [leaving, setLeaving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [leaveError, setLeaveError] = useState<string | null>(null)
+  // Demandes d'entraide des autres membres, à la dernière lecture de l'entraide (compteur de l'onglet, M .tab .n).
+  const [wishes, setWishes] = useState<number | null>(null)
+  const board = useGuildBoard()
   const stateRef = useRef<GuildState | null>(null)
   const inflight = useRef(false)
   const keys = useRef(new Map<string, string>())
@@ -97,8 +111,15 @@ export function GuildClient() {
   }
 
   const focusTab = () => root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
+  // Lien vers un onglet (« Classement des guildes », « Toutes les demandes ») : l'onglet choisi et focalisé, comme au clavier.
+  const openTab = (t: Tab) => {
+    setTab(t)
+    root.current?.querySelectorAll<HTMLElement>('[role=tab]')[TABS.findIndex((x) => x.id === t)]?.focus()
+  }
   const member = state?.guild && state.membership ? { guild: state.guild, membership: state.membership } : null
-  const blocked = member?.membership.role === 'leader' && state!.member_count > 1
+  const isLeader = member?.membership.role === 'leader'
+  const blocked = isLeader && state!.member_count > 1
+  const mine = member && board.data?.entries.find((e) => e.guild_id === member.guild.id)
 
   async function leave() {
     if (inflight.current || blocked) return
@@ -129,72 +150,72 @@ export function GuildClient() {
   }
 
   const note = !member ? '' : blocked ? 'Transmets d\'abord ton rôle de chef à un membre.'
-    : state!.member_count <= 1 ? 'Tu es le dernier membre : la guilde sera dissoute.' : 'Tu pourras revenir sur une nouvelle invitation.'
+    : state!.member_count <= 1 ? 'Tu es le dernier membre\u00a0: la guilde sera dissoute.' : 'Tu pourras revenir sur une nouvelle invitation.'
+  const lost = () => void read()
 
   return (
-    <div ref={root} data-ready={state || failed ? '' : undefined} className="space-y-6">
-      <PageHeader ref={h1} title={entry.title} icon={entry.icon} />
+    <div ref={root} data-ready={failed || (state && (board.data || board.failed)) ? '' : undefined} className="space-y-6 max-md:space-y-4">
+      <PageHeader ref={h1} title={entry.title} icon={entry.icon}>
+        {state && (
+          <div className="flex flex-wrap items-center gap-2 max-md:contents">
+            {member && board.data && <span className="max-md:order-last max-md:basis-full"><SeasonBadge season={board.data.season} endsAt={board.data.week_end} /></span>}
+            {/* Aide de l'onglet Entraide (M guilde--entraide--aide), de la guilde, ou de l'adhésion sans guilde. */}
+            <HelpDialog title={member && tab === 'help' ? 'L\'entraide' : undefined}>
+              {!member ? <JoinRules /> : tab === 'help' ? <HelpRules /> : <GuildRules row={mine || undefined} />}
+            </HelpDialog>
+          </div>
+        )}
+      </PageHeader>
 
       {!state ? (
         failed ? <LoadError onRetry={retry} /> : <Loading label="Chargement de la guilde" />
       ) : !member ? (
-        <NoGuild invites={state.invites} onState={(s) => { focusTo.current = 'h2'; joined(s) }} onRead={read} />
+        <NoGuild invites={state.invites} onState={(s) => { focusTo.current = 'h2'; joined(s) }} onRead={read} board={board} />
       ) : (
         <>
-          <div className="card-frame flex flex-wrap items-start justify-between gap-4 p-6">
-            <div className="min-w-0 space-y-2">
-              <h2 ref={h2} tabIndex={-1} className="text-xl font-bold outline-none wrap-anywhere">{member.guild.name}</h2>
-              {member.guild.description && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{member.guild.description}</p>}
-              <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-foreground)]/70">
-                <span>{membersLabel(state.member_count)}</span>
-                {member.membership.role === 'leader' && <ChefPill />}
-              </p>
-            </div>
-            <button type="button" aria-haspopup="dialog" onClick={() => setLeaving(true)} className={ghost}>Quitter la guilde</button>
-          </div>
+          <Hero
+            guild={member.guild}
+            count={state.member_count}
+            me={isLeader}
+            row={mine || undefined}
+            titleRef={h2}
+            onBoard={() => openTab('board')}
+          />
 
-          <div className="space-y-3">
-            {/* Une ligne, défilée dans son propre conteneur sur téléphone (jamais la page) ; anneau de focus intérieur : overflow le couperait. */}
-            <div role="tablist" aria-label="Vues de la guilde" className="flex flex-nowrap gap-x-1 overflow-x-auto border-b border-[var(--color-border)]">
-              {TABS.map((t) => (
-                <button
-                  key={t}
-                  id={`${id}-tab-${t}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t}
-                  aria-controls={`${id}-panel`}
-                  tabIndex={tab === t ? 0 : -1}
-                  onClick={() => setTab(t)}
-                  onKeyDown={(e) => tabKey(e, TABS, tab, id, setTab)}
-                  className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-4 text-sm font-semibold transition-colors focus-visible:-outline-offset-2 ${tab === t ? 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-b-2 border-transparent text-[var(--color-foreground)]/70 hover:text-[var(--color-foreground)]'}`}
-                >
-                  {LABELS[t]}
-                </button>
-              ))}
-            </div>
-            <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tab}`}>
-              {tab === 'chat' && (
-                <Thread channel={{ kind: 'guild' }} me={member.membership.user_id} onSent={() => {}} onSettled={() => {}} onGone={() => void read()} />
-              )}
-              {tab === 'help' && <GuildHelp onLost={() => void read()} onTab={focusTab} />}
-              {tab === 'members' && (
-                <GuildMembers
-                  me={member.membership.user_id}
-                  isLeader={member.membership.role === 'leader'}
-                  onLost={() => void read()}
-                  onChanged={() => void read()}
-                  onHeading={() => h2.current?.focus()}
-                  onTab={focusTab}
-                />
-              )}
-              {tab === 'board' && <GuildBoard onTab={focusTab} />}
-            </div>
-          </div>
+          <Tabs<Tab> label="Vues de la guilde" tabs={TABS} value={tab} onChange={setTab} counts={{ help: wishes ?? undefined, members: state.member_count }}>
+            {tab === 'chat' && (
+              <div className={split}>
+                <div className={stack}>
+                  <section aria-labelledby={`${id}-chat`} className="card-frame panel">
+                    <div className="panel-h">
+                      <h2 id={`${id}-chat`}><MessageCircle />Chat de la guilde</h2>
+                    </div>
+                    <Thread channel={{ kind: 'guild', leaderId: member.guild.leader_id }} me={member.membership.user_id} onSent={() => {}} onSettled={() => {}} onGone={lost} />
+                  </section>
+                  <GuildHelp brief me={member.membership.user_id} onLost={lost} onTab={focusTab} onAll={() => openTab('help')} onHome={(h) => setWishes(h.wishlists.length)} />
+                </div>
+                <InvitePanel me={member.membership.user_id} onLost={lost} />
+              </div>
+            )}
+            {tab === 'help' && <GuildHelp me={member.membership.user_id} onLost={lost} onTab={focusTab} onHome={(h) => setWishes(h.wishlists.length)} />}
+            {tab === 'members' && (
+              <GuildMembers
+                me={member.membership.user_id}
+                isLeader={isLeader}
+                count={state.member_count}
+                onLost={lost}
+                onChanged={lost}
+                onHeading={() => h2.current?.focus()}
+                onTab={focusTab}
+                onLeave={() => setLeaving(true)}
+              />
+            )}
+            {tab === 'board' && <BoardView board={board} onTab={focusTab} />}
+          </Tabs>
 
           {leaving && (
             <Modal onClose={() => { if (!inflight.current) setLeaving(false) }} labelledBy={`${id}-leave`} className="card-frame relative w-full max-w-md animate-fade-in-up space-y-4 p-6">
-              <h2 id={`${id}-leave`} className="text-xl font-bold wrap-anywhere">{`Quitter ${member.guild.name} ?`}</h2>
+              <h2 id={`${id}-leave`} className="text-xl font-bold wrap-anywhere">{`Quitter ${member.guild.name}\u202f?`}</h2>
               <p id={`${id}-leave-note`} className="text-sm">{note}</p>
               {leaveError && <p role="alert" className="text-sm font-medium text-red-400">{leaveError}</p>}
               <div className="flex flex-wrap justify-end gap-3">
@@ -214,5 +235,71 @@ export function GuildClient() {
         </>
       )}
     </div>
+  )
+}
+
+// Chef de la guilde, quand ce n'est pas le joueur : la première ligne des membres (le chef d'abord), relue à chaque affichage et à chaque
+// changement de chef ; une lecture en échec ne le dit pas (aucun nom affirmé).
+function useChef(leaderId: string | null, skip: boolean): Member | null {
+  const [chef, setChef] = useState<Member | null>(null)
+  useEffect(() => {
+    if (!leaderId || skip) return
+    let ignore = false
+    void api<MemberPage | null>('/api/guilds/members?limit=1').then(readMembers, () => null).then((m) => {
+      if (!ignore) setChef(m?.members.find((x) => x.user_id === leaderId) ?? null)
+    })
+    return () => { ignore = true }
+  }, [leaderId, skip])
+  return chef?.user_id === leaderId ? chef : null
+}
+
+// Héros de la guilde (M .g-hero) : blason, nom (cible du focus), description, chef, membres, date de création ; rang et points de la
+// semaine quand la guilde est classée (row : sa ligne du classement, sinon rien) ; « Classement des guildes » mène à l'onglet.
+// Sans présence ni avatar (Tasks 24 et 26).
+function Hero({ guild, count, me, row, titleRef, onBoard }: {
+  guild: Guild; count: number; me: boolean; row?: GuildBoardData['entries'][number]; titleRef: Ref<HTMLHeadingElement>; onBoard: () => void
+}) {
+  const id = useId()
+  const chef = useChef(guild.leader_id, me)
+  const meta = 'inline-flex items-center gap-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-[var(--color-foreground)]/60 max-md:[&>svg]:hidden'
+  return (
+    <section aria-labelledby={`${id}-t`} className="card-frame panel grid items-center gap-x-6 gap-y-4 md:px-[22px] md:py-5 min-[1180px]:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-2.5">
+      <div className="flex min-w-0 items-start gap-[18px] max-md:grid max-md:grid-cols-[40px_minmax(0,1fr)] max-md:items-center max-md:gap-x-3 max-md:gap-y-2">
+        {/* Blason de 72 px, 40 au téléphone (! : GuildCrest pose sa taille en style). */}
+        <span className="grid max-md:[&>*]:size-10! max-md:[&>*]:rounded-[13px]! max-md:[&_svg]:size-5"><GuildCrest name={guild.name} size={72} mine /></span>
+        <div className="min-w-0 max-md:contents">
+          <h2 ref={titleRef} id={`${id}-t`} tabIndex={-1} className="font-[family-name:var(--font-heading)] text-[26px] leading-tight font-extrabold outline-none wrap-anywhere max-md:text-xl">{guild.name}</h2>
+          {guild.description && (
+            <p className="mt-1.5 max-w-[560px] text-sm leading-normal whitespace-pre-wrap text-[var(--color-foreground)]/80 wrap-anywhere max-md:col-span-2 max-md:mt-0 max-md:line-clamp-2 max-md:text-[13.5px]">{guild.description}</p>
+          )}
+          <p className="mt-3 flex flex-wrap items-center gap-x-[18px] gap-y-1 text-[13px] text-[var(--color-foreground)]/70 max-md:col-span-2 max-md:mt-0 max-md:gap-x-3">
+            {(me || chef) && (
+              <span className={meta}>
+                {me ? <b className="font-semibold text-[var(--color-foreground)]">Toi</b> : (
+                  <Link href={`/profile/${encodeURIComponent(chef!.username)}`} className="inline-flex min-h-11 items-center font-semibold text-[var(--color-foreground)] wrap-anywhere hover:underline">{chef!.username}</Link>
+                )}
+                <ChefPill />
+              </span>
+            )}
+            <span className={meta}><Users aria-hidden="true" />{membersLabel(count)}</span>
+            {/* Au téléphone, le mois seul (M .g-meta .court). */}
+            <span className={meta}><CalendarDays aria-hidden="true" /><span><span className="max-md:hidden">créée en </span>{formatMonthYear(guild.created_at)}</span></span>
+          </p>
+        </div>
+      </div>
+      {row && (
+        // Tuiles basses au téléphone (M .g-score au téléphone).
+        <div className="grid grid-cols-2 gap-2.5 max-md:gap-2 max-md:[&>p]:gap-0.5 max-md:[&>p]:px-2.5 max-md:[&>p]:py-[7px] max-md:[&_b]:text-xl max-md:[&_small]:text-[11.5px] min-[1180px]:grid-cols-[repeat(2,minmax(128px,auto))]">
+          <Stat accent n={ordinal(row.rank, 'f')} label="au classement" />
+          <Stat n={formatInt(row.total_score)} label="points cette semaine" />
+        </div>
+      )}
+      <div className="flex justify-end border-t border-[var(--color-border)] pt-1.5 min-[1180px]:col-span-2">
+        <button type="button" onClick={onBoard} className={`${link} gap-1`}>
+          Classement des guildes
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+        </button>
+      </div>
+    </section>
   )
 }

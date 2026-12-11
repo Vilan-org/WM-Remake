@@ -48,7 +48,10 @@ const h2 = (page: Page, text: string) => page.getByRole('heading', { level: 2, n
 const toasts = (page: Page) => page.locator('#wm-toasts')
 const panel = (page: Page) => page.getByRole('tabpanel')
 const dialog = (page: Page) => page.getByRole('dialog')
-const row = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
+// Membres en tableau (M .tbl) : une ligne par membre ; memberRows ne compte que les lignes de cellules (l'en-tête n'a que des columnheader).
+const row = (page: Page, text: string) => page.getByRole('row').filter({ hasText: text })
+const memberRows = (page: Page) => panel(page).getByRole('row').filter({ has: page.getByRole('cell') })
+const invitation = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/guilds'
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
@@ -140,7 +143,7 @@ test('refus forcé à « Rejoindre » (guilde pleine) : l\'alerte « Cette guild
   // les adhésions des autres workers ; le vrai refus serveur est couvert par le contrat (34_guilds) et la concurrence SQL.
   await routeOnce(page, '**/api/guilds/join', (r) => r.fulfill({ status: 409, json: { error: 'Cette guilde est pleine', message: 'Cette guilde est pleine' } }))
   await page.getByRole('button', { name: 'Rejoindre' }).click()
-  await expect(row(page, 'Invitation de').getByRole('alert')).toHaveText('Cette guilde est pleine')
+  await expect(invitation(page, 'Invitation de').getByRole('alert')).toHaveText('Cette guilde est pleine')
 })
 
 test('issue incertaine sur « Créer la guilde » : UNSURE ; la relecture montre la vue membre, l\'alerte tombe, une seule guilde en base', async ({ page, login }) => {
@@ -174,7 +177,7 @@ test('chef de trois membres : trois lignes, « Chef » sur lui ; « Exclure » �
   const [a, b] = [player(), player()]
   makeGuild(me, [a, b])
   await openTab(page)
-  await expect(panel(page).getByRole('listitem')).toHaveCount(3)
+  await expect(memberRows(page)).toHaveCount(3)
   await expect(row(page, me.username).getByText('Chef', { exact: true })).toBeVisible()
   await expect(panel(page).getByText('Chef', { exact: true })).toHaveCount(1)
   await expect(row(page, a.username).getByRole('link', { name: a.username })).toHaveAttribute('href', `/profile/${encodeURIComponent(a.username)}`)
@@ -288,7 +291,7 @@ test('exclu pendant la visite : la cloche change → la vue sans guilde et le to
   const a = player()
   makeGuild(a, [me])
   await open(page)
-  await expect(page.getByRole('button', { name: 'Quitter la guilde' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible()
   sql(`select wm.guild_kick(:'l', :'m')`, { l: a.uid, m: me.uid })
   // Le poller de la cloche relit tout de suite au retour en visible.
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -336,7 +339,7 @@ for (const [label, reply] of FAILS) {
     await expect(panel(page).getByRole('alert')).toHaveText('Les membres n\'ont pas pu être chargés.')
     fail = false
     await panel(page).getByRole('button', { name: 'Réessayer' }).click()
-    await expect(panel(page).getByRole('listitem')).toHaveCount(1)
+    await expect(memberRows(page)).toHaveCount(1)
     await expect(page.getByRole('tab', { name: 'Membres' })).toBeFocused()
   })
 }
@@ -350,16 +353,17 @@ test('360 px, nom de guilde de 40 caractères sans espace, pseudo de 24 : aucun 
   makeGuild(me, [long], g)
   await page.setViewportSize({ width: 360, height: 800 })
   await openTab(page)
-  await expect(panel(page).getByRole('listitem')).toHaveCount(2)
+  await expect(memberRows(page)).toHaveCount(2)
   expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const root = page.locator('main [data-ready]')
   const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
-  // « Quitter la guilde », les quatre onglets, « Inviter un ami », les deux pseudos, « Nommer chef » et « Exclure » du long pseudo.
-  await expect(targets).toHaveCount(10)
+  // « Comment ça marche ? », « Classement des guildes » du héros (le chef, c'est « Toi » : pas de lien), les quatre onglets, les deux
+  // pseudos, « Nommer chef » et « Exclure » du long pseudo ; à côté : « Inviter un ami », « Ajouter un ami », « Quitter la guilde ».
+  await expect(targets).toHaveCount(13)
   for (const target of await targets.all()) {
     const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
   }
 })
 
@@ -392,17 +396,19 @@ test('« Charger la suite » après une exclusion : le décalage est celui du se
   const lead = { user_id: me.uid, username: me.username, role: 'leader', joined_at: new Date().toISOString() }
   const offsets: string[] = []
   await page.route('**/api/guilds/members*', (r) => {
-    const offset = new URL(r.request().url()).searchParams.get('offset')!
-    offsets.push(offset)
+    const params = new URL(r.request().url()).searchParams
+    const offset = params.get('offset') ?? '0'
+    // Seules les pages de l'onglet (50) comptent : le héros lit le chef par une page d'une ligne.
+    if (params.get('limit') === '50') offsets.push(offset)
     const rows = offset === '0' ? [lead, f1, f2, f3] : []
     return r.fulfill({ json: { members: rows.map((m) => ({ ...m, id: m.user_id })), hasMore: offset === '0' } })
   })
   await page.route('**/api/guilds/kick', (r) => r.fulfill({ json: { ok: true } }))
   await openTab(page)
-  await expect(panel(page).getByRole('listitem')).toHaveCount(4)
+  await expect(memberRows(page)).toHaveCount(4)
   await row(page, 'Fantome1').getByRole('button', { name: 'Exclure' }).click()
   await dialog(page).getByRole('button', { name: 'Exclure', exact: true }).click()
-  await expect(panel(page).getByRole('listitem')).toHaveCount(3)
+  await expect(memberRows(page)).toHaveCount(3)
   await page.getByRole('button', { name: 'Charger la suite' }).click()
   await expect.poll(() => offsets).toEqual(['0', '4'])
 })
@@ -529,7 +535,7 @@ const wish = (u: User, card: string) => sql(`select wm.guild_wish_set(:'u', :'c'
 const shinyOf = (copy: string) => sql(`insert into public.user_cards (user_id, card_id, is_shiny, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
   select user_id, card_id, true, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def from public.user_cards where id = :'c' returning id`, { c: copy })
 
-test('entraide, demande : « Demander une carte » → modale ; « a » → « Tape au moins 2 caractères. » sans requête ; un titre du seed → toast, Card, « Retirer ma demande » focalisé ; retrait → « Demander une carte » focalisé', async ({ page, login }) => {
+test('entraide, demande : « Demander une carte » → modale ; « a » → « Tape au moins 2 caractères. » sans requête ; un titre du catalogue → toast, Card, « Retirer ma demande » focalisé ; retrait → « Demander une carte » focalisé', async ({ page, login }) => {
   const me = await viewer(login)
   makeGuild(me)
   const title = sql(`select wikipedia_title from public.cards where rarity = 'C' order by wikipedia_title limit 1`)
@@ -594,7 +600,8 @@ test('entraide, don : deux copies (une brillante) → modale à deux radios et l
   expect(sql(`select user_id from public.user_cards where id = :'c'`, { c: copy })).toBe(a.uid)
   expect(sql(`select count(*) from public.guild_donations where donor_id = :'a' and recipient_id = :'b'`, { a: a.uid, b: b.uid })).toBe('1')
   expect(sql(`select coalesce(jsonb_agg(v), '[]') from jsonb_array_elements(wm.check_invariants()) v where v ->> 'user_id' in (:'a', :'b')`, { a: a.uid, b: b.uid })).toBe('[]')
-  await expect(regionOf(page, 'Entraide de la semaine').getByRole('listitem')).toHaveText(`${a.username} — 1 don`)
+  // Classement de l'entraide (M .cl) : rang, pseudo, dons de la semaine (texte de l'app gardé, J4).
+  await expect(regionOf(page, 'Entraide de la semaine').getByRole('listitem')).toHaveText(`1 ${a.username} 1 don`)
   const ctx = await browser.newContext()
   try {
     await ctx.addCookies([{ ...cookieFor(b), url: baseURL! }])
@@ -669,7 +676,8 @@ const boardBody = (mine: string, over: Record<string, unknown> = {}) => ({
     { rank: 1, guild_id: randomUUID(), guild_name: 'Les Rivaux', member_count: 12, score_battles: 1500, score_wb: 20, total_score: 1520 },
     { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 500, score_wb: 5, total_score: 505 },
   ],
-  week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 2_000, user_guild_id: mine, ...over,
+  // Fin de semaine à venir : la pastille de saison dit « fin dans … » (passée, elle dit « Terminée »).
+  week_start: '2026-10-26T00:00:00.000Z', week_end: new Date(Date.now() + 2 * 86_400_000).toISOString(), season: 'S53', reset_in_ms: 2_000, user_guild_id: mine, ...over,
 })
 const isBoard = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/guilds/leaderboard'
 const goBoard = async (page: Page) => {
@@ -685,10 +693,11 @@ test('classement : « Saison S53 », la ligne de sa guilde en aria-current ; rel
   await page.clock.install()
   await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g) }))
   await goBoard(page)
-  await expect(panel(page)).toContainText('Saison S53')
-  // Pastille de saison (M .saison) : « fin dans … » à l'œil, la fin exacte gardée pour les lecteurs d'écran.
-  await expect(panel(page)).toContainText('fin dans')
-  await expect(panel(page)).toContainText('Jusqu\'au')
+  // Pastille de saison (M .saison) dans l'en-tête de la page, lue une fois pour le héros et l'onglet : « fin dans … » à l'œil, la fin
+  // exacte gardée pour les lecteurs d'écran.
+  await expect(page.locator('main').getByText('Saison S53', { exact: true })).toHaveCount(1)
+  await expect(page.locator('main')).toContainText('fin dans')
+  await expect(page.locator('main')).toContainText('Jusqu\'au')
   const table = panel(page).getByRole('table', { name: 'Classement des guildes, saison S53' })
   // « Membres » passe en sous-titre de la ligne (M .row-main small).
   await expect(table.getByRole('columnheader')).toHaveText(['Rang', 'Guilde', 'Batailles', 'Enchères', 'Total'])
@@ -715,7 +724,7 @@ test('classement : reset_in_ms à 0 à chaque lecture → au plus une requête p
   await page.clock.install()
   await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g, { reset_in_ms: 0 }) }))
   await goBoard(page)
-  await expect(panel(page)).toContainText('Saison S53')
+  await expect(panel(page).getByRole('table', { name: 'Classement des guildes, saison S53' })).toBeVisible()
   await page.clock.runFor(20_000)
   await page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
   expect(reads).toBeGreaterThanOrEqual(2)
@@ -849,4 +858,278 @@ test('demande de carte, réponse perdue : retirer puis redemander la même carte
   expect(keys).toHaveLength(2)
   expect(keys[1]).not.toBe(keys[0])
   expect(sql(`select count(*) from public.guild_wishlists where user_id = :'u' and fulfilled_at is null`, { u: me.uid })).toBe('1')
+})
+
+
+// --- Task 15c (M6c) : héros, accueil, entraide, membres, sans guilde, aides ---
+
+const hero = (page: Page, g: string) => page.getByRole('region', { name: g, exact: true })
+const brief = (page: Page) => regionOf(page, 'Entraide')
+const createdIn = () => `créée en ${new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date())}`
+const helpButton = (page: Page) => page.locator('main').getByRole('button', { name: /^Comment ça marche/ })
+
+test('héros, chef : blason, nom, description, « Toi » et « Chef », membres, « créée en … », rang et points de la semaine ; « Classement des guildes » ouvre l\'onglet', async ({ page, login }) => {
+  const me = await viewer(login)
+  const g = name()
+  const id = makeGuild(me, [player()], g)
+  sql(`update public.guilds set description = 'Entraide chaque jour.' where id = :'g'`, { g: id })
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(id) }))
+  await open(page)
+  const h = hero(page, g)
+  await expect(h.getByRole('heading', { level: 2, name: g })).toBeVisible()
+  await expect(h).toContainText('Entraide chaque jour.')
+  await expect(h).toContainText('Toi')
+  await expect(h.getByText('Chef', { exact: true })).toBeVisible()
+  await expect(h).toContainText('2 membres')
+  await expect(h).toContainText(createdIn())
+  // Rang et points de sa ligne du classement de la semaine (rang au féminin, comme le classement des guildes).
+  await expect(h.getByText('2e', { exact: true })).toBeVisible()
+  await expect(h).toContainText('au classement')
+  await expect(h.getByText('505', { exact: true })).toBeVisible()
+  await expect(h).toContainText('points cette semaine')
+  await expect(page.locator('main').getByText('Saison S53', { exact: true })).toBeVisible()
+  await h.getByRole('button', { name: 'Classement des guildes' }).click()
+  const board = page.getByRole('tab', { name: 'Classement' })
+  await expect(board).toHaveAttribute('aria-selected', 'true')
+  await expect(board).toBeFocused()
+  await expect(panel(page).getByRole('table', { name: 'Classement des guildes, saison S53' })).toBeVisible()
+})
+
+test('héros, simple membre : le pseudo du chef (lien vers son profil) et « Chef » ; onglet Membres : « X est chef. », puis chez le chef « Tu es chef. »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const lead = player()
+  const g = name()
+  makeGuild(lead, [me], g)
+  await open(page)
+  const h = hero(page, g)
+  await expect(h.getByRole('link', { name: lead.username })).toHaveAttribute('href', `/profile/${encodeURIComponent(lead.username)}`)
+  await expect(h.getByText('Chef', { exact: true })).toBeVisible()
+  // Sa guilde n'a aucun point cette semaine : ni rang ni points (aucune donnée inventée).
+  await expect(h).not.toContainText('au classement')
+  await page.getByRole('tab', { name: 'Membres' }).click()
+  const roles = regionOf(page, 'Rôles')
+  await expect(roles).toContainText(`${lead.username} est chef.`)
+  await expect(roles.getByRole('button', { name: 'Quitter la guilde' })).toBeVisible()
+})
+
+for (const [label, reply] of FAILS) {
+  test(`classement de la semaine en échec (${label}) : la vue membre sans rang ni saison ; sans guilde, l'alerte et « Réessayer » → les guildes de la semaine, leur titre focalisé`, async ({ page, login, browser, baseURL }) => {
+    const me = await viewer(login)
+    const g = name()
+    const id = makeGuild(me, [], g)
+    await page.route('**/api/guilds/leaderboard', (r) => r.fulfill(reply))
+    await open(page)
+    await expect(hero(page, g)).toBeVisible()
+    await expect(hero(page, g)).not.toContainText('au classement')
+    await expect(page.locator('main')).not.toContainText('Saison')
+    // Sans guilde : un autre joueur, dans son contexte.
+    const ctx = await browser.newContext()
+    try {
+      await ctx.addCookies([{ ...cookieFor(player()), url: baseURL! }])
+      const op = await ctx.newPage()
+      let fail = true
+      await op.route('**/api/guilds/leaderboard', (r) => (fail ? r.fulfill(reply) : r.fulfill({ json: boardBody(id) })))
+      await open(op)
+      const week = regionOf(op, 'Guildes de la semaine')
+      await expect(week.getByRole('alert')).toHaveText('Le classement n\'a pas pu être chargé.')
+      fail = false
+      await week.getByRole('button', { name: 'Réessayer' }).click()
+      await expect(week.getByRole('listitem')).toHaveCount(2)
+      await expect(week.getByRole('heading', { level: 2, name: 'Guildes de la semaine' })).toBeFocused()
+    } finally {
+      await ctx.close()
+    }
+  })
+}
+
+test('sans guilde : « Guildes de la semaine » (les cinq premières, saison), « Tout le classement » vers /leaderboard ; l\'invitation d\'une guilde classée dit ses membres et son rang', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = player()
+  const g = name()
+  const id = makeGuild(a, [], g)
+  invite(a, me)
+  const entries = Array.from({ length: 6 }, (_, i) => ({
+    rank: i + 1, guild_id: i === 1 ? id : randomUUID(), guild_name: i === 1 ? g : `Rivale ${i + 1}`, member_count: 10 - i,
+    score_battles: 1000 * (6 - i), score_wb: 5, total_score: 1000 * (6 - i) + 5,
+  }))
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(id, { entries, user_guild_id: null }) }))
+  await open(page)
+  const week = regionOf(page, 'Guildes de la semaine')
+  await expect(week.getByRole('listitem')).toHaveCount(5)
+  await expect(week).toContainText('S53')
+  await expect(week.getByRole('listitem').first()).toContainText('Rivale 1')
+  await expect(week.getByRole('listitem').first()).toContainText('10 membres')
+  await expect(week.getByRole('listitem').first()).toContainText('6 005')
+  await expect(week).not.toContainText('Rivale 6')
+  await expect(week.getByRole('link', { name: 'Tout le classement' })).toHaveAttribute('href', '/leaderboard')
+  const inv = page.getByRole('region', { name: 'Invitations' })
+  await expect(inv).toContainText('1 en attente')
+  await expect(inv.getByRole('listitem')).toContainText('9 membres · 2e cette semaine')
+  // Le paragraphe de l'app reste (J4).
+  await expect(inv).toContainText('Tu n\'as pas encore de guilde.')
+})
+
+test('accueil : le chat ; l\'entraide en bref (ma demande, « Tu peux aider » : « Donner » → la modale, toast, la ligne part, le vide focalisé) ; compteurs des onglets ; « Toutes les demandes » ouvre l\'onglet Entraide', async ({ page, login }) => {
+  const a = await viewer(login)
+  const [b, c] = [player(), player()]
+  makeGuild(a, [b, c])
+  const [x] = giveCopies(a, 'R', 1)
+  const title = copyTitle(x)
+  wish(b, cardOf(x))
+  wish(c, sql(`select id from public.cards where id not in (select card_id from public.user_cards where user_id = :'a') order by wikipedia_title limit 1`, { a: a.uid }))
+  const [mineTitle, mineCard] = sql(`select wikipedia_title || '|' || id from public.cards where rarity = 'C' order by wikipedia_title limit 1`).split('|')
+  wish(a, mineCard)
+  await open(page)
+  await expect(page.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('log', { name: 'Chat de la guilde' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Entraide 2', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Membres 3', exact: true })).toBeVisible()
+  const e = brief(page)
+  await expect(e).toContainText('Ta demande, depuis aujourd\'hui')
+  await expect(e).toContainText(mineTitle)
+  await expect(e).toContainText('Aucun don reçu aujourd\'hui')
+  // Seules les demandes que je peux aider (c demande une carte que je n'ai pas).
+  await expect(e.getByRole('listitem')).toHaveCount(1)
+  const help = e.getByRole('listitem').filter({ hasText: `Pour ${b.username}` })
+  await expect(help).toContainText(title)
+  await expect(help).toContainText('Tu en as 1')
+  await help.getByRole('button', { name: 'Donner' }).click()
+  const d = page.getByRole('dialog', { name: `Donner ${title} à ${b.username} ?` })
+  await d.getByRole('button', { name: 'Donner', exact: true }).click()
+  await expect(toasts(page)).toContainText(`Don envoyé à ${b.username} : +1 point de karma.`)
+  await expect(e.getByText('Aucune demande que tu peux aider pour l\'instant.', { exact: true })).toBeFocused()
+  await expect(page.getByRole('tab', { name: 'Entraide 1', exact: true })).toBeVisible()
+  await e.getByRole('button', { name: 'Toutes les demandes' }).click()
+  const tab = page.getByRole('tab', { name: /^Entraide/ })
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(tab).toBeFocused()
+})
+
+for (const [label, reply] of FAILS) {
+  test(`accueil, entraide en bref en échec (${label}) : l'alerte dans son panneau, le chat reste ; « Réessayer » → ma demande, l'onglet focalisé`, async ({ page, login }) => {
+    const me = await viewer(login)
+    makeGuild(me)
+    let fail = true
+    await page.route('**/api/guilds/home', (r) => (fail ? r.fulfill(reply) : r.fallback()))
+    await open(page)
+    await expect(brief(page).getByRole('alert')).toHaveText('L\'entraide n\'a pas pu être chargée.')
+    await expect(page.getByRole('log', { name: 'Chat de la guilde' })).toBeVisible()
+    fail = false
+    await brief(page).getByRole('button', { name: 'Réessayer' }).click()
+    await expect(brief(page)).toContainText('Tu ne demandes aucune carte.')
+    await expect(page.getByRole('tab', { name: 'Chat' })).toBeFocused()
+  })
+}
+
+test('accueil : « Inviter un ami » ouvre la modale, sans l\'ami déjà membre ; « Ajouter un ami » mène à /friends', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [m, f] = [player(), player()]
+  makeGuild(me, [m])
+  befriend(me, f)
+  await open(page)
+  const panelInvite = regionOf(page, 'Inviter un ami')
+  await expect(panelInvite).toContainText('Seuls tes amis peuvent être invités.')
+  await expect(panelInvite.getByRole('link', { name: 'Ajouter un ami' })).toHaveAttribute('href', '/friends')
+  await panelInvite.getByRole('button', { name: 'Inviter un ami' }).click()
+  await expect(dialog(page).getByRole('button', { name: 'Inviter', exact: true })).toHaveCount(1)
+  await expect(dialog(page).getByRole('listitem').filter({ hasText: m.username })).toHaveCount(0)
+  await expect(dialog(page).getByRole('listitem').filter({ hasText: f.username })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(panelInvite.getByRole('button', { name: 'Inviter un ami' })).toBeFocused()
+})
+
+test('entraide : « tu peux en aider 1 sur 2 », « Tu en as 2 », motif visible d\'un « Donner » inactif, état du don du jour ; « Changer de carte » remplace ma demande', async ({ page, login }) => {
+  const a = await viewer(login)
+  const [b, c] = [player(), player()]
+  makeGuild(a, [b, c])
+  const [x] = giveCopies(a, 'R', 1)
+  sql(`update public.user_cards set count = 2 where id = :'x'`, { x })
+  wish(b, cardOf(x))
+  wish(c, sql(`select id from public.cards where id not in (select card_id from public.user_cards where user_id = :'a') order by wikipedia_title limit 1`, { a: a.uid }))
+  const titles = sql(`select wikipedia_title || '|' || id from public.cards where rarity = 'C' order by wikipedia_title limit 2`).split('\n').map((l) => l.split('|'))
+  wish(a, titles[0][1])
+  await goHelp(page)
+  const wishes = regionOf(page, 'Demandes de la guilde')
+  await expect(wishes).toContainText('tu peux en aider 1 sur 2')
+  await expect(wishes.getByRole('listitem').filter({ hasText: `Demandée par ${b.username}` })).toContainText('Tu en as 2')
+  await expect(wishes.getByText('Tu n\'as pas de copie libre de cette carte.', { exact: true })).toBeVisible()
+  const mine = regionOf(page, 'Ma demande')
+  await expect(mine).toContainText('Les membres qui l\'ont peuvent t\'en donner une copie.')
+  await expect(mine).toContainText('Aucun don reçu aujourd\'hui : tu peux en recevoir un.')
+  await expect(mine).toContainText('depuis aujourd\'hui')
+  await mine.getByRole('button', { name: 'Changer de carte' }).click()
+  const d = page.getByRole('dialog', { name: 'Choisir une carte à demander' })
+  await d.getByRole('searchbox', { name: 'Rechercher une carte' }).fill(titles[1][0])
+  await d.getByRole('searchbox').press('Enter')
+  await d.getByRole('button', { name: titles[1][0], exact: true }).click()
+  await expect(toasts(page)).toContainText(`Demande enregistrée : ${titles[1][0]}.`)
+  await expect(mine.getByRole('heading', { level: 3, name: titles[1][0] })).toBeVisible()
+  // La modale rend le focus à son ouvreur, resté là.
+  await expect(mine.getByRole('button', { name: 'Changer de carte' })).toBeFocused()
+  expect(sql(`select count(*) from public.guild_wishlists where user_id = :'u' and fulfilled_at is null`, { u: a.uid })).toBe('1')
+})
+
+test('aides : « Comment ça marche ? » (barème, calcul du score de sa guilde, invitation, chef) ; « L\'entraide » sur l\'onglet Entraide ; sans guilde, l\'aide de l\'adhésion', async ({ page, login, browser, baseURL }) => {
+  const me = await viewer(login)
+  const id = makeGuild(me)
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(id) }))
+  await open(page)
+  await helpButton(page).click()
+  const h = page.getByRole('dialog', { name: /^Comment ça marche/ })
+  await expect(h).toContainText('par bataille gagnée')
+  await expect(h).toContainText('1 point par W gagné aux enchères')
+  await expect(h).toContainText('500 + 5 = 505 pts')
+  await expect(h).toContainText('Sur invitation.')
+  await expect(h).toContainText('Le chef.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: /^Entraide/ }).click()
+  await helpButton(page).click()
+  const e = page.getByRole('dialog', { name: 'L\'entraide' })
+  await expect(e).toContainText('Une demande à la fois.')
+  await expect(e).toContainText('Un don reçu par jour.')
+  await page.keyboard.press('Escape')
+  // Sans guilde : un autre joueur, dans son contexte.
+  const ctx = await browser.newContext()
+  try {
+    await ctx.addCookies([{ ...cookieFor(player()), url: baseURL! }])
+    const op = await ctx.newPage()
+    await open(op)
+    await helpButton(op).click()
+    const n = op.getByRole('dialog', { name: /^Comment ça marche/ })
+    await expect(n).toContainText('Pour entrer, deviens ami d\'un membre : il pourra t\'inviter.')
+    await expect(n).toContainText('Entraide.')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('saison finie (fin de semaine passée) : la pastille dit « Terminée », jamais « fin dans Terminée »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const id = makeGuild(me)
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(id, { week_end: '2026-11-02T00:00:00.000Z', reset_in_ms: 3_600_000 }) }))
+  await open(page)
+  const badge = page.locator('main').getByText('Saison S53', { exact: true }).locator('..')
+  await expect(badge).toContainText('Terminée')
+  await expect(badge).not.toContainText('fin dans')
+})
+
+test('accueil, 360 px : un message reçu quand le dernier est à l\'écran le montre, sans descendre jusqu\'à l\'entraide', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = player()
+  const g = makeGuild(me, [a])
+  for (let i = 1; i <= 12; i++) say(g, a, `Ligne ${i} du chat`)
+  await page.setViewportSize({ width: 360, height: 800 })
+  // Défilement instantané (mouvement réduit) : la position se lit tout de suite.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.install()
+  await open(page)
+  await expect(regionOf(page, 'Entraide').getByRole('heading', { name: 'Tu peux aider' })).toHaveCount(1)
+  // Le joueur est en bas du chat : le dernier message au-dessus de la saisie collée.
+  await chatLog(page).locator('xpath=..').evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await expect(bubble(page, 'Ligne 12 du chat')).toBeInViewport()
+  say(g, a, 'Tout neuf')
+  await page.clock.runFor(5_000)
+  await expect(bubble(page, 'Tout neuf')).toBeInViewport()
+  await expect(field(page)).toBeInViewport()
+  await expect(regionOf(page, 'Entraide').getByRole('heading', { name: 'Tu peux aider' })).not.toBeInViewport()
 })

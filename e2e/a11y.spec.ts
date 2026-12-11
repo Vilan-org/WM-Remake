@@ -801,7 +801,8 @@ test('axe /guild : sans guilde (une invitation), membre (onglet Membres, chef), 
     await expectNoSeriousViolations(page)
     await page.getByRole('button', { name: 'Rejoindre' }).click()
     await page.getByRole('tab', { name: 'Membres' }).click()
-    await expect(page.getByRole('tabpanel').getByRole('listitem')).toHaveCount(3)
+    // Membres en tableau (M .tbl) : trois lignes de cellules sous l'en-tête.
+    await expect(page.getByRole('tabpanel').getByRole('row').filter({ has: page.getByRole('cell') })).toHaveCount(3)
     await expectNoSeriousViolations(page)
     await page.getByRole('button', { name: 'Quitter la guilde' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -830,7 +831,14 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
     // Deux messages ; le séparateur du jour est hors des li (Task 15b).
     await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByRole('listitem')).toHaveCount(2)
     await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByText('Aujourd\'hui', { exact: true })).toBeVisible()
+    // Accueil (Task 15c) : héros, chat, entraide en bref (le souhait de mate, « Donner »), « Inviter un ami ».
+    await expect(page.getByRole('region', { name: 'Entraide', exact: true }).getByRole('button', { name: 'Donner' })).toBeVisible()
     await expectNoSeriousViolations(page)
+    await page.locator('main').getByRole('button', { name: /^Comment ça marche/ }).click()
+    await expect(page.getByRole('dialog', { name: /^Comment ça marche/ })).toBeVisible()
+    await settled(page)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
     await page.getByRole('tab', { name: 'Entraide' }).click()
     await expect(page.getByRole('button', { name: 'Donner' })).toBeVisible()
     await expectNoSeriousViolations(page)

@@ -134,7 +134,9 @@ test('« Guildes » → GuildBoard (corps posé)', async ({ page, login }) => {
   await expect(page.getByRole('group', { name: 'Classer par' })).toHaveCount(0)
   // Saison dans l'en-tête de la page (M .saison), podium de la semaine (dates UTC, fin exclusive), « Ta guilde » sans guilde.
   await expect(page.locator('main').getByText('Saison S53', { exact: true })).toBeVisible()
-  await expect(page.locator('main')).toContainText('fin dans')
+  // Semaine posée passée : la pastille dit « Terminée », jamais « fin dans Terminée » (Task 15c, report de la revue de la Task 3).
+  await expect(page.locator('main').getByText('Saison S53', { exact: true }).locator('..')).toContainText('Terminée')
+  await expect(page.locator('main')).not.toContainText('fin dans')
   const podium = page.getByRole('region', { name: 'Podium de la semaine' })
   await expect(podium).toContainText('du 26 oct. au 1 nov.')
   await expect(podium).toContainText('1re\u00a0: Les Sages')

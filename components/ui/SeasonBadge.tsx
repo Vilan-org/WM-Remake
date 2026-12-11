@@ -10,7 +10,7 @@ export function SeasonBadge({ season, endsAt }: { season: string; endsAt: string
       <span className="font-[family-name:var(--font-heading)] font-bold text-[var(--color-accent-light)]">{`Saison ${season}`}</span>
       <span aria-hidden="true">·</span>
       <span>
-        fin dans <Countdown endAt={endsAt} className="font-[family-name:var(--font-heading)] font-bold" />
+        <Countdown endAt={endsAt} lead="fin dans" className="font-[family-name:var(--font-heading)] font-bold" />
       </span>
       <span className="sr-only">{`Jusqu'au ${formatDateTime(endsAt)}`}</span>
     </span>

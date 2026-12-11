@@ -5,12 +5,11 @@ import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Badge, SelfMark } from '@/components/ui/Badge'
 import { line, link } from '@/components/ui/button'
-import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
+import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD, RANK_TEXT } from '@/components/ui/DataTable'
 import { Empty } from '@/components/ui/Empty'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { Loading } from '@/components/ui/Loading'
 import { Place, Podium, Stat } from '@/components/ui/Podium'
-import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
 import { formatInt, formatWeek, ordinal } from '@/lib/format'
@@ -21,24 +20,25 @@ const MIN_WAIT = 5_000
 const readable = (r: GuildBoardData | null): GuildBoardData | null =>
   (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string' ? r : null)
 const hide = 'hidden sm:table-cell'
-const pts = (n: number) => `${formatInt(n)}\u202fpts`
-const EMPTY = 'Aucune guilde classée cette semaine.'
+export const pts = (n: number) => `${formatInt(n)}\u202fpts`
+export const EMPTY = 'Aucune guilde classée cette semaine.'
+// Ligne d'un classement en liste (M .cl .row) et son rang, le 1er en pièce (M .rank.or) : guildes de la semaine sans guilde, entraide.
+export const ROW = 'flex min-h-14 items-center gap-3 px-1 py-2'
+export const rankClass = (rank: number) => `w-7 shrink-0 ${RANK_TEXT} ${rank === 1 ? 'text-[var(--color-coin)]' : 'text-[var(--color-foreground)]/70'}`
+export const BOARD_FAILED = 'Le classement n\'a pas pu être chargé.'
 type Entry = GuildBoardData['entries'][number]
 
-// Classement des guildes de la semaine : onglet de /guild (pastille de saison, table), et /leaderboard en entier (`full` : podium,
-// table, « Ta guilde » ; la saison va dans l'en-tête de la page par onData). Table partagée (M .list : blason, membres en sous-titre,
-// « Ta guilde » sur sa ligne). Relu après reset_in_ms, au plus une fois par 5 s : à la bascule du lundi le serveur peut encore rendre 0
-// (G11). Un échec garde le classement affiché et réessaie dans 5 s ; sans classement, « Réessayer » (onTab : le focus y retourne,
-// quand la page a un onglet).
-export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void; full?: boolean; onData?: (d: GuildBoardData) => void } = {}) {
-  const id = useId()
+// Lecture du classement des guildes de la semaine, partagée par /guild (héros, saison de l'en-tête, onglet, guildes de la semaine sans
+// guilde) et /leaderboard. Relu après reset_in_ms, au plus une fois par 5 s : à la bascule du lundi le serveur peut encore rendre 0 (G11).
+// Un échec garde le classement lu et réessaie dans 5 s ; sans classement, `failed` et `retry`.
+export type Board = { data: GuildBoardData | null; failed: boolean; retry: () => void }
+export function useGuildBoard(onData?: (d: GuildBoardData) => void): Board {
   const [data, setData] = useState<GuildBoardData | null>(null)
   const [failed, setFailed] = useState(false)
   // Prochaine relecture ; un objet neuf à chaque lecture finie (même délai : le minuteur repart).
   const [next, setNext] = useState<{ ms: number } | null>(null)
   const shown = useRef(false)
   const gen = useRef(0)
-  const pending = useRef(false)
 
   const read = () => {
     const g = ++gen.current
@@ -62,6 +62,22 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
     return () => clearTimeout(t)
   }, [next])
 
+  return { data, failed, retry: () => { setFailed(false); void read() } }
+}
+
+// Classement des guildes de la semaine, lu ici : /leaderboard en entier (`full` : podium, table, « Ta guilde » ; la saison va dans
+// l'en-tête de la page par onData).
+export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void; full?: boolean; onData?: (d: GuildBoardData) => void } = {}) {
+  return <BoardView board={useGuildBoard(onData)} onTab={onTab} full={full} />
+}
+
+// Le classement lu par l'appelant : table seule (onglet de /guild, la saison dans l'en-tête de la page), ou entier (`full`). Table
+// partagée (M .list : blason, membres en sous-titre, « Ta guilde » sur sa ligne). Sans classement, « Réessayer » (onTab : le focus y
+// retourne, quand la page a un onglet).
+export function BoardView({ board: { data, failed, retry }, onTab, full = false }: { board: Board; onTab?: () => void; full?: boolean }) {
+  const id = useId()
+  const pending = useRef(false)
+
   useEffect(() => {
     if (!pending.current || (!data && !failed)) return
     pending.current = false
@@ -72,10 +88,9 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
     return failed ? (
       <ReadError onRetry={() => {
         pending.current = true
-        setFailed(false)
-        void read()
+        retry()
       }}>
-        Le classement n&apos;a pas pu être chargé.
+        {BOARD_FAILED}
       </ReadError>
     ) : (
       <Loading label="Chargement du classement" />
@@ -100,14 +115,7 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
   )
   const empty = <div className="card-frame"><Empty title={EMPTY} /></div>
 
-  if (!full) {
-    return (
-      <div className="space-y-3">
-        <SeasonBadge season={season} endsAt={end} />
-        {entries.length ? table : empty}
-      </div>
-    )
-  }
+  if (!full) return entries.length ? table : empty
 
   // Ta guilde, et celle de devant (le dernier total plus fort que le sien dans la table triée) : l'écart se lit sur la table.
   const row = entries.find((e) => e.guild_id === mine)
@@ -184,9 +192,9 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
   )
 }
 
-// Nom d'une guilde dans la table : blason, nom (texte libre), membres en sous-titre ; la sienne : « Ta guilde » à l'œil, « (ta guilde) »
-// à l'oreille.
-function GuildName({ e, own }: { e: Entry; own: boolean }) {
+// Nom d'une guilde dans la table et dans les guildes de la semaine sans guilde : blason, nom (texte libre), membres en sous-titre ; la
+// sienne : « Ta guilde » à l'œil, « (ta guilde) » à l'oreille.
+export function GuildName({ e, own }: { e: Entry; own: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-3">
       <GuildCrest name={e.guild_name} size={36} mine={own} />

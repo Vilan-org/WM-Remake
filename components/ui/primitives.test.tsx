@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { Amount } from './Amount'
 import { Badge } from './Badge'
+import { Countdown } from './Countdown'
 import { Inbox } from 'lucide-react'
 import { Empty, EmptyIcon } from './Empty'
 import { GuildCrest } from './GuildCrest'
@@ -130,6 +131,13 @@ test('Badge : une teinte par ton, texte gardé', () => {
 test('Badge : les autres attributs vont au span (« Réclamé le … » : cible du focus après une réclamation)', () => {
   const html = renderToStaticMarkup(<Badge tone="accent" data-claimed="x" tabIndex={-1} aria-hidden="true">Réclamé</Badge>)
   expect(html).toMatch(/^<span data-claimed="x" tabindex="-1" aria-hidden="true" class="inline-flex /)
+})
+
+// Rendu serveur (instantané du store) : « Terminée » si over, sinon le temps restant vide (l'heure n'existe qu'au client).
+test('Countdown : « lead » dit avant le temps restant, tu une fois l\'échéance passée (« Terminée » se lit seul, jamais « fin dans Terminée »)', () => {
+  expect(text(renderToStaticMarkup(<Countdown endAt="2026-01-01T00:00:00Z" over lead="fin dans" />))).toBe('Terminée')
+  expect(text(renderToStaticMarkup(<Countdown endAt="2099-01-01T00:00:00Z" lead="fin dans" />))).toBe('fin dans ')
+  expect(text(renderToStaticMarkup(<Countdown endAt="2026-01-01T00:00:00Z" over />))).toBe('Terminée')
 })
 
 test('GuildCrest : décoratif, même fond pour un même nom, émeraude pour sa guilde', () => {
