@@ -42,6 +42,7 @@ const item = (page: Page, name: string) => page.getByRole('menu').getByRole('men
 // Badge Amis de la barre latérale (bureau) : demandes reçues, relu par la boutique (J12).
 const navBadge = (page: Page) => page.locator('nav.hidden a[href="/friends"] + span[aria-hidden="true"]')
 const quota = (page: Page) => page.getByRole('region', { name: 'Défis du jour' })
+const LIMIT = 'Limite quotidienne de défis atteinte'
 
 // Réponse retenue jusqu'à release() ; fetched se résout dès que la requête est interceptée.
 function hold() {
@@ -371,9 +372,12 @@ test('deux demandes reçues → « Tout accepter » au clavier : « 2 demandes a
   await tab(page, 'Demandes').click()
   const received = section(page, 'Demandes reçues')
   await expect(received.getByRole('listitem')).toHaveCount(2)
+  await expect(navBadge(page)).toHaveText('2')
   await page.getByRole('button', { name: 'Tout accepter' }).focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('2 demandes acceptées.')
+  // La boutique relue : le badge Amis de la barre latérale tombe.
+  await expect(navBadge(page)).toHaveCount(0)
   // Les amis ajoutés sont sous l'autre onglet : le focus reste sous « Demandes », à l'état vide des reçues.
   await expect(received.getByText('Aucune demande reçue.', { exact: true })).toBeFocused()
   expect(await onBody(page)).toBe(false)
@@ -495,6 +499,72 @@ test('« Défier » du menu « … » : la bataille créée, l\'arène ouverte, 
   expect(sql(`select count(*) from public.battles where challenger_id = :'me' and opponent_id = :'o'`, { me: me.uid, o: other.uid })).toBe('1')
 })
 
+test('« Défier » refusé (429) : le message du serveur en toast, la page reste, aucune bataille, le focus au « … », le quota relu', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const [other, third] = [player(), player()]
+  befriend(other, me)
+  befriend(third, me)
+  await open(page)
+  await expect(quota(page)).toContainText('0 / 3 défis aujourd\'hui')
+  // Un défi lancé ailleurs après la lecture : seule la relecture du quota le montre.
+  sql(`select wm.battle_create(:'a', :'b')`, { a: me.uid, b: third.uid })
+  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 429, json: { status: 429, error: LIMIT, message: LIMIT } }),
+    (r) => r.request().method() === 'POST')
+  await more(page, other).click()
+  await item(page, `Défier ${other.username}`).click()
+  await expect(toasts(page)).toContainText(LIMIT)
+  await expect(quota(page)).toContainText('1 / 3 défis aujourd\'hui')
+  await expect(more(page, other)).toBeFocused()
+  await expect(page).toHaveURL('/friends')
+  expect(sql(`select count(*) from public.battles where challenger_id = :'me' and opponent_id = :'o'`, { me: me.uid, o: other.uid })).toBe('0')
+})
+
+test('menu « … » ouvert, page quittée puis retrouvée par l\'historique (Activity) : le menu fermé, le « … » replié', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const other = player()
+  befriend(other, me)
+  await open(page)
+  // Une entrée d'historique sans rechargement (lien hydraté, document marqué), puis retour sur /friends gardée par Activity.
+  const nav = page.locator('nav a[href="/collection"]').first()
+  await hydrated(nav)
+  await page.evaluate(() => void Object.assign(window, { __spa: true }))
+  await nav.click()
+  await expect(page).toHaveURL('/collection')
+  await page.goBack()
+  await expect(page).toHaveURL('/friends')
+  // Ouvert au clavier, le focus dans le menu : aucun clic ailleurs ne le ferme avant de quitter la page.
+  await press(page, more(page, other))
+  await expect(item(page, 'Voir le profil')).toBeFocused()
+  await page.goForward()
+  await expect(page).toHaveURL('/collection')
+  await page.goBack()
+  await expect(page).toHaveURL('/friends')
+  expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(more(page, other)).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('amitiés non lues (lecture en échec) : un joueur trouvé, ami compris, sans statut et avec « Ajouter » ; relues, « Déjà ami »', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const other = player()
+  befriend(other, me)
+  for (let i = 0; i < 2; i++) await routeOnce(page, '**/api/friends', (r) => r.fulfill({ status: 500 }))
+  await open(page)
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible()
+  await search(page, other.username)
+  const hit = results(page)
+  await expect(hit).toHaveCount(1)
+  // Jamais « Pas encore ami » affirmé sans les amitiés lues.
+  await expect(hit.locator('small')).toHaveCount(0)
+  await expect(hit.getByRole('button', { name: 'Ajouter' })).toBeVisible()
+  await page.getByRole('button', { name: 'Réessayer' }).click()
+  await expect(hit).toContainText('Déjà ami')
+  await expect(hit.getByRole('button')).toHaveCount(0)
+})
+
 // 500, ou 200 au corps illisible (api() rend null) : la page atteint son état d'échec, jamais un chargement sans fin.
 for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
   test(`lecture en échec (${label}) : « Impossible de charger cette page. » et « Réessayer », qui rend les sections`, async ({ page, login }) => {
@@ -540,16 +610,20 @@ test('clavier : Tab jusqu\'à la recherche, saisie, Entrée, Tab jusqu\'à « Aj
   const refuse = received.getByRole('button', { name: 'Refuser' })
   await expect(received.getByRole('listitem')).toHaveText(names([b, a]))
   await expect(refuse.first()).not.toHaveAttribute('aria-disabled')
+  await expect(navBadge(page)).toHaveText('2')
   await refuse.first().focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('Demande refusée.')
   await expect(received.getByRole('listitem')).toHaveCount(1)
+  // La boutique relue après « Refuser » : le badge Amis suit.
+  await expect(navBadge(page)).toHaveText('1')
   await expect(refuse).toBeFocused()
   await expect(refuse).toHaveAccessibleDescription(a.username)
   await expect(refuse).not.toHaveAttribute('aria-disabled')
   await page.keyboard.press('Enter')
   await expect(received.getByText('Aucune demande reçue.', { exact: true })).toBeFocused()
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
+  await expect(navBadge(page)).toHaveCount(0)
   expect(sql(`select count(*) from public.friendships where requester_id in (:'a', :'b')`, { a: a.uid, b: b.uid })).toBe('0')
 })
 

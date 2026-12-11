@@ -94,8 +94,8 @@ test('keyIndex : précédent et suivant en boucle, Début, Fin ; flèches haut e
   expect(keyIndex('ArrowDown', 0, 3)).toBeUndefined()
   const menu = ['ArrowUp', 'ArrowDown'] as const
   expect([keyIndex('ArrowDown', 2, 3, menu), keyIndex('ArrowUp', 0, 3, menu), keyIndex('ArrowRight', 0, 3, menu)]).toEqual([0, 2, undefined])
-  // Focus hors de la liste (rang -1) : Bas mène au premier élément.
-  expect(keyIndex('ArrowDown', -1, 3, menu)).toBe(0)
+  // Focus hors de la liste (rang -1) : Bas mène au premier élément, Haut au dernier.
+  expect([keyIndex('ArrowDown', -1, 3, menu), keyIndex('ArrowUp', -1, 3, menu)]).toEqual([0, 2])
 })
 
 test('Amount : pièce, nombre à la française, « wikibidou » au singulier, « wikibidous » au pluriel (texte masqué)', () => {

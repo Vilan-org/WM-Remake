@@ -55,9 +55,11 @@ export const pill = `${soft('rounded-full px-4 font-semibold tabular-nums')} ${p
 export const linkAccent = 'font-semibold text-[var(--color-accent-light)] underline underline-offset-2'
 // Lien étiré sur son parent `relative` (pied de la barre latérale, menu d'avatar) : la zone de clic et l'anneau de focus couvrent le bloc.
 export const stretched = 'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-accent)]'
-// Bouton discret sans contour (M .btn-ghost) : texte à /80, icône et libellé, surface au survol ; inactif en aria-disabled pendant sa
-// requête : curseur d'attente, opacité 80 %. « Annuler » et « Message à X » d'une offre d'échange.
-export const quiet = 'inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--color-foreground)]/80 transition-colors hover:bg-[var(--color-surface-light)] hover:text-[var(--color-foreground)] aria-disabled:cursor-progress aria-disabled:opacity-80'
+// Bouton plat sans contour, de 44 px : surface au survol ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
+// shape : affichage, écart, arrondi ; tone : texte à /80, plein au survol. Partagé par quiet et les éléments du menu « … » de /friends.
+export const flat = (shape: string, tone = 'text-[var(--color-foreground)]/80 hover:text-[var(--color-foreground)]') => `${shape} min-h-11 items-center px-3 text-sm font-medium ${tone} transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-progress aria-disabled:opacity-80`
+// Bouton discret sans contour (M .btn-ghost) : icône et libellé. « Annuler » et « Message à X » d'une offre d'échange.
+export const quiet = flat('inline-flex gap-2 rounded-xl')
 // Action d'en-tête de page (M .help, .quitter) : quiet, sur une ligne ; au téléphone, icône seule de 44 px (libellé en max-sm:sr-only
 // chez l'appelant). « Comment ça marche ? » (HelpDialog), « Abandonner » de l'arène.
 export const headerAction = `${quiet} shrink-0 whitespace-nowrap max-sm:w-11 max-sm:justify-center max-sm:px-0`

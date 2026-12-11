@@ -1,9 +1,10 @@
 import type { KeyboardEvent } from 'react'
 
-// Rang visé par une touche dans une liste de `n` éléments (rang courant `i`) : précédent et suivant en boucle, Début, Fin ; undefined pour
-// une autre touche. Onglets : flèches gauche et droite ; menu (« … » de /friends) : flèches haut et bas.
+// Rang visé par une touche dans une liste de `n` éléments (rang courant `i`, -1 hors de la liste : précédent mène au dernier, suivant au
+// premier) : précédent et suivant en boucle, Début, Fin ; undefined pour une autre touche. Onglets : flèches gauche et droite ; menu
+// (« … » de /friends) : flèches haut et bas.
 export function keyIndex(key: string, i: number, n: number, [prev, next]: readonly [string, string] = ['ArrowLeft', 'ArrowRight']): number | undefined {
-  const j = ({ [prev]: i - 1, [next]: i + 1, Home: 0, End: n - 1 } as Record<string, number>)[key]
+  const j = ({ [prev]: (i < 0 ? n : i) - 1, [next]: i + 1, Home: 0, End: n - 1 } as Record<string, number>)[key]
   return j === undefined ? undefined : (j + n) % n
 }
 

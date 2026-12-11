@@ -12,10 +12,8 @@ import { usePoll } from '@/lib/poll'
 import { PeerParams } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { Bubble } from './Bubble'
-import type { GuildChat, Message, Thread as Data } from './types'
+import { DM_MAX, type GuildChat, type Message, type Thread as Data } from './types'
 
-// Plafond d'un message privé (wm.chat_send), repris par l'aide de /friends.
-export const DM_MAX = 2000
 const GUILD_MAX = 1000
 // Réponse perdue, 5xx ou corps illisible : le message a pu être créé ; renvoyé tel quel, il garde sa clé et le serveur rejoue sa réponse.
 const UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. La conversation se met à jour.'

@@ -9,13 +9,13 @@ import {
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import { QuotaPanel } from '@/components/battle/LobbyDialogs'
 import type { Quota } from '@/components/battle/types'
-import { DM_MAX } from '@/components/dms/Thread'
+import { DM_MAX } from '@/components/dms/types'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { dangerLine, iconLine, line, okLine, quiet } from '@/components/ui/button'
+import { dangerLine, flat, iconLine, line, okLine, quiet } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
@@ -49,18 +49,18 @@ const ACTS = 'flex gap-2 max-md:w-full max-md:pl-[50px] max-md:[&>*]:flex-1 max-
 const ICON_SM = `${line} max-md:w-11 max-md:px-0`
 // Un pseudo de 24 caractères sans coupure passe à la ligne au lieu d'élargir la page (360 px).
 const who = 'min-w-0 font-semibold wrap-anywhere'
-// Élément du menu « … » (M .ami-menu a) ; dangerItem : « Retirer de mes amis », en rouge.
-const ITEM = 'flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-progress aria-disabled:opacity-80 [&_svg]:size-[18px] [&_svg]:shrink-0'
-const plainItem = `${ITEM} text-[var(--color-foreground)]/80 hover:text-[var(--color-foreground)] [&_svg]:text-[var(--color-foreground)]/60`
-const dangerItem = `${ITEM} text-red-300`
+// Élément du menu « … » (M .ami-menu a) : flat sur toute la largeur ; dangerItem : « Retirer de mes amis », en rouge.
+const ITEM = 'flex w-full gap-2.5 rounded-[10px] text-left [&_svg]:size-[18px] [&_svg]:shrink-0'
+const plainItem = flat(`${ITEM} [&_svg]:text-[var(--color-foreground)]/60`)
+const dangerItem = flat(ITEM, 'text-red-300')
 
 // Règles de « Comment ça marche ? » (M amis--aide, « Entre amis »).
 const RULES: Rule[] = [
-  [UserPlus, 'accent', rule('Une demande, puis son accord.', 'Cherche son pseudo dans « Ajouter un ami » : il devra accepter ta demande.')],
+  [UserPlus, 'accent', rule('Une demande, puis son accord.', 'Cherche son pseudo dans «\u00a0Ajouter un ami\u00a0»\u00a0: il devra accepter ta demande.')],
   [MessageCircle, 'accent', rule('Messages privés.', `Réservés aux amis, ${formatInt(DM_MAX)} caractères au plus.`)],
   [Handshake, 'accent', rule('Échanges.', 'Des cartes et des wikibidous de chaque côté, seulement entre amis.')],
-  [Swords, 'accent', rule('Batailles.', 'Défie un ami : 3 cartes chacun, un QCM sur l\'article de la carte qui attaque.')],
-  [Castle, 'accent', rule('Guilde.', 'Un membre ne peut inviter qu\'un ami : ajoute-le d\'abord.')],
+  [Swords, 'accent', rule('Batailles.', 'Défie un ami\u00a0: 3 cartes chacun, un QCM sur l\'article de la carte qui attaque.')],
+  [Castle, 'accent', rule('Guilde.', 'Un membre ne peut inviter qu\'un ami\u00a0: ajoute-le d\'abord.')],
 ]
 
 type Friendship = Row<Player> & { id: string; status: 'pending' | 'accepted'; addressee_id: string; created_at: string }
@@ -294,8 +294,10 @@ export function FriendsClient() {
   const s = data && split(me, data.rows)
   // Chaque ligne montre l'autre joueur.
   const other = (f: Friendship) => otherSide(f, me)
-  // Amitié avec un joueur trouvé, s'il y en a une (statut de relation de la recherche).
-  const tie = (p: Player) => data?.rows.find((f) => other(f).id === p.id)
+  // Amitié avec un joueur trouvé, s'il y en a une (statut de relation de la recherche). Amitiés non lues (chargement, échec) : aucun
+  // statut affirmé, « Ajouter » seul.
+  const known = data !== null && !failed
+  const tie = (p: Player) => (known ? data.rows.find((f) => other(f).id === p.id) : undefined)
 
   return (
     <div ref={root} data-ready={(data || failed) && quota !== undefined ? '' : undefined} className="space-y-6 max-md:space-y-4">
@@ -450,7 +452,7 @@ export function FriendsClient() {
             </label>
             <button type="submit" className={`${line} h-[46px] max-md:px-3`}>Rechercher</button>
           </form>
-          <p id={`${id}-hint`} className={`mt-1.5 ${fieldHint}`}>{'2 caractères au moins. Il recevra ta demande et devra l\'accepter.'}</p>
+          <p id={`${id}-hint`} className={`mt-1.5 ${fieldHint}`}>{'2\u00a0caractères au moins. Il recevra ta demande et devra l\'accepter.'}</p>
           {note && <p id={`${id}-note`} role="alert" className="mt-3 text-sm font-medium text-red-400">{note}</p>}
           {/* Région présente dès le rendu, vide d'abord : le résultat de chaque recherche aboutie y est annoncé (un refus, par l'alerte). */}
           <div role="status">
@@ -461,15 +463,15 @@ export function FriendsClient() {
           {!!hits?.users.length && (
             <div className="mt-3.5 border-t border-[var(--color-border)] pt-3">
               <p className="mb-1 text-[13px] text-[var(--color-foreground)]/70 wrap-anywhere">
-                <b className="font-semibold text-[var(--color-foreground)]">{`${formatInt(hits.users.length)} ${plural(hits.users.length, 'joueur')}`}</b>
-                {` pour « ${hits.q} »`}
+                <b className="font-semibold text-[var(--color-foreground)]">{`${formatInt(hits.users.length)}\u00a0${plural(hits.users.length, 'joueur')}`}</b>
+                {` pour «\u00a0${hits.q}\u00a0»`}
               </p>
               <ul aria-label="Résultats de la recherche" className="divide-y divide-[var(--color-border)]">
                 {hits.users.map((p) => {
                   const f = tie(p)
                   const desc = `${id}-hit-${p.id}`
                   const { status, action } = !f
-                    ? { status: 'Pas encore ami', action: (
+                    ? { status: known ? 'Pas encore ami' : null, action: (
                       <button
                         type="button"
                         aria-disabled={busy || undefined}
@@ -514,7 +516,7 @@ export function FriendsClient() {
         <SheetDialog
           onClose={close}
           icon={UserMinus}
-          title={`Retirer ${other(confirm.f).username} de tes amis ?`}
+          title={`Retirer ${other(confirm.f).username} de tes amis\u202f?`}
           closeLabel="Fermer la fenêtre de retrait"
           narrow
           body="flex items-center gap-4 text-sm leading-relaxed text-[var(--color-foreground)]/80"
@@ -621,6 +623,8 @@ function FriendMenu({ name, open, setOpen, children }: { name: string; open: boo
       <button
         ref={button}
         type="button"
+        // tabindex explicite : Safari focalise alors le bouton au clic, sinon le blur du menu ouvert le fermerait et ce clic le rouvrirait.
+        tabIndex={0}
         data-k="more"
         aria-label={`Autres actions pour ${name}`}
         aria-haspopup="menu"

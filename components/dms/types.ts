@@ -1,3 +1,5 @@
+// Plafond d'un message privé (wm.chat_send) : le fil (Thread) et l'aide de /friends.
+export const DM_MAX = 2000
 // Formes de /api/chat (B2, M4b-9 ; contract/spec/chat.ts).
 export type Message = { id: string; sender_id: string; recipient_id: string; content: string; read: boolean; created_at: string; username?: string }
 // Chat de guilde (GET /api/guilds/chat, contract/spec/guilds.ts) : l'auteur est user_id, son pseudo est joint.
