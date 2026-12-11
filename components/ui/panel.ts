@@ -9,6 +9,9 @@ export const pic = 'grid size-10 shrink-0 place-items-center rounded-xl'
 // Émeraude douce d'une pastille : accent clair sur l'accent à 10 %. picAccent, et le ton soft de RuleList.
 export const accentTint = 'bg-[var(--color-accent)]/10 text-[var(--color-accent-light)]'
 export const picAccent = `${pic} ${accentTint}`
+// Ligne dont la récompense est à réclamer (M .succ.go, .quest.done) : émeraude à 8 %, liseré intérieur à 35 % ; forme et marges de l'appelant.
+// Succès (AchievementRow), objectifs du jour (DailyQuests).
+export const claimRow = 'bg-[var(--color-accent)]/8 inset-ring inset-ring-[var(--color-accent)]/35'
 // Deux colonnes dès 1 180 px (M .com-lay) : le contenu, puis une colonne de 372 px ; une seule dessous. minmax(0, …) et min-w-0 : un
 // contenu large ne fait jamais déborder la page à 360 px.
 export const split = 'grid items-start gap-6 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px] [&>*]:min-w-0'

@@ -71,11 +71,15 @@ do $$ begin
     'une dotation bonus par joueur et par jour';
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('account_export', 'battle_finish', 'check_invariants', 'draw_cards',
-      'grace_status', 'quest_bump', 'quest_claim', 'quest_key', 'quest_state'))
+      'grace_status', 'quest_bump', 'quest_claim', 'quest_hop', 'quest_key', 'quest_state', 'quest_tz_forget'))
     = array['account_export:t:v:{"search_path=\"\""}', 'battle_finish:t:v:{"search_path=\"\""}', 'check_invariants:t:v:{"search_path=\"\""}',
       'draw_cards:t:v:{"search_path=\"\""}', 'grace_status:t:s:{"search_path=\"\""}', 'quest_bump:t:v:{"search_path=\"\""}',
-      'quest_claim:t:v:{"search_path=\"\""}', 'quest_key:t:s:{"search_path=\"\""}', 'quest_state:t:v:{"search_path=\"\""}'],
+      'quest_claim:t:v:{"search_path=\"\""}', 'quest_hop:t:s:{"search_path=\"\""}', 'quest_key:t:s:{"search_path=\"\""}',
+      'quest_state:t:v:{"search_path=\"\""}', 'quest_tz_forget:t:v:{"search_path=\"\""}'],
     'réglages des fonctions de 2440';
+  assert (select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'wm.deleted_accounts'::regclass and tgname = 'deleted_accounts_quest_tz')
+    = 'CREATE TRIGGER deleted_accounts_quest_tz AFTER INSERT ON wm.deleted_accounts FOR EACH ROW EXECUTE FUNCTION wm.quest_tz_forget()',
+    'fuseau effacé à la suppression du compte';
   assert not has_table_privilege('authenticated', 'wm.quest_progress', 'select') and not has_table_privilege('anon', 'wm.quest_progress', 'select')
     and not has_function_privilege('authenticated', 'wm.quest_state(uuid, text)', 'execute')
     and has_function_privilege('service_role', 'wm.quest_claim(uuid, text, text, text)', 'execute'), 'droits';
@@ -184,6 +188,34 @@ do $$ declare u uuid := pg_temp.player('QuestClaim'); k text := gen_random_uuid(
   perform pg_temp.inv('réclamation');
 end $$;
 
+-- Saut de fuseau (D§7.2, revue adverse I1) : trois jours d'un même instant (Kiritimati, Pago Pago : jours toujours différents ; le troisième
+-- par un fuseau POSIX que seul le SQL accepte, la route le refuse) : un même objectif se réclame au plus deux fois sur 23 h glissantes
+-- (429, retry_after à la sortie de la deuxième plus récente), et le paquet bonus est posé au plus deux fois sur 23 h ; passée la fenêtre,
+-- la réclamation passe, et le bonus est posé au crochet suivant.
+do $$ declare u uuid := pg_temp.player('QuestHop'); v uuid := pg_temp.player('QuestHopBonus'); e jsonb; tz text; begin
+  insert into wm.quest_progress (user_id, day, quest_id, progress)
+  select u, (now() at time zone t)::date, 'win', 1 from unnest(array['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'XYZ-99']) t;
+  perform wm.quest_claim(u, 'win', 'Pacific/Kiritimati');
+  perform wm.quest_claim(u, 'win', 'Pacific/Pago_Pago');
+  e := pg_temp.err(format('select wm.quest_claim(%L, %L, %L)', u, 'win', 'XYZ-99'));
+  assert e @> jsonb_build_object('status', 429, 'code', 'quest_hop') and (e ->> 'retry_after')::timestamptz = now() + interval '23 hours', e::text;
+  assert (select count(*) from wm.wb_ledger where user_id = u and reason = 'quest') = 2, 'deux réclamations sur 23 h';
+  update wm.quest_progress set claimed_at = now() - interval '23 hours 1 second' where user_id = u and day = (now() at time zone 'Pacific/Kiritimati')::date;
+  perform wm.quest_claim(u, 'win', 'XYZ-99');
+  assert (select count(*) from wm.wb_ledger where user_id = u and reason = 'quest') = 3, 'fenêtre passée';
+  foreach tz in array array['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'XYZ-99'] loop
+    perform wm.quest_state(v, tz);
+    perform wm.quest_bump(v, 'open', 3); perform wm.quest_bump(v, 'sr', 1); perform wm.quest_bump(v, 'win', 1);
+  end loop;
+  assert (select count(*) from wm.grace_grants where user_id = v) = 2, 'deux paquets bonus sur 23 h';
+  assert (wm.quest_state(v, 'XYZ-99') -> 'bonus') = '{"reached": 3, "total": 3, "granted": false, "claimed": false}', 'troisième jour sans bonus';
+  update wm.grace_grants set created_at = now() - interval '23 hours 1 second'
+  where user_id = v and reason = wm.quest_key((now() at time zone 'Pacific/Kiritimati')::date);
+  perform wm.quest_bump(v, 'win', 1);
+  assert (wm.quest_state(v, 'XYZ-99') -> 'bonus') = '{"reached": 3, "total": 3, "granted": true, "claimed": false}', 'posé au crochet suivant';
+  perform pg_temp.inv('saut de fuseau');
+end $$;
+
 -- Écriture d'un joueur : maintenance (503) et compte restreint (403) refusés par wm.actor, avant tout verrou.
 do $$ declare u uuid := pg_temp.player('QuestActor'); e jsonb; begin
   insert into wm.quest_progress (user_id, day, quest_id, progress) values (u, pg_temp.today(), 'win', 1);
@@ -272,8 +304,9 @@ do $$ declare u uuid := pg_temp.player('QuestInv'); d jsonb; ref text := wm.ques
 end $$;
 
 -- Export (droit d'accès) : la progression du joueur, jour par jour ; le fuseau gardé est dans state. Suppression du compte : la progression
--- reste, comme les succès, avec les lignes du grand livre qu'elle justifie.
-do $$ declare u uuid := pg_temp.player('QuestExp'); v uuid := pg_temp.player('QuestExp2'); x jsonb; begin
+-- reste, comme les succès, avec les lignes du grand livre qu'elle justifie ; le fuseau (indice de lieu, G1) est effacé, et contrôlé par
+-- check_invariants (deleted_account, quest_tz) dans une sous-transaction annulée.
+do $$ declare u uuid := pg_temp.player('QuestExp'); v uuid := pg_temp.player('QuestExp2'); x jsonb; d jsonb; begin
   assert wm.account_export(v) -> 'quests' = '[]', 'export sans objectif';
   perform wm.quest_state(u, 'Europe/Paris');
   insert into wm.quest_progress (user_id, day, quest_id, progress) values (u, pg_temp.today(), 'win', 1);
@@ -284,7 +317,15 @@ do $$ declare u uuid := pg_temp.player('QuestExp'); v uuid := pg_temp.player('Qu
   assert x #>> '{state,quest_tz}' = 'Europe/Paris', 'fuseau exporté';
   perform wm.account_delete(u, 'QuestExp');
   assert exists (select from wm.quest_progress where user_id = u), 'progression gardée';
+  assert (select quest_tz from wm.user_state where user_id = u) is null, 'fuseau effacé';
   perform pg_temp.inv('après la suppression');
+  begin
+    update wm.user_state set quest_tz = 'Europe/Paris' where user_id = u;
+    d := wm.check_invariants();
+    raise exception using errcode = 'WMT00';
+  exception when sqlstate 'WMT00' then null;
+  end;
+  assert d = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', u, 'problem', 'quest_tz')), d::text;
 end $$;
 
 select pg_temp.inv('fin de 45');

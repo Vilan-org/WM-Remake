@@ -67,7 +67,7 @@ test('« à réclamer » : « Réclamer 20 », solde +20, toast, « Réclamé »
   await expect(claim).toHaveCount(0)
   await expect(balance).toContainText('120')
   await expect(toasts(page)).toContainText('Ouvre 3 paquets : +20 wikibidous')
-  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  await expect(r.locator('[data-claimed="open"]')).toBeFocused()
   // Atteint, réclamé ou non : la jauge du bonus ne change pas.
   await expect(panel(page).getByText('1 objectif atteint sur 3', { exact: true })).toBeAttached()
   expect(sql(`select string_agg(format('%s %s', ref, delta), ',') from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, { uid }))
@@ -87,8 +87,23 @@ test('réclamé ailleurs entre-temps : le refus du serveur s\'affiche et la lign
   await claim.click()
   await expect(panel(page).getByRole('alert')).toHaveText('Cet objectif a déjà été réclamé')
   await expect(r.getByText('Réclamé', { exact: true })).toBeVisible()
-  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  await expect(r.locator('[data-claimed="win"]')).toBeFocused()
   expect(sql(`select count(*) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, { uid })).toBe('1')
+})
+
+test('hors ligne au clic, puis relecture en échec : message, « Réessayer », et le focus sur le titre du panneau, jamais sur body', async ({ page, login }) => {
+  const { uid } = await login()
+  progress(uid, 'win', 1)
+  await page.goto('/pulls')
+  const p = panel(page)
+  const claim = row(page, 'Gagne une bataille').getByRole('button', { name: 'Réclamer 30 wikibidous' })
+  await expect(claim).toBeVisible()
+  await routeOnce(page, (u) => u.pathname === '/api/quests/claim', (r) => r.abort('internetdisconnected'))
+  await routeOnce(page, (u) => isQuests(u), (r) => r.fulfill({ status: 500 }))
+  await claim.click()
+  await expect(p.getByRole('button', { name: 'Réessayer' })).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'Objectifs du jour' })).toBeFocused()
+  expect(sql(`select count(*) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, { uid })).toBe('0')
 })
 
 test('« bonus » : 2 / 3, puis le troisième atteint par un paquet ouvert → 3 / 3 et un paquet bonus unique dans « Paquets offerts », récupéré hors réserve', async ({ page, login }) => {

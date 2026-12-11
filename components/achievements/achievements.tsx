@@ -7,7 +7,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { Amount } from '@/components/ui/Amount'
 import { Badge } from '@/components/ui/Badge'
 import { ClaimButton } from '@/components/ui/ClaimButton'
-import { pic } from '@/components/ui/panel'
+import { claimRow, pic } from '@/components/ui/panel'
 import { toast } from '@/components/ui/toast'
 import { checkAchievements } from '@/lib/achievements-check'
 import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
@@ -182,7 +182,7 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
   return (
     <li
       className={`card-frame grid ${compact ? 'grid-cols-[40px_minmax(0,1fr)_auto] gap-x-3 gap-y-0.5' : 'grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3.5 gap-y-1'} items-center border-0 ${due
-        ? `-mx-2 my-1 rounded-[14px] border-t-transparent bg-[var(--color-accent)]/8 ${compact ? 'px-2 py-2.5' : 'p-3'} inset-ring inset-ring-[var(--color-accent)]/35 [&+li]:border-t-transparent`
+        ? `-mx-2 my-1 rounded-[14px] border-t-transparent ${claimRow} ${compact ? 'px-2 py-2.5' : 'p-3'} [&+li]:border-t-transparent`
         : `rounded-none bg-transparent ${compact ? 'px-0.5 py-2.5' : 'px-1 py-3'}`}`}
     >
       <Medal icon={iconOf(a)} look={state === undefined ? 'locked' : due ? 'go' : 'done'} compact={compact} />

@@ -9,7 +9,7 @@ import { Badge, RarityTag, TONES } from '@/components/ui/Badge'
 import { Bar } from '@/components/ui/Bar'
 import { ClaimButton } from '@/components/ui/ClaimButton'
 import { useClockText } from '@/components/ui/Countdown'
-import { picAccent, pic } from '@/components/ui/panel'
+import { claimRow, picAccent, pic } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, calendarTz, UNSURE, unsure, userMessage } from '@/lib/api'
@@ -34,16 +34,18 @@ const icon = (id: string) => (id === 'sr'
   : <span aria-hidden="true" className={picAccent}>{id === 'open' ? <PUZZLE className="size-5" /> : <SWORDS className="size-5" />}</span>)
 
 const isNum = (n: unknown) => typeof n === 'number'
+// Compteur « n / cible » d'une ligne et du bonus (M .q-n).
+const count = 'font-[family-name:var(--font-heading)] text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums'
 // Un 2xx illisible est un échec (règle 12) : objectif inconnu de l'interface, nombres absents, remise à zéro illisible.
 const readable = (r: State | null): r is State =>
-  !!r && Array.isArray(r.quests) && r.quests.every((q) => q?.id in QUEST_TITLES && isNum(q.target) && isNum(q.progress) && isNum(q.reward))
+  !!r && Array.isArray(r.quests) && r.quests.every((q) => Object.hasOwn(QUEST_TITLES, q?.id) && isNum(q.target) && isNum(q.progress) && isNum(q.reward))
   && !!r.bonus && isNum(r.bonus.reached) && isNum(r.bonus.total) && !Number.isNaN(Date.parse(r.resets_at))
 const readQuests = () => api<State | null>('/api/quests', { headers: calendarTz() }).then((r) => (readable(r) ? r : null), () => null)
 
 // Ligne du bonus (M .bonus) : le gras, puis la suite. Paquet posé dans « Paquets offerts » dès le troisième objectif atteint.
 function bonusText({ quests, bonus }: State): [string, string] {
   if (!bonus.granted) return [`Termine les ${formatInt(bonus.total)} objectifs\u00a0:`, ' +1 paquet']
-  if (!bonus.claimed) return ['Paquet bonus gagné\u00a0:', ' récupère-le dans « Paquets offerts ».']
+  if (!bonus.claimed) return ['Paquet bonus gagné\u00a0:', ' récupère-le dans «\u00a0Paquets offerts\u00a0».']
   return quests.every((q) => q.claimed_at) ? ['Objectifs du jour terminés\u00a0:', ' reviens demain pour les suivants.'] : ['Paquet bonus récupéré.', '']
 }
 
@@ -57,7 +59,8 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
   const { reload: reloadShop } = useShop()
   const { data: state, failed, retry, reload, setData } = useRead(readQuests, onRetried)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // Alerte d'une réclamation, montrée tant que le jour lu est le sien : elle tombe avec les objectifs de la veille.
+  const [error, setError] = useState<{ text: string; day?: string } | null>(null)
   const inflight = useRef(false)
   const keys = useRef(new Map<string, string>())
   const head = useRef<HTMLHeadingElement>(null)
@@ -68,16 +71,25 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
   const left = useClockText((now) => (resetsAt ? formatHm(Date.parse(resetsAt) - now) : null), null)
   const over = !!resetsAt && left === formatHm(0)
 
-  // Minuit passé : les objectifs du jour suivant (une relecture par remise à zéro atteinte : la réponse en porte une autre).
+  // Minuit passé : les objectifs du jour suivant. Relu chaque minute tant que la réponse garde la même remise à zéro (horloge de la base en
+  // retard sur celle de Next) ; la suivante en porte une autre et arrête la relecture.
   const onMidnight = useEffectEvent(reload)
-  useEffect(() => { if (over) onMidnight() }, [over, resetsAt])
+  useEffect(() => {
+    if (!over) return
+    onMidnight()
+    const t = setInterval(onMidnight, 60_000)
+    return () => clearInterval(t)
+  }, [over, resetsAt])
 
+  // Après le rendu qui suit une réclamation (état relu, ou lecture en échec qui remplace la liste) : le focus tombé sur body va à
+  // « Réclamé » de la ligne, ou au titre si elle n'est plus là ; resté ailleurs (bouton encore là), il n'y a rien à rendre.
   useEffect(() => {
     const q = focusTo.current
-    if (!q || (document.activeElement !== document.body && document.activeElement !== null)) return
+    if (!q) return
     focusTo.current = null
+    if (document.activeElement !== document.body && document.activeElement !== null) return
     ;(root.current?.querySelector<HTMLElement>(`[data-claimed="${q}"]`) ?? head.current)?.focus()
-  }, [state])
+  }, [state, failed])
 
   async function claim(q: Quest) {
     if (inflight.current) return
@@ -90,15 +102,16 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
       const r = await apiOnce<State | null>(keys.current, `${state?.day}:${q.id}`, '/api/quests/claim', { method: 'POST', headers: calendarTz(), body: JSON.stringify({ quest: q.id }) })
       focusTo.current = q.id
       if (!readable(r)) {
-        setError(UNSURE)
+        setError({ text: UNSURE, day: state?.day })
         reload()
         return
       }
       setData(r)
       toast(formatGain(title, q.reward))
     } catch (e) {
-      setError(userMessage(e, unsure(e) ? UNSURE : 'La récompense n\'a pas pu être réclamée, réessaie.'))
-      // Refus net (déjà réclamée ailleurs, minuit passé) : l'état a changé ; issue incertaine : la relecture dit si elle a eu lieu.
+      setError({ text: userMessage(e, unsure(e) ? UNSURE : 'La récompense n\'a pas pu être réclamée, réessaie.'), day: state?.day })
+      // Refus net (déjà réclamée ailleurs, minuit passé, saut de fuseau) : la relecture montre l'état ; issue incertaine : elle dit si la
+      // réclamation a eu lieu.
       focusTo.current = q.id
       reload()
     } finally {
@@ -135,15 +148,14 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
               return (
                 <li
                   key={q.id}
-                  className={`grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[14px] px-2.5 py-3 ${due
-                    ? 'bg-[var(--color-accent)]/8 inset-ring inset-ring-[var(--color-accent)]/35' : 'bg-[var(--color-surface-light)]'}`}
+                  className={`grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[14px] px-2.5 py-3 ${due ? claimRow : 'bg-[var(--color-surface-light)]'}`}
                 >
                   {icon(q.id)}
                   <div className="min-w-0">
                     <h3 id={`${id}-${q.id}`} className="mb-1.5 text-sm leading-tight font-semibold">{title}</h3>
                     <div className="flex items-center gap-2">
                       <Bar p={q.progress / q.target} className="h-1.5 flex-1" track="bg-black/40" />
-                      <span className="font-[family-name:var(--font-heading)] text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums">
+                      <span className={count}>
                         {`${formatInt(q.progress)} / ${formatInt(q.target)}`}
                       </span>
                     </div>
@@ -163,7 +175,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
             })}
           </ul>
           <div className="mt-3.5 flex items-center gap-3 border-t border-[var(--color-border)] pt-3.5">
-            <span aria-hidden="true" className={`${pic} bg-[var(--color-coin)]/12 text-[var(--color-coin)]`}><Gift className="size-5" /></span>
+            <span aria-hidden="true" className={`${pic} ${TONES.gold}`}><Gift className="size-5" /></span>
             <div className="min-w-0 flex-1">
               <p className="mb-[7px] text-[13px] text-[var(--color-foreground)]/70">
                 <b className="font-semibold text-[var(--color-foreground)]">{strong}</b>
@@ -175,7 +187,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
                 ))}
               </span>
             </div>
-            <span aria-hidden="true" className="font-[family-name:var(--font-heading)] text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums">
+            <span aria-hidden="true" className={count}>
               {`${formatInt(state.bonus.reached)} / ${formatInt(state.bonus.total)}`}
             </span>
             <span className="sr-only">{`${formatInt(state.bonus.reached)} ${plural(state.bonus.reached, 'objectif')} ${plural(state.bonus.reached, 'atteint')} sur ${formatInt(state.bonus.total)}`}</span>
@@ -183,7 +195,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
           <span role="status" className="sr-only">{busy ? 'Réclamation de la récompense…' : ''}</span>
         </>
       )}
-      {error && <p role="alert" className="mt-3 text-sm font-medium text-red-400">{error}</p>}
+      {error && error.day === state?.day && <p role="alert" className="mt-3 text-sm font-medium text-red-400">{error.text}</p>}
     </section>
   )
 }

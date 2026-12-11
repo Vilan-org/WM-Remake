@@ -77,6 +77,22 @@ export const questsClaim: RouteSpec = {
         assert.equal(sql(env, `select format('%s %s', count(*), sum(delta)) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, uid), '1 20')
       },
     },
+    {
+      name: 'saut de fuseau : deux réclamations de l\'objectif dans l\'heure (deux autres jours) → 429 quest_hop, Retry-After de 23 h, sans crédit',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        // Deux autres jours du même instant, réclamés par la fonction (fuseaux POSIX lointains : la route ne les accepte pas, le SQL si).
+        sql(env, `insert into wm.quest_progress (user_id, day, quest_id, progress)
+          select :'uid', (now() at time zone t)::date, 'win', 1 from unnest(array['Europe/Paris', 'XYZ-75', 'XYZ-99']) t;
+          select wm.quest_claim(:'uid', 'win', t) from unnest(array['XYZ-75', 'XYZ-99']) t`, uid)
+        const res = await claim(env, uid, { quest: 'win' })
+        const body = await failed(res, 429, 'quest_hop')
+        assert.deepEqual(Object.keys(body).toSorted(), ['code', 'error', 'message', 'retry_after'])
+        const after = Number(res.headers.get('retry-after'))
+        assert.ok(after > 23 * 3600 - 60 && after <= 23 * 3600, `Retry-After: ${after}`)
+        assert.equal(sql(env, `select count(*) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, uid), '2')
+      },
+    },
   ],
 }
 

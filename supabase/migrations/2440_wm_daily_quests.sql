@@ -5,7 +5,9 @@
 -- atteints : une dotation de grâce quest:<jour> par joueur et par jour, récupérée dans « Paquets offerts », hors réserve (packs_remaining
 -- et pack_cap jamais touchés). Jour (défaut Q8) : minuit dans le fuseau du joueur, la borne du « Paquet PRO du jour » (wm.safe_tz, repli
 -- Europe/Paris) ; les crochets n'ont pas la requête du joueur : ils comptent dans le fuseau de sa dernière lecture ou réclamation
--- (user_state.quest_tz). grace_status (reason), check_invariants (quest_money) et account_export (quests) redéfinies.
+-- (user_state.quest_tz, effacé à la suppression du compte). Saut de fuseau borné (quest_hop) : deux réclamations d'un même objectif et deux
+-- paquets bonus au plus sur 23 h glissantes. grace_status (reason), check_invariants (quest_money, quest_tz d'une pierre tombale) et
+-- account_export (quests) redéfinies.
 -- Effet sur les règles du jeu : OUI, des wikibidous et un paquet gagnés en plus chaque jour. Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
@@ -19,6 +21,18 @@ on conflict do nothing;
 
 -- Fuseau de la dernière lecture des objectifs ou de la dernière réclamation : jour des crochets, qui n'ont pas la requête du joueur.
 alter table wm.user_state add column if not exists quest_tz text;
+
+-- G1 (M6a) : la pierre tombale garde user_state ; le fuseau est un indice de lieu sans usage après la suppression (account_delete écrit la
+-- pierre tombale en dernier ; ensuite wm.actor refuse le joueur et quest_state rend 401 avant d'écrire). Trigger, comme pack_log (2420).
+create or replace function wm.quest_tz_forget()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update wm.user_state set quest_tz = null where user_id = new.user_id and quest_tz is not null;
+  return null;
+end $$;
+
+create or replace trigger deleted_accounts_quest_tz after insert on wm.deleted_accounts
+  for each row execute function wm.quest_tz_forget();
 
 -- Une ligne par joueur, jour (de son fuseau) et objectif ; progress borné à la cible au moment du crochet ; claimed_at : récompense reçue.
 -- Partie avec le profil ; gardée à la suppression du compte, comme les succès : elle justifie les lignes quest du grand livre.
@@ -41,8 +55,22 @@ returns text language sql stable security definer set search_path = '' as $$
   select 'quest:' || to_char(p_day, 'YYYY-MM-DD')
 $$;
 
+-- Saut de fuseau (D§7.2, borné comme le Pro du jour et le quota de défis) : entre UTC−12 et UTC+14, trois jours coexistent. Au plus deux
+-- réclamations d'un même objectif (p_quest), ou deux paquets bonus (p_quest null), sur 23 h glissantes : rend la sortie de la deuxième plus
+-- récente de la fenêtre si la borne est atteinte, sinon null. Un joueur à fuseau fixe ne l'atteint jamais : trois jours de suite couvrent
+-- plus de 23 h, même le jour de 23 h du changement d'heure. Lu profil tenu (quest_claim, quest_bump).
+create or replace function wm.quest_hop(p_uid uuid, p_quest text)
+returns timestamptz language sql stable security definer set search_path = '' as $$
+  select (array_agg(t order by t desc))[2] + interval '23 hours' from (
+    select claimed_at t from wm.quest_progress where p_quest is not null and user_id = p_uid and quest_id = p_quest
+    union all
+    select created_at from wm.grace_grants where p_quest is null and user_id = p_uid and reason like 'quest:%') x
+  where t > now() - interval '23 hours'
+$$;
+
 -- Crochet de progression (draw_cards, battle_finish), appelé profil tenu : p_n de plus à l'objectif p_quest du jour du joueur, borné à la
--- cible ; un objectif absent de la config ou p_n < 1 : rien. Le dernier objectif atteint du jour pose la dotation bonus (une seule).
+-- cible ; un objectif absent de la config ou p_n < 1 : rien. Le dernier objectif atteint du jour pose la dotation bonus (une seule), sauf
+-- saut de fuseau (quest_hop) : elle est alors posée par le premier crochet du même jour qui suit la sortie de la fenêtre.
 create or replace function wm.quest_bump(p_uid uuid, p_quest text, p_n int)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -60,7 +88,7 @@ begin
   returning progress into v_p;
   if v_p >= v_target and not exists (select from jsonb_array_elements(v_all) q
       left join wm.quest_progress r on r.user_id = p_uid and r.day = v_day and r.quest_id = q ->> 'id'
-      where coalesce(r.progress, 0) < (q ->> 'target')::int) then
+      where coalesce(r.progress, 0) < (q ->> 'target')::int) and wm.quest_hop(p_uid, null) is null then
     insert into wm.grace_grants (user_id, size, reason)
     values (p_uid, (select value::int from wm.config where key = 'pack_size'), wm.quest_key(v_day))
     on conflict (user_id, reason) where reason like 'quest:%' do nothing;
@@ -191,7 +219,8 @@ end $$;
 
 -- POST /api/quests/claim : récompense d'un objectif atteint du jour (fuseau de la requête, gardé pour les crochets), créditée une fois
 -- (quest:<jour>:<id>) ; rend l'état relu. Chemin d'une écriture joueur : objectif inconnu refusé sans verrou, ligne relue sous le verrou du
--- profil (de deux réclamations concurrentes, la seconde voit claimed_at posé). Un objectif d'hier ne se réclame plus après minuit.
+-- profil (de deux réclamations concurrentes, la seconde voit claimed_at posé) ; saut de fuseau borné sous le verrou (quest_hop, 429). Un
+-- objectif d'hier ne se réclame plus après minuit.
 create or replace function wm.quest_claim(p_uid uuid, p_quest text, p_tz text, p_idem text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -199,6 +228,7 @@ declare
   v_day date := (now() at time zone v_tz)::date;
   v_q jsonb := (select q from wm.config, jsonb_array_elements(value -> 'quests') q where key = 'daily_quests' and q ->> 'id' = p_quest);
   v_resp jsonb;
+  v_retry timestamptz;
   r wm.quest_progress;
 begin
   v_resp := wm.idem_claim(p_uid, p_idem);
@@ -218,6 +248,11 @@ begin
   if r.claimed_at is not null then
     perform wm.raise_err(409, 'already_claimed', 'Cet objectif a déjà été réclamé');
   end if;
+  v_retry := wm.quest_hop(p_uid, p_quest);
+  if v_retry is not null then
+    perform wm.raise_err(429, 'quest_hop', 'Cet objectif a déjà été réclamé deux fois en peu de temps, réessaie plus tard',
+      jsonb_build_object('retry_after', v_retry));
+  end if;
   update wm.quest_progress set claimed_at = now() where user_id = p_uid and day = v_day and quest_id = p_quest and claimed_at is null;
   perform wm.wallet_apply(p_uid, (v_q ->> 'reward')::int, 'quest', wm.quest_key(v_day) || ':' || p_quest);
   return wm.idem_store(p_uid, p_idem, wm.quest_state(p_uid, v_tz));
@@ -228,14 +263,13 @@ end $$;
 -- Dotations de grâce en attente (C6) ; size = celle que wm.claim_grace prendra (la plus ancienne). La route fait access_check.
 create or replace function wm.grace_status(p_uid uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('available', count(*),
-    'size', (select g.size from wm.grace_grants g where g.user_id = p_uid and g.claimed_at is null order by g.id limit 1),
-    'reason', (select g.reason from wm.grace_grants g where g.user_id = p_uid and g.claimed_at is null order by g.id limit 1))
+  select jsonb_build_object('available', count(*), 'size', (array_agg(size order by id))[1], 'reason', (array_agg(reason order by id))[1])
   from wm.grace_grants where user_id = p_uid and claimed_at is null
 $$;
 
 -- Redéfinie de 2420 : même signature, même corps et même réponse qu'en 2420 (non encore déployée, livrée avec elle), plus quest_money : ligne
--- quest sans objectif réclamé de son auteur, objectif réclamé sans sa ligne. En-tête des contrôles : 2320.
+-- quest sans objectif réclamé de son auteur, objectif réclamé sans sa ligne ; et quest_tz, fuseau gardé par une pierre tombale
+-- (deleted_account). En-tête des contrôles : 2320.
 create or replace function wm.check_invariants()
 returns jsonb language sql security definer set search_path = '' as $$
   select coalesce(jsonb_agg(v), '[]') from (
@@ -364,6 +398,11 @@ returns jsonb language sql security definer set search_path = '' as $$
       union all
       select 'pack_log' where exists (select from wm.pack_log l where l.user_id = d.user_id)
     ) k
+    union all
+    -- Fuseau des objectifs gardé par une pierre tombale. Jointure à part, pas une branche de plus du lateral : son coût estimé ferait passer
+    -- la requête au-dessus de jit_above_cost (compilation JIT à chaque appel, 130 ms mesurés sur le banc).
+    select jsonb_build_object('check', 'deleted_account', 'user_id', d.user_id, 'problem', 'quest_tz')
+    from wm.deleted_accounts d join wm.user_state s using (user_id) where s.quest_tz is not null
     union all
     -- Ligne stripe sans achat wb_2500 de même session et même joueur, ou d'un autre montant ; jointure sur le texte (pas de cast).
     select jsonb_build_object('check', 'stripe_purchase', 'ref', l.ref, 'user_id', l.user_id,
