@@ -1,45 +1,59 @@
 'use client'
 
-import { LogOut } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
+import { Check, EyeOff, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/auth/Field'
 import { useHydrated } from '@/components/auth/Submit'
-import { accentFill, ghost as ghostBase, offFill } from '@/components/ui/button'
-import { Loading } from '@/components/ui/Loading'
-import { ReadError, Section } from '@/components/ui/Section'
-import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
-import { authErrorMessage, usernameProblem } from '@/lib/auth'
-import { setPrefs } from '@/lib/prefs'
-import { useSignOut } from '@/lib/sign-out'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { Contact } from '@/components/settings/Contact'
 import { DataExport } from '@/components/settings/DataExport'
 import { DeleteAccount } from '@/components/settings/DeleteAccount'
+import { PrefRow, SwitchRow } from '@/components/settings/PrefRow'
+import { SECTIONS } from '@/components/settings/sections'
 import { Subscription } from '@/components/settings/Subscription'
+import { Badge } from '@/components/ui/Badge'
+import { line, linkAccent } from '@/components/ui/button'
+import { Loading } from '@/components/ui/Loading'
+import { ReadError, Section } from '@/components/ui/Section'
+import { ACTIVE, IDLE, ROW, TAB } from '@/components/ui/Tabs'
+import { api, UNSURE, unsure, userMessage } from '@/lib/api'
+import { authErrorMessage } from '@/lib/auth'
+import { setPrefs } from '@/lib/prefs'
+import { useRevealAlert, useSignOut } from '@/lib/sign-out'
+import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ok, save } from './form'
+import { ProfileSection } from './profile-section'
 import { PushSection } from './push-section'
 
 type Prefs = { sounds: boolean; hide_sensitive: boolean; is_public: boolean }
 type Key = keyof Prefs
 
-const TOGGLES: [Key, string, string][] = [
-  ['sounds', 'Sons', 'Ouverture des paquets et révélation des cartes.'],
-  ['hide_sensitive', 'Masquer les images sensibles', 'Une image signalée comme sensible laisse place à l\'emblème du jeu.'],
-  ['is_public', 'Profil public', 'Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.'],
+// Dans l'ordre de la maquette (M parametres.html) ; libellés et aides de l'app (J4). « Profil public » : la seule case de la visibilité.
+const TOGGLES: [Key, string, string, LucideIcon][] = [
+  ['hide_sensitive', 'Masquer les images sensibles', 'Une image signalée comme sensible laisse place à l\'emblème du jeu.', EyeOff],
+  ['is_public', 'Profil public', 'Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.', Globe],
+  ['sounds', 'Sons', 'Ouverture des paquets et révélation des cartes.', Volume2],
 ]
+const PREF_FAILED = 'Ta préférence n\'a pas pu être enregistrée.'
 
-// Jamais disabled sur un bouton qui peut garder le focus : aria-disabled et une garde (le navigateur poserait le focus sur body).
-const primary = `inline-flex min-h-11 items-center justify-center self-start rounded-xl ${accentFill} px-4 text-sm font-semibold ${offFill} disabled:cursor-wait`
-const ghost = `${ghostBase} justify-center gap-2 self-start`
-const hint = 'text-sm text-[var(--color-foreground)]/70'
-const ok = 'text-sm font-medium text-[var(--color-accent-light)]'
+// Adresse de la session (lecture locale de son cookie, sans réseau) : le bloc « Compte ».
+type Account = { email: string; verified: boolean }
 
-const dateFr = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' })
-const nextChange = (iso: unknown) => (typeof iso === 'string' ? ` Prochain changement possible le ${dateFr.format(new Date(iso))}.` : '')
+// Section courante du sommaire : l'ancre de l'adresse (clic, lien « Modifier le profil », historique), la première sinon.
+const LIST = Object.values(SECTIONS)
+const onHash = (cb: () => void) => {
+  window.addEventListener('hashchange', cb)
+  return () => window.removeEventListener('hashchange', cb)
+}
 
-// Onglet « Général » (R§2.2) : profil, préférences, notifications, compte. Page jamais capturée (D§8.5) : chaque section a ses états
-// de chargement, d'échec avec « Réessayer » et d'enregistrement ; une section en échec ne bloque pas les autres.
-export function SettingsClient() {
+// /settings (R§2.2 « Général », E11, M parametres.html) : sommaire, puis profil, compte, notifications, préférences, abonnement, contact,
+// déconnexion et compte. Page jamais capturée (D§8.5) : chaque section a ses états de chargement, d'échec avec « Réessayer » et
+// d'enregistrement ; une section en échec ne bloque pas les autres. contact : l'adresse de l'éditeur (lib/legal.ts, lue au serveur).
+export function SettingsClient({ contact }: { contact: string }) {
+  // Pseudo lu par la section « Profil » : la confirmation de la suppression du compte.
+  const [name, setName] = useState<string | null>(null)
+  const [account, setAccount] = useState<Account | null>(null)
   // null : en lecture ; false : lecture en échec.
-  const [name, setName] = useState<string | null | false>(null)
   const [prefs, setPrefsView] = useState<Prefs | null | false>(null)
   const [prefError, setPrefError] = useState<string | null>(null)
   const [prefSaved, setPrefSaved] = useState('')
@@ -49,11 +63,11 @@ export function SettingsClient() {
   // Une relecture partie avant un enregistrement n'écrase pas sa valeur.
   const prefsGen = useRef(0)
 
-  const loadName = () => {
-    const sb = createBrowserSupabase()
-    sb.auth.getSession()
-      .then(({ data: auth }) => sb.from('profiles').select('username').eq('id', auth.session?.user.id ?? '').maybeSingle())
-      .then(({ data, error }) => setName(error || !data ? false : (data as { username: string }).username), () => setName(false))
+  const loadAccount = () => {
+    createBrowserSupabase().auth.getSession().then(({ data }) => {
+      const user = data.session?.user
+      setAccount(user?.email ? { email: user.email, verified: !!user.email_confirmed_at } : null)
+    }, () => setAccount(null))
   }
   const loadPrefs = () => {
     const g = prefsGen.current
@@ -70,18 +84,12 @@ export function SettingsClient() {
 
   // À chaque affichage (Activity compris) : relu, sans repasser par le chargement.
   const onShow = useEffectEvent(() => {
-    loadName()
+    loadAccount()
     loadPrefs()
   })
   useEffect(() => {
     onShow()
   }, [])
-
-  // « Réessayer » disparaît avec l'erreur : le focus attend sur le titre de la section.
-  const retry = (heading: string, fn: () => void) => {
-    document.getElementById(heading)?.focus()
-    fn()
-  }
 
   // Seule la clé k : la réponse d'un autre interrupteur, partie avant, n'écrase pas une valeur plus fraîche.
   const settle = (k: Key, v: boolean) => {
@@ -89,8 +97,8 @@ export function SettingsClient() {
     setPrefs({ sounds: confirmed.current.sounds, hideSensitive: confirmed.current.hide_sensitive })
   }
 
-  // Refus, ou valeur que le serveur n'a pas retenue : le message connu. Issue inconnue (réseau, ≥ 500, 2xx illisible) : le texte du B12
-  // et la valeur relue, comme « Profil public » de /profile.
+  // Refus : le message du serveur, ou valeur que le serveur n'a pas retenue : le message connu. Issue inconnue (réseau, ≥ 500, 2xx
+  // illisible) : le texte du B12 et la valeur relue.
   async function toggle(k: Key) {
     if (!prefs || !confirmed.current || saving.current.has(k)) return
     saving.current.add(k)
@@ -104,13 +112,13 @@ export function SettingsClient() {
       if (typeof r?.[k] !== 'boolean') throw new Error('Réponse illisible')
       settle(k, r[k])
       if (r[k] === next) setPrefSaved('Préférence enregistrée.')
-      else setPrefError('Ta préférence n\'a pas pu être enregistrée.')
+      else setPrefError(PREF_FAILED)
     } catch (e) {
       if (unsure(e)) {
         const p = await api<Prefs | null>('/api/settings/preferences').catch(() => null)
         if (typeof p?.[k] === 'boolean') settle(k, p[k])
       }
-      setPrefError(unsure(e) ? UNSURE : 'Ta préférence n\'a pas pu être enregistrée.')
+      setPrefError(userMessage(e, unsure(e) ? UNSURE : PREF_FAILED))
     }
     const now = confirmed.current[k]
     setPrefsView((p) => p && { ...p, [k]: now })
@@ -120,52 +128,60 @@ export function SettingsClient() {
   }
 
   return (
-    <>
-      <div role="tablist" aria-label="Paramètres" className="flex gap-1 border-b border-[var(--color-border)]">
-        <button
-          type="button"
-          role="tab"
-          id="settings-tab-general"
-          aria-selected="true"
-          aria-controls="settings-general"
-          className="-mb-px inline-flex min-h-11 items-center border-b-2 border-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent)]"
-        >
-          Général
-        </button>
-      </div>
-      <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" className="max-w-2xl space-y-6">
-        <Section id="settings-profile" title="Profil">
-          {name === null ? (
-            <Loading label="Chargement du profil" />
-          ) : name === false ? (
-            <ReadError onRetry={() => retry('settings-profile', () => { setName(null); loadName() })}>Ton profil n&apos;a pas pu être chargé.</ReadError>
-          ) : (
-            <UsernameForm current={name} onSaved={setName} />
-          )}
+    <div className="grid items-start gap-6 max-lg:gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <Sommaire />
+      <div className="grid max-w-[880px] gap-5 max-md:gap-4 [&>*]:min-w-0">
+        <ProfileSection onName={setName} />
+
+        <Section {...SECTIONS.account}>
+          <div className="divide-y divide-[var(--color-border)]">
+            {account && (
+              <PrefRow
+                icon={Mail}
+                title={<>Adresse courriel{account.verified && <Badge tone="accent"><Check aria-hidden="true" />Vérifiée</Badge>}</>}
+                hint={<span className="wrap-anywhere">{account.email}</span>}
+              />
+            )}
+            {/* Replié sous « Changer » (M) : <details>, qui s'ouvre aussi sans JavaScript. */}
+            <details>
+              <PrefRow as="summary" icon={Lock} title="Mot de passe" hint="Pour te connecter avec ton adresse courriel." wide>
+                <span className={line}>
+                  <Pencil aria-hidden="true" className="size-4 shrink-0" />
+                  Changer
+                </span>
+              </PrefRow>
+              <div className="pb-4 md:pl-[54px]">
+                <PasswordForm />
+              </div>
+            </details>
+          </div>
+          <p className="flex gap-2 text-[13px] leading-relaxed text-[var(--color-foreground)]/70">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--color-foreground)]/60" />
+            <span>
+              Un seul compte par personne, réservé aux 18 ans et plus. Voir les{' '}
+              <Link href="/terms#inscription" className={linkAccent}>Conditions d&apos;utilisation</Link> et les{' '}
+              <Link href="/rules#un-compte" className={linkAccent}>Règles de la communauté</Link>.
+            </span>
+          </p>
         </Section>
 
-        <Section id="settings-prefs" title="Préférences">
+        <PushSection />
+
+        <Section {...SECTIONS.prefs}>
           {prefs === null ? (
             <Loading label="Chargement des préférences" />
           ) : prefs === false ? (
-            <ReadError onRetry={() => retry('settings-prefs', () => { setPrefsView(null); loadPrefs() })}>Tes préférences n&apos;ont pas pu être chargées.</ReadError>
+            <ReadError onRetry={() => {
+              document.getElementById(SECTIONS.prefs.id)?.focus()
+              setPrefsView(null)
+              loadPrefs()
+            }}>Tes préférences n&apos;ont pas pu être chargées.</ReadError>
           ) : (
             <>
-              <ul className="space-y-4">
-                {TOGGLES.map(([k, label, text]) => (
+              <ul className="divide-y divide-[var(--color-border)]">
+                {TOGGLES.map(([k, label, text, icon]) => (
                   <li key={k}>
-                    <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
-                      <input
-                        type="checkbox"
-                        name={k}
-                        checked={prefs[k]}
-                        onChange={() => void toggle(k)}
-                        aria-describedby={`pref-${k}-hint`}
-                        className="size-5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-                      />
-                      {label}
-                    </label>
-                    <p id={`pref-${k}-hint`} className={`${hint} pl-8`}>{text}</p>
+                    <SwitchRow icon={icon} label={label} hint={text} name={k} checked={prefs[k]} onChange={() => void toggle(k)} />
                   </li>
                 ))}
               </ul>
@@ -175,93 +191,43 @@ export function SettingsClient() {
           <p role="status" className={ok}>{prefSaved}</p>
         </Section>
 
-        <PushSection />
-
         <Subscription />
 
-        <Section id="settings-account" title="Compte">
-          <PasswordForm />
-          <div className="border-t border-[var(--color-border)] pt-4">
+        <Contact to={contact} />
+
+        <Section {...SECTIONS.session}>
+          <div className="divide-y divide-[var(--color-border)]">
             <SignOut />
+            <DataExport />
           </div>
+          {name !== null && <DeleteAccount username={name} />}
         </Section>
-
-        <DataExport />
-
-        {typeof name === 'string' && <DeleteAccount username={name} />}
       </div>
-    </>
+    </div>
   )
 }
 
-function UsernameForm({ current, onSaved }: { current: string; onSaved: (username: string) => void }) {
-  const [value, setValue] = useState(current)
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState('')
-  const [pending, setPending] = useState(false)
-  // Génération : une pré-vérification qui revient après une frappe ou un envoi est périmée.
-  const gen = useRef(0)
-  const hydrated = useHydrated()
-  const off = pending || !value || value === current
-
-  // Pré-vérification au départ du champ, comme l'inscription. Sautée quand seule la casse de son propre pseudo change :
-  // la route anonyme ne sait pas exclure l'appelant et le dirait « déjà pris » ; le serveur tranche à l'envoi.
-  function onBlur() {
-    const u = value
-    if (!u || u.toLowerCase() === current.toLowerCase()) return
-    const g = ++gen.current
-    // Réseau en échec : l'enregistrement vérifie de toute façon.
-    // Un pseudo libre n'efface rien : la frappe efface déjà, et un refus du serveur (409) doit rester.
-    void usernameProblem(u).catch(() => null).then((problem) => { if (problem && g === gen.current) setError(problem) })
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (off) return
-    gen.current++
-    setPending(true)
-    setError(null)
-    setDone('')
-    try {
-      const r = await api<{ username: string; next_change_at: string }>('/api/settings/username', {
-        method: 'POST',
-        body: JSON.stringify({ username: value }),
-      })
-      onSaved(r.username)
-      setDone(`Pseudo modifié.${nextChange(r.next_change_at)}`)
-    } catch (err) {
-      // Trop tôt : la date du prochain changement possible suit le message (409 username_change_too_soon).
-      const at = err instanceof ApiError ? (err.body as { next_change_at?: unknown } | null)?.next_change_at : null
-      setError(userMessage(err, 'Ton pseudo n\'a pas pu être modifié.') + nextChange(at))
-    }
-    setPending(false)
-  }
-
+// Sommaire (M .set-nav) : onglets soulignés qui défilent seuls sous lg, liste collée à gauche dès lg ; la section courante en aria-current.
+function Sommaire() {
+  const hash = useSyncExternalStore(onHash, () => location.hash, () => '')
+  const here = LIST.find((s) => `#${s.id}` === hash)?.id ?? LIST[0].id
   return (
-    // noValidate : le serveur dit pourquoi un pseudo est refusé, en français (« Pseudo invalide (3 à 24 caractères) »).
-    // method="post" en ceinture : même envoyé nativement, rien ne part dans l'adresse.
-    <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <Field
-        id="settings-username"
-        label="Pseudo"
-        autoComplete="username"
-        maxLength={24}
-        value={value}
-        error={error}
-        aria-describedby={error ? 'settings-username-error settings-username-hint' : 'settings-username-hint'}
-        onChange={(e) => {
-          setValue(e.target.value)
-          setError(null)
-          setDone('')
-          gen.current++
-        }}
-        onBlur={onBlur}
-      />
-      <p id="settings-username-hint" className={hint}>3 à 24 caractères : lettres, chiffres, « _ », « . » ou « - ». Un changement tous les 30 jours.</p>
-      {/* disabled jusqu'à l'hydratation seulement (aucun focus possible avant) ; ensuite aria-disabled et la garde de submit. */}
-      <button type="submit" disabled={!hydrated} aria-disabled={off} className={primary}>Enregistrer le pseudo</button>
-      <p role="status" className={ok}>{done}</p>
-    </form>
+    <nav aria-label="Sections des paramètres" className="min-w-0 lg:sticky lg:top-6">
+      <p className="eyebrow mb-2 px-3 max-lg:hidden">Général</p>
+      <div className={`${ROW} lg:grid lg:gap-0.5 lg:overflow-visible lg:border-b-0`}>
+        {LIST.map(({ id, title, icon: Icon }) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={id === here ? 'true' : undefined}
+            className={`${TAB} ${id === here ? `${ACTIVE} lg:bg-[var(--color-accent)]/10` : `${IDLE} lg:hover:bg-[var(--color-surface-light)]`} lg:rounded-xl lg:border-b-0 lg:px-3 lg:font-medium lg:focus-visible:outline-offset-0`}
+          >
+            <Icon aria-hidden="true" className="size-[18px] shrink-0 max-lg:hidden" />
+            {title}
+          </a>
+        ))}
+      </div>
+    </nav>
   )
 }
 
@@ -292,7 +258,7 @@ function PasswordForm() {
 
   return (
     // Prérendu dans le HTML statique : bouton disabled tant que React n'a pas hydraté (Entrée ne soumet rien), et method="post" en ceinture.
-    <form method="post" onSubmit={submit} className="flex flex-col gap-4">
+    <form method="post" onSubmit={submit} className="flex flex-col gap-4 md:max-w-md">
       <Field id="settings-password" label="Nouveau mot de passe" type="password" autoComplete="new-password" minLength={6} />
       <Field
         id="settings-password-confirm"
@@ -304,21 +270,25 @@ function PasswordForm() {
         onChange={() => setMismatch(null)}
       />
       {error && <FormError>{error}</FormError>}
-      <button type="submit" disabled={!hydrated} aria-disabled={pending} className={primary}>Changer le mot de passe</button>
+      <button type="submit" disabled={!hydrated} aria-disabled={pending} className={save}>Changer le mot de passe</button>
       <p role="status" className={ok}>{done}</p>
     </form>
   )
 }
 
+// « Se déconnecter » (lib/sign-out.ts, partagé avec le menu d'avatar) : son échec ramené à l'écran quand main a défilé jusqu'au bouton.
 function SignOut() {
   const { pending, error, run } = useSignOut()
+  const alert = useRevealAlert<HTMLDivElement>(error)
   return (
-    <div className="flex flex-col gap-3">
-      <button type="button" aria-disabled={pending} onClick={() => void run()} className={ghost}>
-        <LogOut className="size-4" />
-        Se déconnecter
-      </button>
-      {error && <FormError>{error}</FormError>}
+    <div>
+      <PrefRow icon={LogOut} title="Se déconnecter" hint="De cet appareil." wide>
+        <button type="button" aria-disabled={pending || undefined} onClick={() => void run()} className={line}>
+          <LogOut aria-hidden="true" className="size-[18px] shrink-0" />
+          Se déconnecter
+        </button>
+      </PrefRow>
+      {error && <div ref={alert} className="pb-3"><FormError>{error}</FormError></div>}
     </div>
   )
 }

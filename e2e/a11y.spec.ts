@@ -499,7 +499,7 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
   }
 })
 
-test('axe /profile : deux emplacements remplis, puis le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
+test('axe /profile : deux emplacements remplis ; /settings : le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
   const me = await login()
   try {
     for (const position of ['0', '1']) {
@@ -510,6 +510,9 @@ test('axe /profile : deux emplacements remplis, puis le sélecteur d\'avatar ouv
     await page.locator(READY['/profile']).waitFor()
     await expect(page.getByRole('region', { name: 'Vitrine (2/4)' })).toBeVisible()
     await expectNoSeriousViolations(page)
+    // L'avatar se choisit dans /settings (E11).
+    await page.goto('/settings')
+    await page.locator(READY['/settings']).waitFor()
     await page.getByRole('button', { name: 'Changer l\'avatar' }).click()
     const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
     await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(3)
@@ -769,6 +772,7 @@ test('axe /settings : erreurs affichées (pseudo pris, mots de passe différents
   await page.getByLabel('Pseudo', { exact: true }).fill(username)
   await page.getByLabel('Pseudo', { exact: true }).blur()
   await expect(page.getByText('Ce pseudo est déjà pris', { exact: true })).toBeVisible()
+  await page.locator('main summary', { hasText: 'Mot de passe' }).click()
   await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('abcdef')
   await page.getByLabel('Confirme le nouveau mot de passe').fill('abcdeg')
   await page.getByRole('button', { name: 'Changer le mot de passe' }).click()

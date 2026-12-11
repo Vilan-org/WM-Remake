@@ -30,7 +30,8 @@ export function sessionCookie(supabaseUrl: string, accessToken: string, uid: str
     expires_at: exp,
     expires_in: exp - Math.floor(Date.now() / 1000),
     token_type: 'bearer',
-    user: { id: uid },
+    // Comme la session que GoTrue rend à la connexion : l'adresse de tests.make_user, confirmée (bloc « Compte » de /settings).
+    user: { id: uid, email: `${uid}@test.local`, email_confirmed_at: new Date().toISOString() },
   }
   return { name: `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`, value: `base64-${b64url(session)}` }
 }

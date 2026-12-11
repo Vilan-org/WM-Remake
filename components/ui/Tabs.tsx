@@ -8,11 +8,12 @@ import { formatInt } from '@/lib/format'
 
 // Dessin d'un onglet (M .tabs, .tab) : une ligne qui défile dans son propre conteneur sur téléphone (jamais la page), où chaque onglet
 // n'a plus que 12 px de côté comme M, pour que trois onglets comptés tiennent ; anneau de focus intérieur, overflow le couperait.
-// Actif par défaut : l'accent des échanges (R§6.8) ; le marché passe ses classes ambre.
-const ROW = 'flex flex-nowrap gap-x-0.5 overflow-x-auto border-b border-[var(--color-border)]'
-const TAB = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm font-semibold transition-colors focus-visible:-outline-offset-2 max-md:px-3'
-const IDLE = 'border-b-2 border-transparent text-[var(--color-foreground)]/70 hover:text-[var(--color-foreground)]'
-const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]'
+// Actif par défaut : l'accent des échanges (R§6.8) ; le marché passe ses classes ambre. Exportés : le sommaire de /settings (onglets au
+// téléphone, liste dès lg).
+export const ROW = 'flex flex-nowrap gap-x-0.5 overflow-x-auto border-b border-[var(--color-border)]'
+export const TAB = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm font-semibold transition-colors focus-visible:-outline-offset-2 max-md:px-3'
+export const IDLE = 'border-b-2 border-transparent text-[var(--color-foreground)]/70 hover:text-[var(--color-foreground)]'
+export const ACTIVE = 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]'
 
 // Compteur dans l'onglet (M .tab .n) ; l'espace devant sépare les mots du nom accessible (« Mes ventes 2 »), la flexbox ne la rend pas.
 // Un texte tout fait (« 2 / 5 » des ventes du marché) est rendu tel quel, jamais en alerte.

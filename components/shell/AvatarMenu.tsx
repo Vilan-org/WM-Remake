@@ -10,7 +10,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { ghost, iconBtn, line, stretched } from '@/components/ui/button'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { wikibidous } from '@/lib/format'
-import { useSignOut } from '@/lib/sign-out'
+import { useRevealAlert, useSignOut } from '@/lib/sign-out'
 import { MORE_NAV, NAV_GROUPS } from './nav'
 import { useNavCount } from './NavCount'
 import { NavLink } from './NavLink'
@@ -57,6 +57,8 @@ export function AvatarMenu() {
         <Sheet
           onClosed={() => {
             setOpen(false)
+            // Un échec déjà vu n'est plus redit à la réouverture ; arrivé feuille fermée (demande en vol), il l'attend.
+            if (!out.pending) out.clear()
             // Safari et Firefox macOS ne focalisent pas un bouton cliqué : le focus rendu par le navigateur irait sur body.
             button.current?.focus()
             if (wantShop.current) {
@@ -84,9 +86,7 @@ function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => 
     if (d && !d.open) d.showModal()
   }, [])
   // L'échec s'ajoute sous la dernière rangée : la feuille défile dès que la fenêtre fait moins de 780 px (téléphone, barres du navigateur).
-  useEffect(() => {
-    if (error) sheet.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
-  }, [error])
+  const alert = useRevealAlert(error)
   const close = () => sheet.current?.close()
   // Clic sur le voile (cible = le dialog lui-même) ou sur un lien (navigation client, la coquille reste montée).
   const closeOnClick = (e: MouseEvent<HTMLDialogElement>) => {
@@ -178,7 +178,7 @@ function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => 
             Se déconnecter
           </button>
         </div>
-        {error && <FormError>{error}</FormError>}
+        {error && <FormError ref={alert}>{error}</FormError>}
       </div>
     </dialog>
   )

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatMonthYear } from '../lib/format.ts'
-import { befriend, expect, giveCopies, hydrated, imageCopy, makePlayer, routeOnce, sql, test } from './fixtures'
+import {
+  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
 const trash: string[] = []
@@ -28,15 +30,12 @@ async function open(page: Page, username: string) {
 }
 // Cache Components garde les pages quittées dans le DOM (display: none) : seul le h1 visible compte.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Vues du profil' })
 const panel = (page: Page) => page.getByRole('tabpanel')
 const grid = (page: Page) => panel(page).locator('div[class*="glow-"]')
 const dialogFor = (page: Page, u: User) => page.getByRole('dialog', { name: `Signaler ${u.username}` })
 const showcase = (u: User, copy: string, position = 0) =>
   sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', :'p'::int, :'copy')`, { uid: u.uid, copy, p: String(position) })
-const titleOf = (copy: string) =>
-  sql(`select k.wikipedia_title from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy'`, { copy })
 // Demande en attente de `from` vers `to`, posée par SQL.
 const ask = (from: User, to: User) =>
   sql(`insert into public.friendships (requester_id, addressee_id) values (:'r', :'a')`, { r: from.uid, a: to.uid })
@@ -52,7 +51,6 @@ const battlesOf = (u: User) => sql(`select count(*) from public.battles where ch
 const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
 const LIMIT = 'Limite quotidienne de défis atteinte'
 // Cible de 44 px à 0,01 près : la mise en page tombe parfois juste sous le pixel (43,99999 px vu une fois sur trois runs).
-const MIN_TARGET = 44 - 0.01
 
 test('soi : h1 = son pseudo, « Membre depuis <mois année> », « Modifier mon profil » vers /profile, ni « Ajouter en ami » ni « Signaler »', async ({ page, login }) => {
   const me = await viewer(login)
@@ -555,7 +553,7 @@ for (const [label, reply] of FAILS) {
 
 test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 280 caractères : aucun défilement horizontal ; cibles ≥ 44 px', async ({ page, login }) => {
   const me = await viewer(login)
-  const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
+  const long = player({ username: longUsername() })
   expect(long.username).toHaveLength(24)
   const bio = 'b'.repeat(280)
   sql(`update public.profiles set bio = :'bio' where id = :'uid'`, { bio, uid: long.uid })
@@ -564,8 +562,7 @@ test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 
   await page.setViewportSize({ width: 360, height: 800 })
   await open(page, long.username)
   await expect(page.getByText(bio, { exact: true })).toBeVisible()
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await noSideScroll(page)
   const main = page.locator('main')
   const targets = main.getByRole('button').or(main.getByRole('link', { name: /^(Message|Proposer un échange)$/ })).or(main.getByRole('tab'))
   // Message, Proposer un échange, Défier, Signaler, Vitrine, Collection, la carte de la vitrine.
@@ -625,28 +622,21 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-// /profile : l'éditeur de son profil (Task 12).
-const B10 = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+// /profile : la vitrine de son profil (Task 12). Avatar, bio et visibilité s'éditent dans /settings (E11, Task 16a du M6c) : leurs tests
+// y sont passés (e2e/settings.spec.ts, section « Profil »).
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
-// data-ready : la ligne du profil et la vitrine lues, ou en échec.
+// data-ready : la vitrine lue, ou en échec.
 async function edit(page: Page) {
   await page.goto('/profile')
   await page.locator('main [data-ready]').waitFor()
 }
 const region = (page: Page, name: string | RegExp) => page.getByRole('region', { name, exact: true })
 const slot = (page: Page, position: number) => page.locator(`main [data-slot="${position}"]`)
-const isPatch = (r: { request: () => { method: () => string } }) => r.request().method() === 'PATCH'
-const profileApi = (u: URL) => u.pathname.startsWith('/api/profile/')
-const patched = (page: Page) => page.waitForRequest((r) => r.method() === 'PATCH' && profileApi(new URL(r.url())))
-// Lecture directe de sa ligne profiles (rest/v1), sans le contrôle préalable CORS.
-const rowRead = (page: Page) => page.waitForResponse((r) => new URL(r.url()).pathname === '/rest/v1/profiles' && r.request().method() === 'GET')
-const column = (u: User, col: 'bio' | 'is_public' | 'avatar_url') =>
-  sql(`select coalesce(${col}::text, '<null>') from public.profiles where id = :'uid'`, { uid: u.uid })
 const slots = (u: User) =>
   sql(`select coalesce(string_agg(position || ':' || user_card_id, ',' order by position), '') from public.showcase where user_id = :'uid'`, { uid: u.uid })
 const addAt = (page: Page, n: number) => page.getByRole('button', { name: `Ajouter une carte à l'emplacement ${n}`, exact: true })
 
-test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autres » vers /profile/<pseudo hérité encodé>, quatre sections', async ({ page, login }) => {
+test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autres » vers /profile/<pseudo hérité encodé>, « Modifier le profil » vers /settings, la vitrine seule', async ({ page, login }) => {
   const me = await viewer(login)
   const name = `x?y#z %b ${randomUUID().slice(-6)}`
   sql(`update public.profiles set username = :'name' where id = :'uid'`, { name, uid: me.uid })
@@ -654,152 +644,10 @@ test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autr
   await expect(h1(page)).toHaveText('Profil')
   await expect(page).toHaveTitle(/^Profil — /)
   await expect(page.getByRole('link', { name: 'Voir comme les autres' })).toHaveAttribute('href', at(name))
-  for (const title of ['Avatar', 'À propos', 'Visibilité', 'Vitrine (0/4)']) await expect(region(page, title)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Modifier le profil' })).toHaveAttribute('href', '/settings#settings-profile')
+  await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
+  for (const title of ['Avatar', 'À propos', 'Visibilité']) await expect(region(page, title)).toHaveCount(0)
   await expect(page.locator('main').getByText('Cette section arrive bientôt.')).toHaveCount(0)
-})
-
-// Ruling Task 8 → 12 : bio refuse null au corps ; vidée, elle part en chaîne vide, que le SQL range en null.
-test('/profile, bio (pseudo hérité) : « Bonjour », « 7 / 280 », « Enregistrer » → « Profil enregistré. », corps {bio} ; vidée → {bio: ""}, nulle en base', async ({ page, login }) => {
-  const me = await viewer(login)
-  const name = `a%b x?y#z ${randomUUID().slice(-6)}`
-  sql(`update public.profiles set username = :'name' where id = :'uid'`, { name, uid: me.uid })
-  await edit(page)
-  const about = region(page, 'À propos')
-  const field = about.getByRole('textbox', { name: 'À propos' })
-  const save = about.getByRole('button', { name: 'Enregistrer' })
-  await expect(field).toHaveValue('')
-  await expect(field).toHaveAttribute('maxlength', '280')
-  await expect(save).toHaveAttribute('aria-disabled', 'true')
-  await field.fill('Bonjour')
-  await expect(about.getByText('7 / 280', { exact: true })).toBeVisible()
-  let sent = patched(page)
-  await save.click()
-  expect((await sent).postDataJSON()).toEqual({ bio: 'Bonjour' })
-  await expect(about.getByRole('status')).toHaveText('Profil enregistré.')
-  expect(column(me, 'bio')).toBe('Bonjour')
-  await expect(save).toHaveAttribute('aria-disabled', 'true')
-  await field.fill('')
-  await expect(about.getByRole('status')).toHaveText('')
-  sent = patched(page)
-  await save.click()
-  expect((await sent).postDataJSON()).toEqual({ bio: '' })
-  await expect(about.getByRole('status')).toHaveText('Profil enregistré.')
-  expect(column(me, 'bio')).toBe('<null>')
-})
-
-test('/profile, visibilité : décochée → faux, corps {is_public} sans bio ; refus → remise ; 500 sans r.fetch() → l\'alerte, relue décochée ; 500 après r.fetch() → l\'alerte, relue cochée', async ({ page, login }) => {
-  const me = await viewer(login)
-  await edit(page)
-  const vis = region(page, 'Visibilité')
-  const box = vis.getByRole('checkbox', { name: 'Profil public', exact: true })
-  await expect(box).toBeChecked()
-  await expect(box).toHaveAccessibleDescription('Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.')
-  const sent = patched(page)
-  await box.uncheck()
-  // Bio nulle en base : la clé est omise, jamais null (ruling Task 8 → 12).
-  expect((await sent).postDataJSON()).toEqual({ is_public: false })
-  await expect.poll(() => column(me, 'is_public')).toBe('false')
-
-  // Refus (4xx) : la case revient comme avant, le message du serveur en alerte.
-  await routeOnce(page, profileApi, (r) => r.fulfill({ status: 403, json: { code: 'FORBIDDEN', error: 'Tu ne peux modifier que ton profil', message: 'Tu ne peux modifier que ton profil' } }), isPatch)
-  await box.click()
-  await expect(vis.getByRole('alert')).toHaveText('Tu ne peux modifier que ton profil')
-  await expect(box).not.toBeChecked()
-
-  // Rien n'a atteint le serveur : relue décochée.
-  await routeOnce(page, profileApi, (r) => r.fulfill({ status: 500 }), isPatch)
-  let reread = rowRead(page)
-  await box.click()
-  await reread
-  await expect(vis.getByRole('alert')).toHaveText(UNSURE)
-  await expect(box).not.toBeChecked()
-  expect(column(me, 'is_public')).toBe('false')
-
-  // Le serveur a enregistré, la réponse est perdue : relue cochée.
-  await routeOnce(page, profileApi, async (r) => {
-    await r.fetch()
-    await r.fulfill({ status: 500 })
-  }, isPatch)
-  reread = rowRead(page)
-  await box.click()
-  await reread
-  await expect(vis.getByRole('alert')).toHaveText(UNSURE)
-  await expect(box).toBeChecked()
-  expect(column(me, 'is_public')).toBe('true')
-})
-
-test('/profile, avatar au clavier : la copie à image et une copie du seed « Sans image », non cliquable ; Entrée → « Avatar changé. », l\'image de B10 ; « Retirer l\'avatar » → plus d\'image, le focus sur « Changer l\'avatar »', async ({ page, login }) => {
-  const me = await viewer(login)
-  const copy = imageCopy(me)
-  const [seed] = giveCopies(me, 'C')
-  await edit(page)
-  const avatar = region(page, 'Avatar')
-  const change = avatar.getByRole('button', { name: 'Changer l\'avatar', exact: true })
-  const remove = avatar.getByRole('button', { name: 'Retirer l\'avatar', exact: true })
-  await expect(avatar.locator('img')).toHaveCount(0)
-  await expect(remove).toHaveCount(0)
-  await change.focus()
-  await page.keyboard.press('Enter')
-  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
-  const card = dialog.getByRole('button', { name: titleOf(copy), exact: true })
-  await expect(card).toBeVisible()
-  const plain = dialog.getByRole('listitem').filter({ hasText: titleOf(seed) })
-  await expect(plain.getByText('Sans image', { exact: true })).toBeVisible()
-  await expect(plain.getByRole('button')).toHaveCount(0)
-  await expect(dialog.getByText('Sans image', { exact: true })).toHaveCount(1)
-  const sent = patched(page)
-  await card.focus()
-  await page.keyboard.press('Enter')
-  expect((await sent).postDataJSON()).toEqual({ avatar_user_card_id: copy })
-  await expect(toasts(page)).toContainText('Avatar changé.')
-  await expect(dialog).toHaveCount(0)
-  await expect(avatar.locator('img')).toHaveAttribute('src', B10)
-  await expect(avatar.locator('img')).toHaveAttribute('alt', '')
-  await expect(change).toBeFocused()
-  expect(column(me, 'avatar_url')).toBe(B10)
-
-  await remove.focus()
-  await page.keyboard.press('Enter')
-  await expect(toasts(page)).toContainText('Avatar retiré.')
-  await expect(avatar.locator('img')).toHaveCount(0)
-  await expect(remove).toHaveCount(0)
-  await expect(change).toBeFocused()
-  expect(column(me, 'avatar_url')).toBe('<null>')
-})
-
-// Deux réponses perdues de suite, X puis Y : la clé gardée de X rejouerait sa réponse stockée (« Avatar changé. », la base restée à Y).
-test('/profile, avatar : X puis Y à la réponse perdue (l\'alerte dans la modale), puis X → X part sous une clé neuve et tient en base', async ({ page, login }) => {
-  const me = await viewer(login)
-  const [x, y] = [imageCopy(me), imageCopy(me)]
-  const keys: string[] = []
-  page.on('request', (r) => { if (r.method() === 'PATCH' && profileApi(new URL(r.url()))) keys.push(r.headers()['idempotency-key'] ?? '') })
-  const avatarOf = () => sql(`select coalesce(avatar_user_card_id::text, '<null>') from public.profiles where id = :'uid'`, { uid: me.uid })
-  // Le serveur écrit, la réponse se perd : issue inconnue, apiOnce garde la clé.
-  const lose = () => routeOnce(page, profileApi, async (r) => {
-    await r.fetch()
-    await r.abort()
-  }, isPatch)
-  await edit(page)
-  await region(page, 'Avatar').getByRole('button', { name: 'Changer l\'avatar', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
-  // « Annuler » sans aria-disabled : le choix précédent est fini.
-  const idle = () => expect(dialog.getByRole('button', { name: 'Annuler' })).not.toHaveAttribute('aria-disabled')
-  await lose()
-  await dialog.getByRole('button', { name: titleOf(x), exact: true }).click()
-  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
-  await idle()
-  expect(avatarOf()).toBe(x)
-  await lose()
-  await dialog.getByRole('button', { name: titleOf(y), exact: true }).click()
-  await expect.poll(avatarOf).toBe(y)
-  await idle()
-  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
-  await dialog.getByRole('button', { name: titleOf(x), exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-  await expect(toasts(page)).toContainText('Avatar changé.')
-  expect(avatarOf()).toBe(x)
-  expect(keys).toHaveLength(3)
-  expect(new Set(keys).size).toBe(3)
 })
 
 test('/profile, vitrine au clavier : ajout → « Vitrine mise à jour. », « Vitrine (1/4) », le focus sur « Changer » ; « Retirer » → le focus sur l\'ajout ; copie déjà à l\'emplacement 2 → l\'alerte dans la modale', async ({ page, login }) => {
@@ -903,8 +751,8 @@ test('/profile, sélecteur : la lecture filtrée en échec, « Réessayer » rel
   await expect(filter).toHaveValue('Zz image e2e')
 })
 
-// Corps JSON d'un 2xx sans sa clé (jamais rendu par nos routes) : une issue incertaine, jamais une page qui plante.
-test('/profile, écriture à 2xx sans sa clé ({}) : vitrine (cartes en aria-disabled pendant le choix) et bio → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
+// Corps JSON d'un 2xx sans sa clé (jamais rendu par nos routes) : une issue incertaine, jamais une page qui plante. La bio : /settings.
+test('/profile, écriture à 2xx sans sa clé ({}) : vitrine (cartes en aria-disabled pendant le choix) → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   await edit(page)
@@ -927,16 +775,11 @@ test('/profile, écriture à 2xx sans sa clé ({}) : vitrine (cartes en aria-dis
   await dialog.getByRole('button', { name: 'Annuler' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
-  await routeOnce(page, profileApi, (r) => r.fulfill({ json: {} }), isPatch)
-  const about = region(page, 'À propos')
-  await about.getByRole('textbox', { name: 'À propos' }).fill('Bonjour')
-  await about.getByRole('button', { name: 'Enregistrer' }).click()
-  await expect(about.getByRole('alert')).toHaveText(UNSURE)
   await expect(h1(page)).toHaveText('Profil')
 })
 
-// PF17 : la page gardée par Activity relit sa ligne et sa vitrine à chaque affichage.
-test('/profile, réaffichage par Activity : copie en vitrine défaussée (wm.discard) et bio changée pendant l\'absence → nouvelles lectures, « Vitrine (0/4) », la bio relue', async ({ page, login }) => {
+// PF17 : la page gardée par Activity relit sa vitrine à chaque affichage (la ligne du profil : /settings).
+test('/profile, réaffichage par Activity : copie en vitrine défaussée (wm.discard) pendant l\'absence → nouvelle lecture, « Vitrine (0/4) »', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   showcase(me, copy)
@@ -949,40 +792,21 @@ test('/profile, réaffichage par Activity : copie en vitrine défaussée (wm.dis
   await nav.click()
   await expect(page).toHaveURL('/collection')
   sql(`select wm.discard(:'uid', :'copy')`, { uid: me.uid, copy })
-  sql(`update public.profiles set bio = 'Relue au retour' where id = :'uid'`, { uid: me.uid })
-  const reads = Promise.all([
-    page.waitForRequest((r) => new URL(r.url()).pathname === '/api/showcase' && r.method() === 'GET'),
-    rowRead(page),
-  ])
+  const read = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/showcase' && r.method() === 'GET')
   await page.goBack()
   await expect(page).toHaveURL('/profile')
   expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
-  await reads
+  await read
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
-  await expect(region(page, 'À propos').getByRole('textbox', { name: 'À propos' })).toHaveValue('Relue au retour')
 })
 
 for (const [label, reply] of FAILS) {
-  test(`/profile, lecture de la ligne du profil en échec (${label}) : l'alerte et « Réessayer » dans « À propos », data-ready ; « Réessayer » → le champ, le focus sur le titre`, async ({ page, login }) => {
+  test(`/profile, lecture de la vitrine en échec (${label}) : l'alerte et « Réessayer » dans « Vitrine », data-ready ; « Réessayer » → les emplacements, le focus sur le titre`, async ({ page, login }) => {
     await viewer(login)
-    await routeOnce(page, (u) => u.pathname === '/rest/v1/profiles', (r) => r.fulfill(reply))
-    await edit(page)
-    const about = region(page, 'À propos')
-    await expect(about.getByRole('alert')).toBeVisible()
-    await expect(about.getByRole('textbox')).toHaveCount(0)
-    await about.getByRole('button', { name: 'Réessayer' }).click()
-    await expect(about.getByRole('textbox', { name: 'À propos' })).toBeVisible()
-    await expect(about.getByRole('heading', { name: 'À propos' })).toBeFocused()
-  })
-
-  test(`/profile, lecture de la vitrine en échec (${label}) : l'alerte et « Réessayer » dans « Vitrine », la bio dans « À propos », data-ready ; « Réessayer » → les emplacements, le focus sur le titre`, async ({ page, login }) => {
-    const me = await viewer(login)
-    sql(`update public.profiles set bio = 'Ma bio' where id = :'uid'`, { uid: me.uid })
     await routeOnce(page, '**/api/showcase', (r) => r.fulfill(reply), (r) => r.request().method() === 'GET')
     await edit(page)
     const vitrine = region(page, /^Vitrine/)
     await expect(vitrine.getByRole('alert')).toBeVisible()
-    await expect(region(page, 'À propos').getByRole('textbox', { name: 'À propos' })).toHaveValue('Ma bio')
     await vitrine.getByRole('button', { name: 'Réessayer' }).click()
     await expect(addAt(page, 1)).toBeVisible()
     await expect(vitrine.getByRole('heading', { name: 'Vitrine (0/4)' })).toBeFocused()
@@ -1002,27 +826,22 @@ for (const [label, reply] of FAILS) {
   })
 }
 
-test('/profile à 360 px, avatar et un emplacement posés : aucun défilement horizontal, ni dans le sélecteur ; emplacements et boutons d\'au moins 44 px', async ({ page, login }) => {
+test('/profile à 360 px, un emplacement posé : aucun défilement horizontal, ni dans le sélecteur ; emplacements et boutons d\'au moins 44 px', async ({ page, login }) => {
   const me = await viewer(login)
-  const copy = imageCopy(me)
-  showcase(me, copy)
-  sql(`update public.profiles p set avatar_user_card_id = uc.id, avatar_url = k.image_url, bio = :'bio'
-from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy' and p.id = :'uid'`, { copy, uid: me.uid, bio: 'b'.repeat(280) })
+  showcase(me, imageCopy(me))
   await page.setViewportSize({ width: 360, height: 800 })
   await edit(page)
-  await expect(region(page, 'Avatar').locator('img')).toBeVisible()
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await noSideScroll(page)
   const main = page.locator('main')
-  const targets = main.getByRole('button').or(main.getByRole('link', { name: 'Voir comme les autres' }))
-  // Voir comme les autres, Changer l'avatar, Retirer l'avatar, Enregistrer, Changer, Retirer, trois emplacements vides.
-  await expect(targets).toHaveCount(9)
+  const targets = main.getByRole('button').or(main.getByRole('link', { name: /^(Voir comme les autres|Modifier le profil)$/ }))
+  // Voir comme les autres, Modifier le profil, Changer, Retirer, trois emplacements vides.
+  await expect(targets).toHaveCount(7)
   for (const target of await targets.all()) {
     const box = (await target.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   }
-  await region(page, 'Avatar').getByRole('button', { name: 'Changer l\'avatar' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
+  await addAt(page, 2).click()
+  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
   await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
 })

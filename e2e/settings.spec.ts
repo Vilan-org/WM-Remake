@@ -2,13 +2,24 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
-import { befriend, cookieFor, expect, makePlayer, routeOnce, sql, test } from './fixtures'
+import {
+  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
+} from './fixtures'
 import { UNSURE as UNSURE_TEXT } from '../lib/api.ts'
 import { stubPush } from './push-stub'
 
 const fresh = (prefix: string) => `${prefix}_${randomUUID().slice(-12)}`
 const pseudo = (page: Page) => page.getByLabel('Pseudo', { exact: true })
 const savePseudo = (page: Page) => page.getByRole('button', { name: 'Enregistrer le pseudo' })
+// Lectures de /settings finies (e2e/a11y.spec.ts:36).
+const READY = 'main:has(#settings-username):has(input[name="sounds"]):has(section[aria-labelledby="settings-subscription"][data-ready]) section[aria-labelledby="settings-notifications"][data-ready]'
+// Sommaire (Task 16a du M6c) : une ancre par section, dans l'ordre de la maquette.
+const sommaire = (page: Page) => page.getByRole('navigation', { name: 'Sections des paramètres' })
+const SECTIONS = [
+  ['Profil', 'settings-profile'], ['Compte', 'settings-account'], ['Notifications', 'settings-notifications'], ['Préférences', 'settings-prefs'],
+  ['Abonnement', 'settings-subscription'], ['Contact', 'settings-contact'], ['Déconnexion et compte', 'settings-session'],
+] as const
+const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 // Laisse la page traiter une réponse déjà reçue (promesse, rendu React) avant de vérifier qu'elle n'a rien changé.
 const settle = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))))
 const prefsSaved = (page: Page) =>
@@ -18,8 +29,11 @@ test('pseudo : un changement vers un pseudo libre réussit, le second est refus�
   const { uid, username } = await login()
   await page.goto('/settings')
   await expect(page.locator('main h1')).toHaveText('Paramètres')
-  await expect(page.getByRole('tab', { name: 'Général' })).toHaveAttribute('aria-selected', 'true')
-  for (const h of ['Profil', 'Préférences', 'Compte', 'Mes données', 'Supprimer mon compte']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible()
+  // Le sommaire remplace la liste d'un seul onglet « Général » (E11).
+  await expect(page.getByRole('tablist')).toHaveCount(0)
+  await expect(sommaire(page).getByRole('link')).toHaveText(SECTIONS.map(([t]) => t))
+  for (const [t, id] of SECTIONS) await expect(sommaire(page).getByRole('link', { name: t, exact: true })).toHaveAttribute('href', `#${id}`)
+  for (const h of [...SECTIONS.map(([t]) => t), 'Mes données', 'Supprimer mon compte']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible()
   await expect(pseudo(page)).toHaveValue(username)
   // Inchangé : rien à enregistrer.
   await expect(savePseudo(page)).toBeDisabled()
@@ -132,10 +146,15 @@ test('préférences : un enregistrement refusé revient en arrière, une lecture
   expect(sql(`select sounds from wm.user_prefs where user_id = :'uid'`, { uid })).toBe('f')
 })
 
+// Le formulaire du mot de passe se replie sous « Changer » (M parametres.html) : <details>, ouvert sans JavaScript.
+const openPassword = (page: Page) => page.locator('main summary', { hasText: 'Mot de passe' }).click()
+
 test('mot de passe : le nouveau permet de se reconnecter ; « Se déconnecter » mène à /login', async ({ page, login }) => {
   const { uid } = await login()
   await page.goto('/settings')
   const change = page.getByRole('button', { name: 'Changer le mot de passe' })
+  await expect(change).toBeHidden()
+  await openPassword(page)
   await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('nouveau-mdp-e2e')
   await page.getByLabel('Confirme le nouveau mot de passe').fill('autre-mdp-e2e')
   await change.click()
@@ -191,6 +210,7 @@ test.describe('avant l\'hydratation (JavaScript coupé)', () => {
     const urls: string[] = []
     page.on('request', (r) => urls.push(r.url()))
     await page.goto('/settings')
+    await openPassword(page)
     await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('fuite-mdp-e2e')
     await page.getByLabel('Confirme le nouveau mot de passe').fill('fuite-mdp-e2e')
     // Une absence ne se prouve qu'avec une borne : un envoi natif (GET ou POST, mot de passe dans l'adresse ou le corps)
@@ -454,7 +474,6 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
 
 const EXPORT = '/api/settings/export'
 const DELETE = '/api/settings/delete-account'
-const MIN_TARGET = 44 - 0.01
 const exportButton = (page: Page) => page.getByRole('button', { name: 'Télécharger mes données' })
 const deleteButton = (page: Page) => page.getByRole('button', { name: 'Supprimer mon compte' })
 
@@ -579,7 +598,7 @@ test('mes données et suppression à 360 px : aucun défilement horizontal, bout
     await deleteButton(page).click()
     const dialog = page.getByRole('dialog')
     for (const n of ['Supprimer définitivement', 'Annuler']) expect((await dialog.getByRole('button', { name: n }).boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await noSideScroll(page)
   } finally {
     sql(`delete from auth.users where id = :'uid'`, { uid })
   }
@@ -714,7 +733,7 @@ test('suppression d\'un abonné : la modale annonce la résiliation immédiate ;
     await expect(line).toBeVisible()
     await dialog.getByLabel('Tape ton pseudo pour confirmer').fill(me.username)
     await dialog.getByLabel('Tape ton pseudo pour confirmer').press('Enter')
-    await expect(page.locator('#wm-toasts').getByText('La résiliation de ton abonnement sera terminée par l\'équipe.')).toBeVisible()
+    await expect(toasts(page).getByText('La résiliation de ton abonnement sera terminée par l\'équipe.')).toBeVisible()
     await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 })
     expect(sql(`select stripe_pending from wm.deleted_accounts where user_id = :'u'`, { u: me.uid })).toBe('t')
   } finally {
@@ -735,5 +754,282 @@ test('abonnement à 360 px : aucun défilement horizontal, boutons de 44 px', as
   setSub(uid, 'past_due')
   await page.reload()
   await expect(subscription(page).getByText('Le dernier paiement a échoué', { exact: false })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await noSideScroll(page)
+})
+
+// Paramètres au dessin « jeu » (Task 16a du M6c, E11) : sommaire, bloc « Compte », contact, « Se déconnecter » en échec.
+test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse de la session, « Vérifiée », sans « Modifier », la note et ses liens ; « Contact » : l\'adresse de l\'éditeur', async ({ page, login }) => {
+  const { uid } = await login()
+  await page.goto('/settings')
+  await page.locator(READY).waitFor()
+  const link = (name: string) => sommaire(page).getByRole('link', { name, exact: true })
+  await expect(link('Profil')).toHaveAttribute('aria-current', 'true')
+  await link('Contact').click()
+  await expect(page).toHaveURL(/\/settings#settings-contact$/)
+  await expect(page.getByRole('heading', { name: 'Contact', exact: true })).toBeInViewport()
+  await expect(link('Contact')).toHaveAttribute('aria-current', 'true')
+  await expect(sommaire(page).locator('[aria-current]')).toHaveCount(1)
+  // Arrivée par l'ancre (lien « Modifier le profil » de /profile) : la section visée est la courante.
+  await page.goto('/settings#settings-prefs')
+  await expect(link('Préférences')).toHaveAttribute('aria-current', 'true')
+
+  const account = region(page, 'Compte')
+  await expect(account.getByText(`${uid}@test.local`, { exact: true })).toBeVisible()
+  await expect(account.getByText('Vérifiée', { exact: true })).toBeVisible()
+  // Pas de changement d'adresse avant la Task 25 (O10).
+  await expect(account.getByRole('button', { name: 'Modifier' })).toHaveCount(0)
+  await expect(account).toContainText('Un seul compte par personne, réservé aux 18 ans et plus.')
+  await expect(account.getByRole('link', { name: 'Conditions d\'utilisation', exact: true })).toHaveAttribute('href', '/terms#inscription')
+  await expect(account.getByRole('link', { name: 'Règles de la communauté', exact: true })).toHaveAttribute('href', '/rules#un-compte')
+  // Banc sans LEGAL_CONTACT : l'adresse « à compléter » des pages légales, sans formulaire vers une adresse fausse.
+  await expect(region(page, 'Contact')).toContainText('à compléter')
+  await expect(region(page, 'Contact').locator('form')).toHaveCount(0)
+})
+
+test('« Se déconnecter » en échec, main défilée jusqu\'au bouton : le message entier à l\'écran, le bouton de nouveau actif', async ({ page, login }) => {
+  await login()
+  await page.setViewportSize({ width: 390, height: 664 })
+  // Supabase Auth refuse la déconnexion : signOut() rejette, la page reste.
+  await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
+  await page.goto('/settings')
+  await page.locator(READY).waitFor()
+  const leave = page.locator('main').getByRole('button', { name: 'Se déconnecter' })
+  // Le bouton tout en bas de la zone qui défile, comme un joueur qui vient de l'atteindre.
+  await leave.evaluate((b) => b.scrollIntoView({ block: 'end' }))
+  await leave.click()
+  const alert = page.locator('main').getByRole('alert')
+  await expect(alert).toHaveText('La déconnexion a échoué, réessaie.')
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  await expect(leave).toBeInViewport({ ratio: 1 })
+  await expect(leave).not.toHaveAttribute('aria-disabled')
+  await expect(page).toHaveURL('/settings')
+})
+
+// Section « Profil » : avatar et bio venus de /profile (E11 ; tests repris de e2e/profile.spec.ts, Task 12), le pseudo déjà ici.
+const B10 = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+const profile = (page: Page) => region(page, 'Profil')
+const isPatch = (r: { request: () => { method: () => string } }) => r.request().method() === 'PATCH'
+const profileApi = (u: URL) => u.pathname.startsWith('/api/profile/')
+const patched = (page: Page) => page.waitForRequest((r) => r.method() === 'PATCH' && profileApi(new URL(r.url())))
+// Lecture directe de sa ligne profiles (rest/v1), sans le contrôle préalable CORS.
+const rowRead = (page: Page) => page.waitForResponse((r) => new URL(r.url()).pathname === '/rest/v1/profiles' && r.request().method() === 'GET')
+const column = (uid: string, col: 'bio' | 'is_public' | 'avatar_url') =>
+  sql(`select coalesce(${col}::text, '<null>') from public.profiles where id = :'uid'`, { uid })
+const bioField = (page: Page) => profile(page).getByRole('textbox', { name: 'À propos' })
+const saveBio = (page: Page) => profile(page).getByRole('button', { name: 'Enregistrer', exact: true })
+
+test('profil : « Voir comme les autres » vers /profile/<pseudo hérité encodé> ; bio « Bonjour », « 7 / 280 », « Enregistrer » → « Profil enregistré. », corps {bio} ; vidée → {bio: ""}, nulle en base', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  const name = `a%b x?y#z ${randomUUID().slice(-6)}`
+  sql(`update public.profiles set username = :'name' where id = :'uid'`, { name, uid })
+  await page.goto('/settings')
+  await expect(profile(page).getByRole('link', { name: 'Voir comme les autres' })).toHaveAttribute('href', `/profile/${encodeURIComponent(name)}`)
+  await expect(bioField(page)).toHaveValue('')
+  await expect(bioField(page)).toHaveAttribute('maxlength', '280')
+  await expect(saveBio(page)).toHaveAttribute('aria-disabled', 'true')
+  await bioField(page).fill('Bonjour')
+  await expect(profile(page).getByText('7 / 280', { exact: true })).toBeVisible()
+  let sent = patched(page)
+  await saveBio(page).click()
+  expect((await sent).postDataJSON()).toEqual({ bio: 'Bonjour' })
+  await expect(profile(page).getByRole('status').filter({ hasText: 'Profil enregistré.' })).toBeVisible()
+  expect(column(uid, 'bio')).toBe('Bonjour')
+  await expect(saveBio(page)).toHaveAttribute('aria-disabled', 'true')
+  await bioField(page).fill('')
+  await expect(profile(page).getByRole('status').filter({ hasText: 'Profil enregistré.' })).toHaveCount(0)
+  sent = patched(page)
+  await saveBio(page).click()
+  expect((await sent).postDataJSON()).toEqual({ bio: '' })
+  await expect(profile(page).getByRole('status').filter({ hasText: 'Profil enregistré.' })).toBeVisible()
+  expect(column(uid, 'bio')).toBe('<null>')
+})
+
+// « Profil public » : une seule case, celle des préférences (l'éditeur de /profile en avait une seconde, U2).
+test('profil public : décochée → faux ; refus → remise ; 500 sans r.fetch() → l\'alerte, relue décochée ; 500 après r.fetch() → l\'alerte, relue cochée', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  await page.goto('/settings')
+  const prefs = region(page, 'Préférences')
+  const box = prefs.getByRole('checkbox', { name: 'Profil public', exact: true })
+  await expect(box).toBeChecked()
+  await expect(box).toHaveAccessibleDescription('Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.')
+  const saved = prefsSaved(page)
+  await box.uncheck()
+  expect((await saved).request().postDataJSON()).toEqual({ is_public: false })
+  await expect.poll(() => column(uid, 'is_public')).toBe('false')
+
+  // Refus (4xx) : la case revient comme avant, le message du serveur en alerte.
+  const posts = (r: Route) => r.request().method() === 'POST'
+  await routeOnce(page, '**/api/settings/preferences', (r) => r.fulfill({ status: 403, json: { code: 'FORBIDDEN', error: 'Action interdite', message: 'Action interdite' } }), posts)
+  await box.click()
+  await expect(prefs.getByRole('alert')).toHaveText('Action interdite')
+  await expect(box).not.toBeChecked()
+
+  // Rien n'a atteint le serveur : relue décochée.
+  await routeOnce(page, '**/api/settings/preferences', (r) => r.fulfill({ status: 500 }), posts)
+  await box.click()
+  await expect(prefs.getByRole('alert')).toHaveText(UNSURE)
+  await expect(box).not.toBeChecked()
+  expect(column(uid, 'is_public')).toBe('false')
+
+  // Le serveur a enregistré, la réponse est perdue : relue cochée.
+  await routeOnce(page, '**/api/settings/preferences', async (r) => {
+    await r.fetch()
+    await r.fulfill({ status: 500 })
+  }, posts)
+  await box.click()
+  await expect(prefs.getByRole('alert')).toHaveText(UNSURE)
+  await expect(box).toBeChecked()
+  expect(column(uid, 'is_public')).toBe('true')
+})
+
+test('avatar au clavier : la copie à image et une copie du catalogue d\'essai « Sans image », non cliquable ; Entrée → « Avatar changé. », l\'image de B10 ; « Retirer l\'avatar » → plus d\'image, le focus sur « Changer l\'avatar »', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const copy = imageCopy(me)
+  const [plain] = giveCopies(me, 'C')
+  await page.goto('/settings')
+  const change = profile(page).getByRole('button', { name: 'Changer l\'avatar', exact: true })
+  const remove = profile(page).getByRole('button', { name: 'Retirer l\'avatar', exact: true })
+  await expect(change).toBeVisible()
+  await expect(profile(page).locator('img')).toHaveCount(0)
+  await expect(remove).toHaveCount(0)
+  await change.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
+  const card = dialog.getByRole('button', { name: titleOf(copy), exact: true })
+  await expect(card).toBeVisible()
+  const plainItem = dialog.getByRole('listitem').filter({ hasText: titleOf(plain) })
+  await expect(plainItem.getByText('Sans image', { exact: true })).toBeVisible()
+  await expect(plainItem.getByRole('button')).toHaveCount(0)
+  await expect(dialog.getByText('Sans image', { exact: true })).toHaveCount(1)
+  const sent = patched(page)
+  await card.focus()
+  await page.keyboard.press('Enter')
+  expect((await sent).postDataJSON()).toEqual({ avatar_user_card_id: copy })
+  await expect(toasts(page)).toContainText('Avatar changé.')
+  await expect(dialog).toHaveCount(0)
+  await expect(profile(page).locator('img')).toHaveAttribute('src', B10)
+  await expect(profile(page).locator('img')).toHaveAttribute('alt', '')
+  await expect(change).toBeFocused()
+  expect(column(me.uid, 'avatar_url')).toBe(B10)
+
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await expect(toasts(page)).toContainText('Avatar retiré.')
+  await expect(profile(page).locator('img')).toHaveCount(0)
+  await expect(remove).toHaveCount(0)
+  await expect(change).toBeFocused()
+  expect(column(me.uid, 'avatar_url')).toBe('<null>')
+})
+
+// Deux réponses perdues de suite, X puis Y : la clé gardée de X rejouerait sa réponse stockée (« Avatar changé. », la base restée à Y).
+test('avatar : X puis Y à la réponse perdue (l\'alerte dans la modale), puis X → X part sous une clé neuve et tient en base', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const [x, y] = [imageCopy(me), imageCopy(me)]
+  const keys: string[] = []
+  page.on('request', (r) => { if (r.method() === 'PATCH' && profileApi(new URL(r.url()))) keys.push(r.headers()['idempotency-key'] ?? '') })
+  const avatarOf = () => sql(`select coalesce(avatar_user_card_id::text, '<null>') from public.profiles where id = :'uid'`, { uid: me.uid })
+  // Le serveur écrit, la réponse se perd : issue inconnue, apiOnce garde la clé.
+  const lose = () => routeOnce(page, profileApi, async (r) => {
+    await r.fetch()
+    await r.abort()
+  }, isPatch)
+  await page.goto('/settings')
+  await profile(page).getByRole('button', { name: 'Changer l\'avatar', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
+  // « Annuler » sans aria-disabled : le choix précédent est fini.
+  const idle = () => expect(dialog.getByRole('button', { name: 'Annuler' })).not.toHaveAttribute('aria-disabled')
+  await lose()
+  await dialog.getByRole('button', { name: titleOf(x), exact: true }).click()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  await idle()
+  expect(avatarOf()).toBe(x)
+  await lose()
+  await dialog.getByRole('button', { name: titleOf(y), exact: true }).click()
+  await expect.poll(avatarOf).toBe(y)
+  await idle()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  await dialog.getByRole('button', { name: titleOf(x), exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(toasts(page)).toContainText('Avatar changé.')
+  expect(avatarOf()).toBe(x)
+  expect(keys).toHaveLength(3)
+  expect(new Set(keys).size).toBe(3)
+})
+
+// Corps JSON d'un 2xx sans sa clé (jamais rendu par nos routes) : une issue incertaine, jamais une page qui plante.
+test('bio : écriture à 2xx sans sa clé ({}) → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  await page.goto('/settings')
+  await routeOnce(page, profileApi, (r) => r.fulfill({ json: {} }), isPatch)
+  await bioField(page).fill('Bonjour')
+  await saveBio(page).click()
+  await expect(profile(page).getByRole('alert')).toHaveText(UNSURE)
+  await expect(page.locator('main h1')).toHaveText('Paramètres')
+})
+
+// PF17 : la page gardée par Activity relit la ligne du profil à chaque affichage.
+test('profil, réaffichage par Activity : bio changée pendant l\'absence → nouvelle lecture, la bio relue', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  await page.goto('/settings')
+  await expect(bioField(page)).toHaveValue('')
+  const nav = page.locator('nav a[href="/collection"]').first()
+  await hydrated(nav)
+  // Marqueur du document : un rechargement complet l'efface, et la page gardée par Activity avec lui.
+  await page.evaluate(() => void Object.assign(window, { __spa: true }))
+  await nav.click()
+  await expect(page).toHaveURL('/collection')
+  sql(`update public.profiles set bio = 'Relue au retour' where id = :'uid'`, { uid })
+  const read = rowRead(page)
+  await page.goBack()
+  await expect(page).toHaveURL('/settings')
+  expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
+  await read
+  await expect(bioField(page)).toHaveValue('Relue au retour')
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`profil : lecture de la ligne en échec (${label}) → l'alerte et « Réessayer » dans « Profil », data-ready, les préférences lues ; « Réessayer » → les champs, le focus sur le titre`, async ({ page, login }) => {
+    const { uid } = await login()
+    trash.push(uid)
+    await routeOnce(page, (u) => u.pathname === '/rest/v1/profiles', (r) => r.fulfill(reply))
+    await page.goto('/settings')
+    await expect(profile(page).getByRole('alert')).toBeVisible()
+    await expect(page.locator('section[aria-labelledby="settings-profile"][data-ready]')).toHaveCount(1)
+    await expect(bioField(page)).toHaveCount(0)
+    await expect(page.getByRole('checkbox', { name: 'Sons', exact: true })).toBeVisible()
+    await profile(page).getByRole('button', { name: 'Réessayer' }).click()
+    await expect(bioField(page)).toBeVisible()
+    await expect(pseudo(page)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Profil', exact: true })).toBeFocused()
+  })
+}
+
+test('/settings à 360 px, avatar et bio de 280 posés : aucun défilement horizontal, ni dans le sélecteur ; sommaire en onglets qui défilent seuls ; boutons du profil d\'au moins 44 px', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const copy = imageCopy(me)
+  sql(`update public.profiles p set avatar_user_card_id = uc.id, avatar_url = k.image_url, bio = :'bio'
+from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy' and p.id = :'uid'`, { copy, uid: me.uid, bio: 'b'.repeat(280) })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/settings')
+  await page.locator(READY).waitFor()
+  await expect(profile(page).locator('img')).toBeVisible()
+  await noSideScroll(page)
+  const targets = profile(page).getByRole('button').or(profile(page).getByRole('link')).or(sommaire(page).getByRole('link'))
+  // Voir comme les autres, Changer l'avatar, Retirer l'avatar, Enregistrer le pseudo, Enregistrer ; les sept ancres du sommaire.
+  await expect(targets).toHaveCount(12)
+  for (const target of await targets.all()) {
+    const box = (await target.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  }
+  await profile(page).getByRole('button', { name: 'Changer l\'avatar' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
+  await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
 })

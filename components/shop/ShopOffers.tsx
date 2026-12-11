@@ -13,19 +13,22 @@ type Props = {
   onPortal: () => void
 }
 
-// Les deux offres de la boutique (G21), présentation pure : les avantages Pro viennent des seules règles de wm.config (D:629), jamais d'un texte en dur.
+// Avantages Pro, lus des seules règles de wm.config (D:629), jamais d'un texte en dur : la boutique et « Abonnement » de /settings.
+export const proPerks = (rules: ShopState['rules']): string[] => [
+  `Un paquet ${every(rules.pack_period_s.pro)} au lieu de ${every(rules.pack_period_s.free)}`,
+  `Un paquet Pro de ${formatInt(rules.pro_daily_size)} cartes chaque jour, sans aucune commune`,
+  `${formatInt(rules.max_concurrent_auctions.pro)} ventes en même temps au lieu de ${formatInt(rules.max_concurrent_auctions.free)}`,
+  `L'historique détaillé des ventes sur ${formatInt(rules.sales_detail_days)} jours`,
+  `${formatInt(rules.battle_quota.pro)} défis de bataille par jour au lieu de ${formatInt(rules.battle_quota.free)}`,
+]
+
+// Les deux offres de la boutique (G21), présentation pure ; les avantages Pro : proPerks.
 export function ShopOffers({ state, busy, error, onBuy, onPortal }: Props) {
   const { rules, me, maintenance } = state
   const price = formatPrice(SHOP.pro_monthly.cents)
   const wbPrice = formatPrice(SHOP.wb_2500.cents)
   const wb = formatInt(rules.wb_2500)
-  const perks = [
-    `Un paquet ${every(rules.pack_period_s.pro)} au lieu de ${every(rules.pack_period_s.free)}`,
-    `Un paquet Pro de ${formatInt(rules.pro_daily_size)} cartes chaque jour, sans aucune commune`,
-    `${formatInt(rules.max_concurrent_auctions.pro)} ventes en même temps au lieu de ${formatInt(rules.max_concurrent_auctions.free)}`,
-    `L'historique détaillé des ventes sur ${formatInt(rules.sales_detail_days)} jours`,
-    `${formatInt(rules.battle_quota.pro)} défis de bataille par jour au lieu de ${formatInt(rules.battle_quota.free)}`,
-  ]
+  const perks = proPerks(rules)
   // Un abonnement non terminal (même impayé) se gère au Portail : un second Checkout serait refusé (G9).
   const managed = me.subscription !== null && !['canceled', 'incomplete_expired'].includes(me.subscription.status)
   const locked = busy !== null || maintenance

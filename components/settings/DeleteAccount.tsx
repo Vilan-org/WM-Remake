@@ -1,9 +1,11 @@
 'use client'
 
+import { Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { danger, ghost } from '@/components/ui/button'
-import { Modal } from '@/components/ui/Modal'
-import { Section } from '@/components/ui/Section'
+import { PrefRow } from '@/components/settings/PrefRow'
+import { dangerLine, quiet } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
+import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { pushState, unsubscribePush } from '@/lib/push-browser'
@@ -14,7 +16,7 @@ const CONSEQUENCES = [
   'Tu perds l\'accès au compte, ta collection et tes wikibidous.',
   'Tes ventes en cours, tes mises et tes échanges en attente sont annulés.',
   'Tes batailles commencées sont perdues, celles qui n\'ont pas commencé sont annulées.',
-  'Si tu diriges une guilde, son membre le plus ancien devient chef ; si tu en es le seul membre, elle est dissoute.',
+  'Si tu diriges une guilde, son membre le plus ancien devient chef\u202f; si tu en es le seul membre, elle est dissoute.',
   'Tes messages restent visibles chez tes interlocuteurs, sous le nom « Joueur supprimé ».',
   'Télécharge tes données avant, si tu veux les garder.',
 ]
@@ -24,18 +26,30 @@ const STRIPE_CANCEL = 'Ton abonnement Pro sera résilié tout de suite, sans rem
 const PENDING_MS = 5000
 const STRIPE_PENDING = 'La résiliation de ton abonnement sera terminée par l\'équipe.'
 
-// « Supprimer mon compte » (G1) : irréversible, confirmé par la saisie du pseudo (S:81).
+// « Supprimer mon compte » (G1), zone de départ de « Déconnexion et compte » de /settings (M .danger-zone, ancre settings-delete) :
+// irréversible, confirmé par la saisie du pseudo (S:81) ; les conséquences restent dites avant la modale.
 export function DeleteAccount({ username }: { username: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <Section id="settings-delete" title="Supprimer mon compte">
-      <p className="text-sm font-medium">La suppression est immédiate et définitive.</p>
-      <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--color-foreground)]/70">
+    <div className="mt-2 rounded-[14px] border border-red-400/35 bg-red-400/5 px-4 py-1 max-md:px-3.5">
+      <PrefRow
+        icon={Trash2}
+        tone="bg-red-400/12 text-red-300"
+        heading="settings-delete"
+        title="Supprimer mon compte"
+        hint="La suppression est immédiate et définitive."
+        wide
+      >
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={dangerLine}>
+          <Trash2 aria-hidden="true" className="size-[18px] shrink-0" />
+          Supprimer mon compte
+        </button>
+      </PrefRow>
+      <ul className="list-disc space-y-1 pb-3 pl-5 text-[13px] text-[var(--color-foreground)]/70 md:ml-[54px]">
         {CONSEQUENCES.map((c) => <li key={c}>{c}</li>)}
       </ul>
-      <button type="button" onClick={() => setOpen(true)} className={`${danger} justify-center self-start`}>Supprimer mon compte</button>
       {open && <ConfirmModal username={username} onClose={() => setOpen(false)} />}
-    </Section>
+    </div>
   )
 }
 
@@ -88,12 +102,28 @@ function ConfirmModal({ username, onClose }: { username: string; onClose: () => 
     window.location.replace('/login')
   }
 
+  // Boîte « jeu » (M .dlg-supprimer) : feuille du bas au téléphone ; « Supprimer définitivement », dans le pied, soumet le formulaire (form).
   return (
-    <Modal onClose={close} labelledBy={`${id}-title`} className="card-frame relative w-full max-w-md animate-fade-in-up space-y-4 p-6 max-h-[90vh] overflow-y-auto">
-      <h2 id={`${id}-title`} className="text-xl font-bold">Supprimer ton compte ?</h2>
+    <SheetDialog
+      onClose={close}
+      icon={Trash2}
+      title={'Supprimer ton compte\u202f?'}
+      closeLabel="Fermer sans supprimer"
+      narrow
+      body="space-y-4"
+      footer={(
+        <>
+          <button type="button" aria-disabled={busy} onClick={close} className={quiet}>Annuler</button>
+          <button type="submit" form={`${id}-form`} aria-disabled={!matches || busy} className={dangerLine}>
+            <Trash2 aria-hidden="true" className="size-[18px] shrink-0" />
+            Supprimer définitivement
+          </button>
+        </>
+      )}
+    >
       {subscribed && <p className="text-sm font-medium">{STRIPE_CANCEL}</p>}
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="space-y-1">
+      <form id={`${id}-form`} onSubmit={submit} noValidate className="space-y-4">
+        <div className="space-y-2">
           <label htmlFor={`${id}-name`} className="text-sm font-semibold">Tape ton pseudo pour confirmer</label>
           <input
             ref={input}
@@ -102,15 +132,11 @@ function ConfirmModal({ username, onClose }: { username: string; onClose: () => 
             autoComplete="off"
             readOnly={busy}
             onChange={(e) => { setTyped(e.target.value); setError(null) }}
-            className="block w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm"
+            className={`${control} block w-full py-2.5`}
           />
         </div>
         {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-3">
-          <button type="submit" aria-disabled={!matches || busy} className={danger}>Supprimer définitivement</button>
-          <button type="button" aria-disabled={busy} onClick={close} className={ghost}>Annuler</button>
-        </div>
       </form>
-    </Modal>
+    </SheetDialog>
   )
 }

@@ -31,6 +31,13 @@ insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity
 select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards where id = :'card' returning id`,
 { uid: u.uid, title: `Zz image e2e ${randomUUID().slice(-12)} z` })
 
+// Titre de la carte d'une copie (nom de son bouton dans les sélecteurs de carte).
+export const titleOf = (copy: string): string =>
+  sql(`select k.wikipedia_title from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy'`, { copy })
+
+// Région des toasts (components/ui/toast.ts).
+export const toasts = (page: Page): Locator => page.locator('#wm-toasts')
+
 // Amis par SQL (P20) : une ligne accepted, `a` demandeur ; renvoie son id.
 export const befriend = (a: User, b: User): string =>
   sql(`insert into public.friendships (requester_id, addressee_id, status) values (:'a', :'b', 'accepted') returning id`, { a: a.uid, b: b.uid })

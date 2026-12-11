@@ -194,6 +194,23 @@ test('mobile : « Se déconnecter » en échec après la fermeture du menu : le 
   await expect(sheet.getByRole('button', { name: 'Se déconnecter' })).not.toHaveAttribute('aria-disabled')
 })
 
+test('mobile : un échec de « Se déconnecter » déjà vu n\'est plus redit à la réouverture du menu', async ({ page, login }) => {
+  await login(); await page.setViewportSize({ width: 390, height: 664 })
+  await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
+  await page.goto('/pulls')
+  const more = page.getByRole('button', { name: 'Menu' })
+  await hydrated(more)
+  await more.click()
+  const sheet = page.getByRole('dialog', { name: 'Menu' })
+  await sheet.getByRole('button', { name: 'Se déconnecter' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('La déconnexion a échoué, réessaie.')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await more.click()
+  await expect(sheet.getByRole('button', { name: 'Se déconnecter' })).toBeVisible()
+  await expect(sheet.getByRole('alert')).toHaveCount(0)
+})
+
 test.describe('chaque page a son h1', () => {
   for (const [href, , , title] of NAV) {
     test(href, async ({ page, login }) => {

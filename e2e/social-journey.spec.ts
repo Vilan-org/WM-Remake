@@ -118,14 +118,15 @@ where sender_id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: uids.join
     await bp.goto('/pulls')
     await expect(badge(bp)).toHaveText('1')
 
-    // 7. A : avatar I, puis Z à l'emplacement 1 de la vitrine.
-    await ap.goto('/profile')
-    await ready(ap)
-    await press(region(ap, 'Avatar').getByRole('button', { name: 'Changer l\'avatar', exact: true }))
+    // 7. A : avatar I dans /settings (E11), puis Z à l'emplacement 1 de la vitrine de /profile.
+    await ap.goto('/settings')
+    await press(region(ap, 'Profil').getByRole('button', { name: 'Changer l\'avatar', exact: true }))
     const avatars = ap.getByRole('dialog', { name: 'Choisir ton avatar' })
     await press(avatars.getByRole('button', { name: I, exact: true }))
     await expect(toasts(ap)).toContainText('Avatar changé.')
     await expect(avatars).toHaveCount(0)
+    await ap.goto('/profile')
+    await ready(ap)
     await press(ap.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1', exact: true }))
     const cards = ap.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
     await press(cards.getByRole('button', { name: Z, exact: true }))

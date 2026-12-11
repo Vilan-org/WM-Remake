@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, Ref } from 'react'
 
 // Champ requis, nommé comme son id ; l'erreur éventuelle est annoncée et reliée au champ.
 export function Field({ id, label, error, ...input }: { id: string; label: string; error?: string | null } & ComponentProps<'input'>) {
@@ -21,9 +21,10 @@ export function Field({ id, label, error, ...input }: { id: string; label: strin
   )
 }
 
-export function FormError({ id, children }: { id?: string; children: string }) {
+// ref : l'alerte, que l'appelant ramène à l'écran (useRevealAlert, lib/sign-out.ts).
+export function FormError({ id, ref, children }: { id?: string; ref?: Ref<HTMLParagraphElement>; children: string }) {
   return (
-    <p id={id} role="alert" className="text-sm text-red-300">
+    <p ref={ref} id={id} role="alert" className="text-sm text-red-300">
       {children}
     </p>
   )

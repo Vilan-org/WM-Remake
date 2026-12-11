@@ -1,16 +1,20 @@
 'use client'
 
+import { Check, ExternalLink, Sparkles } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { SECTIONS } from '@/components/settings/sections'
+import { proPerks } from '@/components/shop/ShopOffers'
 import { useShop } from '@/components/shop/ShopProvider'
-import { ghost, primary } from '@/components/ui/button'
+import { line, proLine } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { api, userMessage } from '@/lib/api'
-import { liveSubscription, PORTAL_FAILED, stripeUrl, type ShopState } from '@/lib/shop'
+import { formatPrice, liveSubscription, PORTAL_FAILED, SHOP, stripeUrl, type ShopState } from '@/lib/shop'
 
 type Me = ShopState['me']
 
-const PAST_DUE = 'Le dernier paiement a échoué : ton abonnement Pro est suspendu. Mets à jour ton moyen de paiement.'
+const PAST_DUE = 'Le dernier paiement a échoué\u00a0: ton abonnement Pro est suspendu. Mets à jour ton moyen de paiement.'
 
 // 2xx sans `me` lisible : une lecture en échec.
 const readMe = (r: ShopState | null): Me | null => {
@@ -33,14 +37,15 @@ export function statusText(me: Me): string {
   // cancel_at : fin fixée à une date (Portail, API), prioritaire ; sinon la fin de période (G20).
   if (s.cancel_at_period_end || s.cancel_at) {
     const until = dateFr(s.cancel_at) ?? end
-    return `Abonnement Pro résilié : tu restes Pro ${until ? `jusqu'au ${until}` : 'jusqu\'à la fin de la période'}.`
+    return `Abonnement Pro résilié\u00a0: tu restes Pro ${until ? `jusqu'au ${until}` : 'jusqu\'à la fin de la période'}.`
   }
   return `Abonnement Pro actif.${end ? ` Prochain renouvellement le ${end}.` : ''}`
 }
 
 // « Abonnement » de /settings : statut lu de /api/shop (lecture propre à la section, relue au retour du Portail), Portail de Stripe (G21).
+// Bloc violet de la boutique (M .set-pro .shop-pro) : prix, statut, avantages lus des règles de la coquille (proPerks de la boutique), actions.
 export function Subscription() {
-  const { openShop } = useShop()
+  const { openShop, state } = useShop()
   // null : en lecture ; false : lecture en échec.
   const [me, setMe] = useState<Me | null | false>(null)
   const [busy, setBusy] = useState(false)
@@ -80,7 +85,7 @@ export function Subscription() {
 
   // « Réessayer » disparaît avec l'erreur : le focus attend sur le titre.
   const retry = () => {
-    document.getElementById('settings-subscription')?.focus()
+    document.getElementById(SECTIONS.subscription.id)?.focus()
     setMe(null)
     read(false)
   }
@@ -101,26 +106,52 @@ export function Subscription() {
     }
   }
 
+  // Rien à gérer ni d'avantages de l'équipe : l'offre de la boutique.
+  const offer = !!me && !liveSubscription(me.subscription) && !me.is_vip
   return (
-    <Section id="settings-subscription" title="Abonnement" ready={me !== null}>
+    <Section {...SECTIONS.subscription} ready={me !== null}>
       {me === null ? (
         <Loading label="Chargement de l'abonnement" />
       ) : me === false ? (
         <ReadError onRetry={retry}>Ton abonnement n&apos;a pas pu être chargé.</ReadError>
       ) : (
-        <>
-          <p className="text-sm font-medium">{statusText(me)}</p>
-          {!liveSubscription(me.subscription) && !me.is_vip && (
-            <button type="button" onClick={openShop} className={`${primary} justify-center self-start`}>Voir l&apos;abonnement</button>
+        <div className="space-y-3.5 rounded-2xl border border-violet-400/40 bg-violet-500/10 p-4 max-md:p-3.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <ProBadge />
+            <p className="text-sm font-semibold">{statusText(me)}</p>
+            <p className="ml-auto text-sm text-[var(--color-foreground)]/70">
+              <span className="font-[family-name:var(--font-heading)] text-lg font-extrabold text-[var(--color-foreground)]">{formatPrice(SHOP.pro_monthly.cents)}</span> par mois
+            </p>
+          </div>
+          {state && (
+            <ul className="grid gap-x-6 gap-y-1.5 text-sm md:grid-cols-2">
+              {proPerks(state.rules).map((p) => (
+                <li key={p} className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-violet-300" />{p}</li>
+              ))}
+            </ul>
           )}
-          {me.has_customer && (
-            <button type="button" aria-disabled={busy || undefined} onClick={() => void portal()} className={`${ghost} justify-center self-start`}>
-              Gérer mon abonnement
-            </button>
+          {(offer || me.has_customer) && (
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+              {offer && (
+                <button type="button" aria-haspopup="dialog" onClick={openShop} className={proLine}>
+                  <Sparkles aria-hidden="true" className="size-[18px] shrink-0" />
+                  Voir l&apos;abonnement
+                </button>
+              )}
+              {me.has_customer && (
+                <button type="button" aria-disabled={busy || undefined} onClick={() => void portal()} className={`${line} bg-black/30`}>
+                  <ExternalLink aria-hidden="true" className="size-[18px] shrink-0" />
+                  Gérer mon abonnement
+                </button>
+              )}
+              <p className="flex-[1_1_260px] text-[13px] text-[var(--color-foreground)]/70">
+                {me.has_customer ? 'Factures, moyen de paiement et résiliation\u00a0: sur la page sécurisée de Stripe.' : 'Paiement par carte, via Stripe.'}
+              </p>
+            </div>
           )}
-          <p role="status" className="text-sm text-[var(--color-foreground)]/70">{busy ? 'Redirection vers Stripe…' : ''}</p>
+          <p role="status" className="text-sm text-[var(--color-foreground)]/70 empty:absolute">{busy ? 'Redirection vers Stripe…' : ''}</p>
           {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
-        </>
+        </div>
       )}
     </Section>
   )

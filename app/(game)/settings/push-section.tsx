@@ -1,10 +1,18 @@
 'use client'
 
+import { Bell, BellOff, Smartphone } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { ghost as ghostBase } from '@/components/ui/button'
+import { SwitchRow } from '@/components/settings/PrefRow'
+import { SECTIONS } from '@/components/settings/sections'
+import { navEntry } from '@/components/shell/nav'
+import { Badge } from '@/components/ui/Badge'
+import { line } from '@/components/ui/button'
+import { pic } from '@/components/ui/panel'
+import { fieldHint } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { brand } from '@/lib/brand'
 import { PUSH_FAMILIES } from '@/lib/notification-view'
 import { pushState, subscribePush, unsubscribePush } from '@/lib/push-browser'
 
@@ -16,15 +24,21 @@ const PREFS = '/api/settings/notifications' as const
 const SUBSCRIBE = '/api/push/subscribe' as const
 const FAILED = 'L\'activation a échoué, réessaie.'
 const NOT_DONE = 'L\'action n\'a pas abouti.'
-const ghost = `${ghostBase} justify-center gap-2 self-start`
-const hint = 'text-sm text-[var(--color-foreground)]/70'
+// Icône de chaque famille : celle de sa page dans la navigation.
+const ICON = { Messages: navEntry('/dms').icon, Échanges: navEntry('/trades').icon, Amis: navEntry('/friends').icon, Marché: navEntry('/marketplace').icon }
 
 // État de l'appareil, en role="status" et jamais en alerte : sans stub, la CI (chromium-headless-shell) voit « bloquées ».
 const deviceText = (v: View) =>
   v.device === 'unsupported' ? 'Ton navigateur ne gère pas les notifications push.'
-  : v.device === 'denied' ? 'Les notifications sont bloquées pour ce site : autorise-les dans les réglages de ton navigateur.'
+  : v.device === 'denied' ? 'Les notifications sont bloquées pour ce site\u00a0: autorise-les dans les réglages de ton navigateur.'
   : !v.vapid_public ? 'Les notifications push ne sont pas disponibles pour l\'instant.'
   : v.device === 'on' ? 'Notifications activées sur cet appareil.' : ''
+// Pastille d'état de l'encart (M .push .badge), le même état en un mot.
+const deviceBadge = (v: View) =>
+  v.device === 'on' && v.vapid_public ? <Badge tone="accent">Activées</Badge>
+  : v.device === 'denied' ? <Badge tone="alert">Bloquées</Badge>
+  : v.device === 'unsupported' || !v.vapid_public ? <Badge tone="neutral">Indisponibles</Badge>
+  : <Badge tone="neutral">Désactivées</Badge>
 // État affiché auquel s'attache une alerte : elle tombe quand il change.
 const shownAt = (v: View) => `${v.device}|${v.push_types.join()}`
 // 2xx sans `push_types` lisible (api() rend null pour un corps illisible) : une lecture en échec.
@@ -91,7 +105,7 @@ export function PushSection() {
 
   // « Réessayer » disparaît avec l'erreur : le focus attend sur le titre.
   function retry() {
-    document.getElementById('settings-notifications')?.focus()
+    document.getElementById(SECTIONS.notifications.id)?.focus()
     setFailure(null)
     setView(null)
     void read()
@@ -127,7 +141,7 @@ export function PushSection() {
     try {
       sub = await subscribePush(view.vapid_public)
       if (!sub) {
-        document.getElementById('settings-notifications')?.focus()
+        document.getElementById(SECTIONS.notifications.id)?.focus()
         return show({ ...view, device: 'denied' }, null)
       }
       await send(sub)
@@ -156,44 +170,57 @@ export function PushSection() {
   // Sans famille, « Activer » attend (B17) ; un seul bouton, renommé : le focus le suit d'un état à l'autre.
   const empty = !!view && view.device === 'off' && !view.push_types.length
   return (
-    <Section id="settings-notifications" title="Notifications" ready={view !== null}>
+    <Section {...SECTIONS.notifications} ready={view !== null}>
       {view === null ? (
         <Loading label="Chargement des notifications push" />
       ) : view === false ? (
         <ReadError onRetry={retry}>Tes notifications n&apos;ont pas pu être chargées.</ReadError>
       ) : (
         <>
-          <ul>
-            {PUSH_FAMILIES.map(({ label, types }) => (
-              <li key={label}>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
-                  <input
-                    type="checkbox"
+          {/* Encart de l'appareil (M .push) : son état, le consentement, « Activer » ou « Désactiver ». */}
+          <div className="grid items-center gap-3.5 rounded-[14px] bg-[var(--color-surface-light)] p-4 max-md:p-3.5 md:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <span aria-hidden="true" className={`${pic} bg-[var(--color-surface)] text-[var(--color-accent-light)] max-md:hidden`}>
+              <Smartphone className="size-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-snug font-semibold">Notifications sur cet appareil{deviceBadge(view)}</p>
+              <p className="text-[13px] leading-snug text-[var(--color-foreground)]/70">
+                {`Une alerte même quand ${brand.name} est fermé. Ton navigateur te demandera ton accord, et tu pourras les couper ici à tout moment.`}
+              </p>
+              <p role="status" className="text-sm empty:absolute">{deviceText(view)}</p>
+            </div>
+            {view.vapid_public && (view.device === 'on' || view.device === 'off') && (
+              <button
+                type="button"
+                aria-disabled={busy || empty || undefined}
+                aria-describedby={empty ? `${id}-first` : undefined}
+                onClick={() => void (view.device === 'on' ? deactivate() : activate())}
+                className={line}
+              >
+                {view.device === 'on' ? <BellOff aria-hidden="true" className="size-[18px] shrink-0" /> : <Bell aria-hidden="true" className="size-[18px] shrink-0" />}
+                {view.device === 'on' ? 'Désactiver sur cet appareil' : 'Activer sur cet appareil'}
+              </button>
+            )}
+          </div>
+          {empty && view.vapid_public && <p id={`${id}-first`} className={fieldHint}>Coche d&apos;abord au moins une famille.</p>}
+          {failure?.at === shownAt(view) && <p role="alert" className="text-sm font-medium text-red-400">{failure.text}</p>}
+          <div>
+            <p id={`${id}-topics`} className="text-[11.5px] leading-4 font-semibold tracking-[0.07em] text-[var(--color-foreground)]/60 uppercase">Me prévenir pour</p>
+            <ul aria-labelledby={`${id}-topics`} className="divide-y divide-[var(--color-border)]">
+              {PUSH_FAMILIES.map(({ label, types }) => (
+                <li key={label}>
+                  <SwitchRow
+                    icon={ICON[label]}
+                    label={label}
                     checked={types.every((t) => list.includes(t))}
                     aria-disabled={busy || undefined}
                     onChange={(e) => void toggle(types, e.target.checked)}
-                    className="size-5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
                   />
-                  {label}
-                </label>
-              </li>
-            ))}
-          </ul>
-          <p className={hint}>Ces choix valent pour tous tes appareils.</p>
-          <p role="status" className="text-sm">{deviceText(view)}</p>
-          {view.vapid_public && (view.device === 'on' || view.device === 'off') && (
-            <button
-              type="button"
-              aria-disabled={busy || empty || undefined}
-              aria-describedby={empty ? `${id}-first` : undefined}
-              onClick={() => void (view.device === 'on' ? deactivate() : activate())}
-              className={ghost}
-            >
-              {view.device === 'on' ? 'Désactiver sur cet appareil' : 'Activer sur cet appareil'}
-            </button>
-          )}
-          {empty && view.vapid_public && <p id={`${id}-first`} className={hint}>Coche d&apos;abord au moins une famille.</p>}
-          {failure?.at === shownAt(view) && <p role="alert" className="text-sm font-medium text-red-400">{failure.text}</p>}
+                </li>
+              ))}
+            </ul>
+            <p className={fieldHint}>Ces choix valent pour tous tes appareils.</p>
+          </div>
         </>
       )}
     </Section>

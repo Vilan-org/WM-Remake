@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiOnce } from '@/lib/api'
 import { pushState, unsubscribePush } from '@/lib/push-browser'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -25,7 +25,8 @@ export async function signOut(): Promise<void> {
 }
 
 // Bouton « Se déconnecter » (/settings, menu d'avatar) : une demande à la fois ; l'échec est un texte à poser à côté du bouton (FormError,
-// role=alert), jamais un toast : sous le <dialog> modal du menu, la région des toasts est inerte et cachée par le voile.
+// role=alert), jamais un toast : sous le <dialog> modal du menu, la région des toasts est inerte et cachée par le voile. clear : l'échec
+// déjà vu oublié (menu refermé sans demande en vol).
 export function useSignOut() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,5 +41,16 @@ export function useSignOut() {
       setError(SIGN_OUT_FAILED)
     }
   }
-  return { pending, error, run }
+  return { pending, error, run, clear: () => setError(null) }
+}
+
+// L'échec s'ajoute sous le bouton, parfois au bas de la zone qui défile (feuille du menu, main de /settings) : ramené à l'écran. À appeler
+// après l'effet qui ouvre la zone (showModal de la feuille), qui doit l'avoir rendue visible ; ref : l'alerte (FormError), ou son
+// enveloppe quand une marge doit la suivre (sans elle, un arrondi de défilement en rogne une fraction de pixel).
+export function useRevealAlert<T extends HTMLElement = HTMLParagraphElement>(error: string | null) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (error) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
+  return ref
 }
