@@ -341,14 +341,16 @@ test('« Pas encore à moi » : les cartes possédées sortent, total inconnu ; 
   await expect(grid(page)).toHaveAttribute('aria-busy', 'false')
   await expect(opener(page, title(1))).toHaveCount(0)
   await expect(cards(page).locator('div.absolute.top-2.left-2')).toHaveText([...Array(5).fill('L'), ...Array(24).fill('UR'), ...Array(21).fill('SR')])
-  // Lecture par joueur sans total (wm.cards_list) : le bandeau de la recherche, sans total ni décompte.
-  await expect(page.getByText('Recherche active : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
+  // Lecture par joueur sans total (wm.cards_list) : un bandeau sans total ni décompte, qui ne parle pas d'une recherche absente.
+  await expect(page.getByText('Cartes qui te manquent : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^Recherche active/)).toHaveCount(0)
   expect(asked.at(-1)).toBe('?page=0&sort=rarity&missing=1')
 
   // Recherche dont toutes les cartes sont à moi : rien à montrer ; « Voir les cartes » lève « Pas encore à moi » et garde la recherche.
   await page.getByRole('searchbox', { name: 'Rechercher une carte' }).fill('0001')
   await page.getByRole('button', { name: 'Rechercher', exact: true }).click()
   await expect(page.getByText('Pas de carte à montrer ici', { exact: true })).toBeVisible()
+  await expect(page.getByText('Recherche active : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
   await expect(page.getByText('Aucune carte qui te manque ne correspond à ces filtres.', { exact: true })).toBeVisible()
   await expect(cards(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Voir les cartes', exact: true }).click()
@@ -396,7 +398,14 @@ test('360 px : sans défilement horizontal, outils et signets de 44 px', async (
   await page.goto('/global-collection')
   await expect(cards(page)).toHaveCount(50)
   await expect(header(page).locator('li').first()).toContainText('à toi')
+  // Les six raretés entières à l'écran : aucune rangée à faire défiler sans élément focalisable (axe à 360 px : a11y.spec.ts).
+  for (const li of await header(page).locator('li').all()) await expect(li).toBeInViewport({ ratio: 1 })
   await noSideScroll(page)
+  // Rangée des filtres défilée jusqu'au bout : la dernière pastille sort de la zone estompée par le masque (les 15 % de droite).
+  const row = page.getByRole('button', { name: 'Pas encore à moi', exact: true }).locator('..')
+  await row.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+  const [r, last] = [(await row.boundingBox())!, (await page.getByRole('button', { name: 'C', exact: true }).boundingBox())!]
+  expect(last.x + last.width).toBeLessThanOrEqual(r.x + r.width * 0.85)
   const name = (await cards(page).first().locator('h3').textContent())!
   for (const b of [
     page.getByRole('button', { name: 'Rechercher', exact: true }), page.getByRole('combobox', { name: 'Trier les cartes' }),

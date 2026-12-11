@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { MarketPanel } from '@/components/market/MarketPanel'
 import { Gain } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
+import { pic } from '@/components/ui/panel'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
@@ -385,7 +386,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
               aria-labelledby={`${id}-discard`}
               className="mt-auto flex flex-wrap items-center gap-3 rounded-xl border border-red-400/45 bg-red-400/[0.07] p-3"
             >
-              <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-red-400/15 text-red-300">
+              <span aria-hidden="true" className={`${pic} bg-red-400/15 text-red-300`}>
                 <TriangleAlert className="size-5" />
               </span>
               <div className="min-w-0 flex-1 basis-56">

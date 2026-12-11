@@ -6,6 +6,7 @@ import { HowItWorks } from '@/components/packs/HowItWorks'
 import { PackArt } from '@/components/packs/PackArt'
 import { useShop } from '@/components/shop/ShopProvider'
 import { line, play, playOff } from '@/components/ui/button'
+import { pic } from '@/components/ui/panel'
 import { serverNow, subscribeClock } from '@/lib/clock'
 import { cartes, every, formatCountdown, formatInt } from '@/lib/format'
 
@@ -137,7 +138,7 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
           bandeau de M (.refill), rendu sans « Recharger » (E18, V8). */}
       <div className={notice ? 'stock-notice' : 'contents'}>
         {notice && (
-          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--color-coin)]/15 text-[var(--color-coin)]">
+          <span aria-hidden="true" className={`${pic} bg-[var(--color-coin)]/15 text-[var(--color-coin)]`}>
             <Puzzle className="size-5" />
           </span>
         )}

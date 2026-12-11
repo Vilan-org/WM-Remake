@@ -10,6 +10,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { Badge, RarityTag } from '@/components/ui/Badge'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { Loading } from '@/components/ui/Loading'
+import { picAccent } from '@/components/ui/panel'
 import { api } from '@/lib/api'
 import { every, formatInt } from '@/lib/format'
 import { RARITY, threshold } from '@/lib/rarity'
@@ -23,7 +24,7 @@ const NOTE = 'flex items-start gap-2.5 rounded-[14px] border border-[var(--color
 function Tile({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
     <li className="grid content-start gap-2.5 rounded-[14px] bg-[var(--color-surface-light)] p-3.5 max-sm:grid-cols-[40px_1fr] max-sm:items-center max-sm:p-3">
-      <span aria-hidden="true" className="grid size-10 place-items-center rounded-xl bg-[var(--color-accent)]/10 text-[var(--color-accent-light)]">
+      <span aria-hidden="true" className={picAccent}>
         <Icon className="size-5" />
       </span>
       <span>

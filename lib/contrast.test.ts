@@ -210,6 +210,12 @@ describe('paramètres et catalogue', () => {
     ['aide sous un champ ou une case, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
     ['bouton principal inactif, /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+  // Signet d'une carte du catalogue (Card.tsx, PASTILLE) : pastille de la page à 75 % sur l'image, au pire sur du blanc ; icône
+  // (non textuelle, WCAG 1.4.11) blanche au repos, émeraude claire une fois pressée.
+  it('icône du signet sur sa pastille, au repos et pressée ≥ 3:1', () => {
+    const pastille = over(resolve('--color-background'), 0.75, '#ffffff')
+    for (const c of ['#ffffff', '--color-accent-light']) expect(contrast(resolve(c), pastille)).toBeGreaterThanOrEqual(3)
+  })
   it('case cochée (accent natif) sur le panneau ≥ 3:1, onglet actif (accent sur la page) ≥ 4,5:1', () => {
     expect(contrast(resolve('--color-accent'), resolve('--color-surface'))).toBeGreaterThanOrEqual(3)
     expect(contrast(resolve('--color-accent'), resolve('--color-background'))).toBeGreaterThanOrEqual(4.5)

@@ -4,6 +4,7 @@ import { Clock, Layers, Library, Sparkles, Star, Trophy, type LucideIcon } from 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Card } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
+import { bandeau } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
 import { carteWord, formatAgo, formatInt, frenchSpaces } from '@/lib/format'
@@ -67,7 +68,7 @@ export function CollectionProgress({ version, since }: Props) {
       tabIndex={-1}
       aria-labelledby={`${id}-t`}
       data-ready={data || failed ? '' : undefined}
-      className="card-frame panel grid items-center gap-x-7 gap-y-3 outline-none max-md:px-3.5 max-md:py-3 md:grid-cols-[auto_minmax(0,1fr)] min-[73.75rem]:grid-cols-[auto_minmax(0,1fr)_auto]"
+      className={`${bandeau} gap-x-7 outline-none md:grid-cols-[auto_minmax(0,1fr)] min-[73.75rem]:grid-cols-[auto_minmax(0,1fr)_auto]`}
     >
       <h2 id={`${id}-t`} className="sr-only">Ta progression</h2>
       {failed ? (

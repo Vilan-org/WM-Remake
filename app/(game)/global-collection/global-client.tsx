@@ -7,11 +7,12 @@ import { CardModal, type CatalogCard } from '@/components/card/CardModal'
 import { useShop } from '@/components/shop/ShopProvider'
 import { RarityTag } from '@/components/ui/Badge'
 import { iconBtn, line, pressed } from '@/components/ui/button'
-import { EmptyIcon } from '@/components/ui/Empty'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldInput } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
 import { PageOf, Pagination } from '@/components/ui/Pagination'
+import { bandeau, picAccent } from '@/components/ui/panel'
 import { RarityChips } from '@/components/ui/RarityChips'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
@@ -61,7 +62,7 @@ export function GlobalClient() {
   const query = sp.toString()
   const key = `${query}#${reload}`
 
-  const [data, setData] = useState<(CardsPage & { key: string; page: number }) | null>(null)
+  const [data, setData] = useState<(CardsPage & { key: string; page: number; q: string }) | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [open, setOpen] = useState<CatalogCard | null>(null)
   // undefined : lecture en cours ; null : en échec, aucun « à toi » (jamais un 0 inventé).
@@ -84,6 +85,8 @@ export function GlobalClient() {
   // stale : la grille affichée n'est pas celle de la requête courante (relecture en cours ou en échec).
   const stale = data?.key !== key
   const filtered = !!(q || rarity.length || missing)
+  // Raretés du bandeau servies (wm.cards_list) : ni recherche, ni liste de souhaits, ni « Pas encore à moi ».
+  const counted = !q && !wishlist && !missing
 
   // Page vidée (dernier souhait d'une page retiré) : la dernière page qui existe ; toujours en recul, donc fini.
   if (data && !stale && !data.cards.length && page > 0) {
@@ -93,22 +96,22 @@ export function GlobalClient() {
   useEffect(() => {
     let live = true
     api<CardsPage>(`/api/cards?${query}`)
-      .then((r) => { if (live) setData({ ...r, key, page }) })
+      .then((r) => { if (live) setData({ ...r, key, page, q }) })
       .catch(() => { if (live) setFailedKey(key) })
     // Nouvelle requête : l'échec d'avant s'efface.
     return () => {
       live = false
       setFailedKey(null)
     }
-  }, [key, query, page])
+  }, [key, query, page, q])
 
-  // Relue à chaque affichage (Activity), une fois le pseudo connu de la boutique.
+  // Relue à chaque affichage (Activity) et à chaque retour au bandeau des raretés, une fois le pseudo connu de la boutique.
   useEffect(() => {
-    if (!me) return
+    if (!me || !counted) return
     let live = true
     void readMine(me).then((c) => { if (live) setMine(c) })
     return () => { live = false }
-  }, [me])
+  }, [me, counted])
 
   useEffect(() => {
     if (!failed && stale) return
@@ -198,16 +201,19 @@ export function GlobalClient() {
     <>
       {data && !failed && (data.total === null ? (
         // Bandeau d'information au gabarit des totaux (M .recherche-active).
-        <div className="card-frame panel flex items-center gap-3.5 max-md:px-3.5 max-md:py-3">
-          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--color-accent)]/10 text-[var(--color-accent-light)]">
+        <div className={`${bandeau} grid-cols-[auto_minmax(0,1fr)] gap-x-3.5`}>
+          <span aria-hidden="true" className={picAccent}>
             <Info className="size-5" />
           </span>
-          {/* Liste blanche (V11, filet) : texte exact, d'un seul nœud, espace normale avant « : ». */}
-          <p className="text-sm text-[var(--color-foreground)]/80">Recherche active : pas de décompte par rareté ni de total exact</p>
+          {/* Liste blanche (V11, filet) pendant une recherche : texte exact, d'un seul nœud, espace normale avant « : ». Sans recherche,
+              c'est « Pas encore à moi » seul (la liste de souhaits a un total). */}
+          <p className="text-sm text-[var(--color-foreground)]/80">
+            {data.q ? 'Recherche active : pas de décompte par rareté ni de total exact' : 'Cartes qui te manquent\u00a0: pas de décompte par rareté ni de total exact'}
+          </p>
         </div>
       ) : (
         // Totaux (M .tot, gabarit du bandeau de la Collection) : le total, puis les six raretés avec « n à toi » ; sur une ligne dès 1 440 px.
-        <div className="card-frame panel grid items-center gap-x-7 gap-y-3 max-md:px-3.5 max-md:py-3 min-[90rem]:grid-cols-[auto_minmax(0,1fr)]">
+        <div className={`${bandeau} gap-x-7 min-[90rem]:grid-cols-[auto_minmax(0,1fr)]`}>
           <p className={`flex flex-wrap items-baseline gap-x-2 min-[90rem]:block ${data.rarityCounts ? 'border-b border-[var(--color-border)] pb-3 min-[90rem]:border-r min-[90rem]:border-b-0 min-[90rem]:pr-7 min-[90rem]:pb-0' : ''}`}>
             <b className="big min-[90rem]:block">{formatInt(data.total)}</b>{' '}
             <span className="text-sm text-[var(--color-foreground)]/70 min-[90rem]:mt-2 min-[90rem]:block">
@@ -215,17 +221,18 @@ export function GlobalClient() {
             </span>
           </p>
           {data.rarityCounts && (
-            // Au téléphone, une rangée qui défile (M) ; trois par ligne jusqu'à 1 180 px, puis six. relative : les noms en sr-only (absolus)
-            // restent dans la rangée, sinon la page défilerait en largeur.
+            // Trois par ligne jusqu'à 1 180 px, téléphone compris, puis six. Pas la rangée qui défile de M au téléphone : sans élément
+            // focalisable, elle cachait trois raretés au clavier (axe, scrollable-region-focusable). relative : les noms en sr-only
+            // (absolus) restent dans le bandeau.
             <ul
               aria-label="Cartes par rareté"
               data-ready={mine !== undefined || shopFailed ? '' : undefined}
-              className="relative flex min-w-0 overflow-x-auto max-md:mask-r-from-85% md:grid md:grid-cols-3 md:gap-y-3 min-[73.75rem]:grid-cols-[repeat(6,auto)] min-[73.75rem]:justify-between"
+              className="relative grid min-w-0 grid-cols-3 gap-y-3 min-[73.75rem]:grid-cols-[repeat(6,auto)] min-[73.75rem]:justify-between"
             >
               {RARITY.map((r) => (
                 <li
                   key={r.code}
-                  className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1.5 gap-y-0.5 border-l border-[var(--color-border)] px-3 first:border-l-0 first:pl-0 md:grid-cols-1 md:items-start md:justify-items-start md:gap-y-1.5 md:px-3.5 md:max-[73.75rem]:border-l-0 md:max-[73.75rem]:px-0"
+                  className="grid grid-cols-[auto_auto] items-center justify-start gap-x-1.5 gap-y-0.5 md:grid-cols-1 md:items-start md:justify-items-start md:gap-y-1.5 min-[73.75rem]:border-l min-[73.75rem]:border-[var(--color-border)] min-[73.75rem]:px-3.5 min-[73.75rem]:first:border-l-0 min-[73.75rem]:first:pl-0"
                 >
                   <span className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/70">
                     <span aria-hidden="true"><RarityTag code={r.code} /></span>{' '}
@@ -303,6 +310,8 @@ export function GlobalClient() {
               <CircleDashed aria-hidden="true" className="size-[18px] shrink-0" />
               Pas encore à moi
             </button>
+            {/* Cale de fin, de la largeur estompée par le masque (15 %) : au bout du défilement, la dernière pastille en sort. */}
+            <span aria-hidden="true" className="w-[15%] shrink-0 md:hidden" />
           </div>
           {/* Page de la grille affichée ; sans total (recherche) ou au téléphone (M), la pagination du bas seule. */}
           {data && !failed && data.total !== null && data.total > LIMIT && (
@@ -340,35 +349,38 @@ export function GlobalClient() {
           // Grille vide et périmée : l'état vide d'avant ne vaut plus pour la requête en cours.
           <Loading label="Chargement des cartes" />
         ) : items.length === 0 ? (
-          <div ref={empty} tabIndex={-1} className="card-frame flex flex-col items-center gap-3 px-6 py-10 text-center outline-none">
+          // État vide (M .empty) ; le focus va au cadre (jamais sur body), qui le nomme par son texte.
+          <div ref={empty} tabIndex={-1} className="card-frame outline-none">
             {missing ? (
               // M toutes-les-cartes--manquantes, sans nombre (aucun total pendant « Pas encore à moi »).
-              <>
-                <EmptyIcon icon={CircleDashed} />
-                <p className="text-lg font-semibold">Pas de carte à montrer ici</p>
-                <p className="text-sm text-[var(--color-foreground)]/70">
-                  {q || rarity.length || wishlist ? 'Aucune carte qui te manque ne correspond à ces filtres.' : 'Il ne te manque aucune carte.'}
-                </p>
-                <button type="button" onClick={() => fromPanel(() => change({ missing: false }))} className={line}>
-                  <Globe aria-hidden="true" className="size-[18px] shrink-0" />
-                  Voir les cartes
-                </button>
-              </>
+              <Empty
+                title="Pas de carte à montrer ici"
+                art={<EmptyIcon icon={CircleDashed} />}
+                action={(
+                  <button type="button" onClick={() => fromPanel(() => change({ missing: false }))} className={line}>
+                    <Globe aria-hidden="true" className="size-[18px] shrink-0" />
+                    Voir les cartes
+                  </button>
+                )}
+              >
+                {q || rarity.length || wishlist ? 'Aucune carte qui te manque ne correspond à ces filtres.' : 'Il ne te manque aucune carte.'}
+              </Empty>
             ) : filtered ? (
-              <>
-                <EmptyIcon icon={Search} />
-                <p className="font-semibold">Aucune carte ne correspond à ces filtres.</p>
-                <button type="button" onClick={() => fromPanel(clearFilters)} className={line}>Effacer les filtres</button>
-              </>
+              <Empty
+                title="Aucune carte ne correspond à ces filtres."
+                art={<EmptyIcon icon={Search} />}
+                action={<button type="button" onClick={() => fromPanel(clearFilters)} className={line}>Effacer les filtres</button>}
+              />
             ) : wishlist ? (
-              <>
-                <EmptyIcon icon={Bookmark} />
-                <p className="text-lg font-semibold">Ta liste de souhaits est vide</p>
-                <p className="text-sm text-[var(--color-foreground)]/70">Ouvre une carte du catalogue et ajoute-la à ta liste de souhaits.</p>
-                <button type="button" onClick={() => fromPanel(() => change({ wishlist: false }))} className={line}>Voir tout le catalogue</button>
-              </>
+              <Empty
+                title="Ta liste de souhaits est vide"
+                art={<EmptyIcon icon={Bookmark} />}
+                action={<button type="button" onClick={() => fromPanel(() => change({ wishlist: false }))} className={line}>Voir tout le catalogue</button>}
+              >
+                Ouvre une carte du catalogue et ajoute-la à ta liste de souhaits.
+              </Empty>
             ) : (
-              <p className="font-semibold">Le catalogue est vide pour l&apos;instant.</p>
+              <Empty title="Le catalogue est vide pour l'instant." />
             )}
           </div>
         ) : (
