@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, CircleCheck, CircleX, Swords } from 'lucide-react'
+import { BookOpen, Check, CircleCheck, CircleX, Swords, X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import { TONES } from '@/components/ui/Badge'
@@ -10,8 +10,9 @@ import { toFace, type FrozenCard, type PendingAttack, type Turn } from './types'
 
 type Question = PendingAttack['questions'][number]
 // Retour d'une réponse : l'option choisie (null : démentie par la réponse enregistrée), le verdict du serveur, l'option juste (id et texte,
-// lus dans les options de la question affichée) ; `turn` : le tour clos par la dernière réponse (son bilan), sinon null.
-export type Verdict = { choice: string | null; correct: boolean; rightId: string; right: string; turn: Turn | null }
+// lus dans les options de la question affichée) ; `turn` : le tour clos par la dernière réponse (son bilan), sinon null ; `evidence` : la
+// phrase source de la question, rendue avec la réponse qui clôt le tour (2430), sinon null.
+export type Verdict = { choice: string | null; correct: boolean; rightId: string; right: string; turn: Turn | null; evidence: string | null }
 
 const inline = 'font-medium text-[var(--color-accent-light)] underline underline-offset-2'
 // Tuile d'option (M .opt) : la radio couvre la tuile, la lettre (compteur CSS .opts) et le texte ; juste, fausse ou éteinte au retour.
@@ -34,17 +35,25 @@ export function QuizEyebrow({ title }: { title: string }) {
   )
 }
 
-// Pastilles Q1…Qn (M .q-etapes), décoratives : le h3 dit déjà « Question k / n ». Répondue : grisée ; en cours : émeraude, ou juste
-// ou fausse au retour.
-export function QuizSteps({ k, n, verdict }: { k: number; n: number; verdict: Verdict | null }) {
+// Pastilles Q1…Qn (M .q-etapes), décoratives : le h3 dit déjà « Question k / n ». Répondue : juste ou fausse (coche, croix) quand le
+// serveur l'a dit au défenseur (`results`, my_answers de 2430, dans l'ordre des questions), sinon grisée ; en cours : émeraude, ou juste ou
+// fausse au retour.
+export function QuizSteps({ k, n, verdict, results = [] }: { k: number; n: number; verdict: Verdict | null; results?: (boolean | undefined)[] }) {
   return (
-    <span aria-hidden="true" className="flex gap-1.5">
+    <span aria-hidden="true" className="q-steps flex gap-1.5">
       {Array.from({ length: n }, (_, i) => {
-        const tone = i + 1 < k ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70'
-          : i + 1 !== k ? 'text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)]'
-            : !verdict ? `${TONES.accent} shadow-[inset_0_0_0_1px_var(--color-accent)]`
-              : verdict.correct ? 'bg-green-400/15 text-green-300' : TONES.alert
-        return <span key={i} className={`rounded-full px-2.5 py-1 font-[family-name:var(--font-heading)] text-xs font-bold ${tone}`}>{`Q${i + 1}`}</span>
+        const ok = i + 1 < k ? results[i] : i + 1 === k ? verdict?.correct : undefined
+        const tone = ok === true ? 'bg-green-400/15 text-green-300' : ok === false ? TONES.alert
+          : i + 1 < k ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70'
+            : i + 1 !== k ? 'text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)]'
+              : `${TONES.accent} shadow-[inset_0_0_0_1px_var(--color-accent)]`
+        return (
+          <span key={i} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-[family-name:var(--font-heading)] text-xs font-bold ${tone}`}>
+            {ok === true && <Check className="size-3.5" />}
+            {ok === false && <X className="size-3.5" />}
+            {`Q${i + 1}`}
+          </span>
+        )
       })}
     </span>
   )
@@ -55,12 +64,14 @@ export function QuizSteps({ k, n, verdict }: { k: number; n: number; verdict: Ve
 // de tabulation, les flèches pour choisir), « Valider ma réponse ». Avec `verdict`, la question reste affichée, figée sur le choix envoyé :
 // tuiles juste et fausse, le retour, le bilan du tour après la dernière réponse, « Continuer ». h3 et retour sont des cibles du focus de
 // l'arène (data-line, data-first, data-verdict).
-export function QuizForm({ question, k, n, busy, verdict, by, card, cost, onAnswer, onContinue }: {
+export function QuizForm({ question, k, n, busy, verdict, results, by, card, cost, onAnswer, onContinue }: {
   question: Question
   k: number
   n: number
   busy: boolean
   verdict: Verdict | null
+  // Justesse de mes réponses précédentes de l'attaque (QuizSteps).
+  results?: (boolean | undefined)[]
   // Attaquant et carte d'attaque (figée au deck) ; coût d'une erreur (errorCost), absent tant que les règles ne sont pas lues.
   by: string
   card: FrozenCard | null
@@ -100,7 +111,7 @@ export function QuizForm({ question, k, n, busy, verdict, by, card, cost, onAnsw
       <form onSubmit={submit} className="grid gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 tabIndex={-1} data-line="" data-first="" className="text-sm font-semibold text-[var(--color-foreground)]/70 outline-none">{`Question ${k} / ${n}`}</h3>
-          <QuizSteps k={k} n={n} verdict={verdict} />
+          <QuizSteps k={k} n={n} verdict={verdict} results={results} />
         </div>
         <fieldset className="grid gap-4">
           {/* Énoncé du serveur mis en forme à l'affichage seulement (V11) ; le JSON ne change pas. */}
@@ -137,14 +148,24 @@ export function QuizForm({ question, k, n, busy, verdict, by, card, cost, onAnsw
         </fieldset>
         {verdict ? (
           <>
-            <p
-              role="status"
-              tabIndex={-1}
-              data-verdict=""
-              className={`rounded-2xl border px-4 py-3 font-semibold outline-none wrap-anywhere ${verdict.correct ? 'border-green-400/50 bg-green-400/8 text-green-300' : 'border-red-400/50 bg-red-400/8 text-red-300'}`}
-            >
-              {verdict.correct ? 'Bonne réponse\u202f!' : `Mauvaise réponse. La bonne réponse était\u00a0: ${verdict.right}`}
-            </p>
+            <div className={`grid gap-1.5 rounded-2xl border px-4 py-3 ${verdict.correct ? 'border-green-400/50 bg-green-400/8' : 'border-red-400/50 bg-red-400/8'}`}>
+              <p
+                role="status"
+                tabIndex={-1}
+                data-verdict=""
+                className={`font-semibold outline-none wrap-anywhere ${verdict.correct ? 'text-green-300' : 'text-red-300'}`}
+              >
+                {verdict.correct ? 'Bonne réponse\u202f!' : `Mauvaise réponse. La bonne réponse était\u00a0: ${verdict.right}`}
+              </p>
+              {verdict.evidence && (
+                // Phrase source de la banque (M .src), mise en forme à l'affichage seulement (V11) ; source neutre : article, description
+                // Wikidata ou vues, selon la question.
+                <p className="flex items-start gap-2 text-sm text-[var(--color-foreground)]/80 wrap-anywhere">
+                  <BookOpen aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>{`Source\u00a0: « ${frenchSpaces(verdict.evidence)} »`}</span>
+                </p>
+              )}
+            </div>
             {t && (
               // Bilan du tour clos (M .coup), lu du serveur : bonnes réponses, la formule et les PV perdus.
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-light)]/50 px-5 py-4">

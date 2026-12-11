@@ -10,8 +10,13 @@ import { forbiddenKeys, idCounts } from '../leak.ts'
 import { api, created, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 import { befriend } from './friends.ts'
 
-// Objet Battle de wm.battle_json (C5, C6, R:274, R:276) : colonnes de public.battles, ses deux joueurs, ses échéances et l'état de partie.
-const Who = z.object({ id: z.uuid(), username: z.string() }).loose()
+// Objet Battle de wm.battle_json (C5, C6, R:274, R:276) : colonnes de public.battles, ses deux joueurs (et leur avatar, 2430), ses
+// échéances et l'état de partie ; cause de fin d'une close (end_reason, 2430).
+const Who = z.object({ id: z.uuid(), username: z.string(), avatar_url: z.string().nullable() }).loose()
+const END_REASONS = ['ko', 'ratio', 'forfeit', 'idle', 'expired', 'declined', 'withdrawn'] as const
+// PV d'une close de la liste (2430), nuls sans le deck de l'autre ; summary nul sans mon deck.
+const Hp = z.int().min(0).nullable()
+const Summary = z.strictObject({ my_hp: Hp, my_max: Hp, their_hp: Hp, their_max: Hp }).nullable()
 const Player = z.object({ cardIds: z.array(z.uuid()).length(3), usedCardIds: z.array(z.uuid()), currentHp: z.int().min(0),
   maxHp: z.int().min(0) }).loose()
 const Turn = z.object({ turnNumber: z.int(), attackerUserId: z.uuid(), defenderId: z.uuid(), attackCardId: z.uuid(), allCorrect: z.boolean(),
@@ -28,14 +33,18 @@ const Battle = z.object({
   id: z.uuid(), challenger_id: z.uuid(), opponent_id: z.uuid(), winner_id: z.uuid().nullable(),
   status: z.enum(['pending', 'deck_selection', 'generating_quizzes', 'active', 'completed', 'cancelled']),
   created_at: Iso, updated_at: Iso, challenger: Who, opponent: Who, expires_at: Iso.nullable(), idle_at: Iso.nullable(),
-  game_state: GameState.nullable().optional(),
+  game_state: GameState.nullable().optional(), end_reason: z.enum(END_REASONS).nullable(), summary: Summary.optional(),
 }).loose()
 // Enveloppes strictes (comme trades.ts) : une clé en plus au premier niveau fait échouer le cas.
 const Quota = z.strictObject({ used: z.int().min(0), limit: z.int().min(1), resets_at: Iso })
 const List = z.strictObject({ battles: z.array(Battle), challenge_quota: Quota, rules: z.record(z.string(), z.int()) })
+// rules, my_answers (au défenseur de l'attaque en cours seul) et views (mes cartes) : 2430.
 const Detail = z.strictObject({ battle: Battle, decks: z.array(z.strictObject({ user_id: z.uuid(), card_ids: z.array(z.uuid()).length(3) })),
-  reward: z.int().nullable() })
-const Answer = Detail.extend({ correct: z.boolean(), correct_answer_id: z.uuid(), last_turn: z.boolean(), status: Battle.shape.status })
+  reward: z.int().nullable(), rules: z.record(z.string(), z.int()),
+  my_answers: z.array(z.strictObject({ question_id: z.uuid(), correct: z.boolean() })), views: z.record(z.uuid(), z.int().min(0)) })
+// evidence : phrase source de la question, rendue quand le tour est clos (last_turn), nulle avant (2430).
+const Answer = Detail.extend({ correct: z.boolean(), correct_answer_id: z.uuid(), last_turn: z.boolean(), status: Battle.shape.status,
+  evidence: z.string().nullable() })
 const Created = z.strictObject({ battle: z.strictObject({ id: z.uuid() }), id: z.uuid() })
 const NOT_FOUND = 'Bataille introuvable'
 const NO_QUESTION = 'Aucune question ne t\'attend'
@@ -90,6 +99,29 @@ export const battlesList: RouteSpec = {
         const midnight = sql(env, `select extract(epoch from (date_trunc('day', now() at time zone 'Pacific/Kiritimati') + interval '1 day')
   at time zone 'Pacific/Kiritimati')`)
         assert.equal(Date.parse(kiri.challenge_quota.resets_at), Number(midnight) * 1000)
+      },
+    },
+    {
+      name: 'closes (2430) : défi refusé → end_reason declined, summary nul ; partie abandonnée par B → end_reason forfeit, summary des PV '
+        + 'de chacun vus par A ; avatar_url des deux joueurs (nul sans image)',
+      run: async (env) => {
+        const [a, b] = duel(env)
+        const url = 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg'
+        sql(env, `update public.profiles set avatar_url = :'url' where id = :'a'`, { a: a.uid, url })
+        const declined = challenged(env, a.uid, b.uid)
+        sql(env, `select from wm.battle_action(:'b', :'id', 'decline')`, { b: b.uid, id: declined })
+        const id = challenged(env, a.uid, b.uid, true)
+        sql(env, `select from wm.battle_action(:'a', :'id', 'submit_deck', jsonb_build_object('card_ids', string_to_array(:'ca', ',')));
+select from wm.battle_action(:'b', :'id', 'submit_deck', jsonb_build_object('card_ids', string_to_array(:'cb', ',')));
+select from wm.battle_action(:'b', :'id', 'forfeit')`, { a: a.uid, b: b.uid, id, ca: a.cards.join(','), cb: b.cards.join(',') })
+        const hp = (cards: string[]) => Number(sql(env, `select sum(snapshot_def) from public.user_cards where id = any (string_to_array(:'ids', ',')::uuid[])`,
+          { ids: cards.join(',') }))
+        const list = await ok(await api(env, '/api/battles', { uid: a.uid }), List)
+        const [ended, refused] = [id, declined].map((x) => list.battles.find((y) => y.id === x))
+        assert.deepEqual([refused?.status, refused?.end_reason, refused?.summary, refused?.game_state], ['cancelled', 'declined', null, undefined])
+        assert.deepEqual([ended?.status, ended?.end_reason, ended?.summary], ['completed', 'forfeit',
+          { my_hp: hp(a.cards), my_max: hp(a.cards), their_hp: hp(b.cards), their_max: hp(b.cards) }])
+        assert.deepEqual([ended?.challenger.avatar_url, ended?.opponent.avatar_url], [url, null])
       },
     },
   ],
@@ -188,6 +220,11 @@ export const battleDetail: RouteSpec = {
         const mine = await ok(await api(env, at(id), { uid: a.uid }), Detail)
         const players = mine.battle.game_state?.players ?? {}
         assert.deepEqual([Object.keys(players), mine.decks], [[a.uid], [{ user_id: a.uid, card_ids: players[a.uid]?.cardIds }]])
+        // 2430 : règles = la config battle ; vues des cartes de mon deck seul ; aucune réponse à donner ; pas d'image, avatar nul.
+        assert.deepEqual([mine.rules, seen.views, mine.my_answers, mine.battle.challenger.avatar_url],
+          [JSON.parse(sql(env, `select value from wm.config where key = 'battle'`)), {}, [], null])
+        assert.deepEqual(mine.views, JSON.parse(sql(env, `select json_object_agg(id, pageviews) from public.cards
+where id = any (string_to_array(:'ids', ',')::uuid[])`, { ids: (players[a.uid]?.cardIds ?? []).join(',') })))
       },
     },
   ],
@@ -285,6 +322,10 @@ export const battleAction: RouteSpec = {
             if (turn > 1 || i > 0) {
               const res = await write(def, Answer, reply)
               assert.deepEqual([res.correct, res.last_turn, res.status], [def === b, i === 2, turn === 6 && i === 2 ? 'completed' : 'active'])
+              // 2430 : la phrase source à la seule réponse qui clôt le tour ; mes réponses de l'attaque en cours jusque-là.
+              assert.deepEqual([res.evidence, res.my_answers.map((x) => [x.question_id, x.correct])], [i === 2
+                ? sql(env, `select evidence from wm.battle_secrets where battle_id = :'id' and question_id = :'q'`, { id, q: q.id })
+                : null, i === 2 ? [] : pa.questions.slice(0, i + 1).map((x) => [x.id, def === b])])
               continue
             }
             // Refus gardés aussi : réponse de l'attaquant, option inconnue.

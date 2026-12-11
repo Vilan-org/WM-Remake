@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Hourglass, Swords, Trophy } from 'lucide-react'
+import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Hourglass, Swords, Timer, Trophy } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
 import { ChallengeDialog, QuotaPanel, ReceivedDialog } from '@/components/battle/LobbyDialogs'
-import { battleLine, errorCost, forget, isIncoming, isOpen, myTurn, openIn, readable, sides, type Battle, type BattleList, type Reply } from '@/components/battle/types'
+import { battleLine, closedNote, errorCost, forget, isIncoming, isOpen, myTurn, openIn, readable, sides, type Battle, type BattleList, type Reply, type Rules } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -33,11 +33,13 @@ const entry = navEntry('/battle')
 const TABS = [{ id: 'open', label: 'En cours' }, { id: 'closed', label: 'Terminées' }] as const
 type Tab = (typeof TABS)[number]['id']
 const EMPTY: Record<Tab, string> = { open: 'Aucune bataille en cours.', closed: 'Aucune bataille terminée.' }
-// Issue d'une bataille close en pastille (M .badge.ok / .no) : couleurs du contrat (Victoire text-green-400, Annulée /60).
+// Issue d'une bataille close en pastille (M .badge.ok / .no) : couleurs du contrat (Victoire text-green-400, Annulée /60) ; défi échu
+// (2430) éteint comme une annulation (M .badge).
 const ENDS = {
   Victoire: ['win', Trophy],
   Défaite: ['alert', CircleX],
   Annulée: ['muted', CircleSlash],
+  Expiré: ['muted', Timer],
 } as const
 // Contrôles des lignes d'un onglet (et le bouton du duel) : leur rang retrouve le focus quand l'un disparaît.
 const ROW = '[data-row]'
@@ -321,7 +323,7 @@ export function BattleClient() {
             <section className="card-frame panel space-y-3.5 max-md:px-3">
               <Tabs<Tab> label="Vues des batailles" tabs={TABS} value={tab} onChange={setTab}>
                 <div ref={panel} className="pt-3.5">
-                  <Battles battles={shown.list.battles} me={shown.me} tab={tab} questions={shown.list.rules.questions} onReceived={openReceived} />
+                  <Battles battles={shown.list.battles} me={shown.me} tab={tab} rules={shown.list.rules} onReceived={openReceived} />
                 </div>
               </Tabs>
             </section>
@@ -413,11 +415,11 @@ export function BattleClient() {
 
 // Contenu de l'onglet : En cours, la bataille où c'est à moi de jouer (la plus ancienne) mise en scène, puis les autres en lignes ;
 // Terminées, les lignes avec leur issue. Le défi reçu ouvre son dialogue, les autres mènent à l'arène.
-function Battles({ battles, me, tab, questions, onReceived }: {
+function Battles({ battles, me, tab, rules, onReceived }: {
   battles: Battle[]
   me: string
   tab: Tab
-  questions: number
+  rules: Rules
   onReceived: (b: Battle) => void
 }) {
   const rows = battles.filter((b) => isOpen(b) === (tab === 'open'))
@@ -429,21 +431,22 @@ function Battles({ battles, me, tab, questions, onReceived }: {
   if (!rows.length) return <p tabIndex={-1} className={`${frameless} rounded-xl p-6 text-center text-sm outline-none`}>{EMPTY[tab]}</p>
   return (
     <div className="space-y-3">
-      {lead && <Duel battle={lead} me={me} questions={questions} />}
+      {lead && <Duel battle={lead} me={me} questions={rules.questions} />}
       {rest.length > 0 && (
         <ul className="divide-y divide-[var(--color-border)]">
-          {rest.map((b) => <Row key={b.id} battle={b} me={me} onReceived={onReceived} />)}
+          {rest.map((b) => <Row key={b.id} battle={b} me={me} ttl={rules.invite_ttl_h} onReceived={onReceived} />)}
         </ul>
       )}
     </div>
   )
 }
 
-// Une ligne (M .list .row) : avatar (l'initiale : l'objet Battle n'a pas d'avatar), « Contre X », il y a…, échéance d'un défi, état.
-// Le contrôle (lien ou bouton) est étiré sur toute la ligne ; l'avatar reste hors de son texte.
-function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onReceived: (b: Battle) => void }) {
+// Une ligne (M .list .row) : avatar (2430 ; l'initiale sans image), « Contre X », il y a…, l'issue d'une close (closedNote, 2430),
+// échéance d'un défi, état. Le contrôle (lien ou bouton) est étiré sur toute la ligne ; l'avatar reste hors de son texte.
+function Row({ battle: b, me, ttl, onReceived }: { battle: Battle; me: string; ttl: number; onReceived: (b: Battle) => void }) {
   const other = sides(b, me)[1]
   const state = battleLine(b, me)
+  const note = isOpen(b) ? null : closedNote(b, me, ttl)
   const end = ENDS[state as keyof typeof ENDS]
   const incoming = isIncoming(b, me)
   const body = (
@@ -452,6 +455,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
         <b className="block text-sm leading-tight font-semibold wrap-anywhere">{`Contre ${other.username}`}</b>
         <small className="mt-0.5 block text-[12.5px] text-[var(--color-foreground)]/70">
           <time dateTime={b.created_at}>{formatAgo(b.created_at)}</time>
+          {note && ` · ${note}`}
         </small>
       </span>
       <span className="ml-auto flex max-w-full items-center gap-2 text-[13px]">
@@ -478,7 +482,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
   const control = `${frameless} ${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-left`
   return (
     <li className="relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-[var(--color-surface-light)]">
-      <Avatar url={null} name={other.username} size="md" />
+      <Avatar url={other.avatar_url ?? null} name={other.username} size="md" />
       {incoming ? (
         <button type="button" data-row aria-haspopup="dialog" onClick={() => onReceived(b)} className={control}>{body}</button>
       ) : (

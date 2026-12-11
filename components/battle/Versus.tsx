@@ -4,14 +4,14 @@ import { Card } from '@/components/card/Card'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
 import { formatInt } from '@/lib/format'
-import { sides, toFace, type Battle, type GameState } from './types'
+import { sides, toFace, type Battle, type Duelist, type GameState } from './types'
 
 // État lu d'une carte du deck, pour les lecteurs d'écran (la pastille et l'anneau le montrent).
 const STATE = { atk: 'en attaque', used: 'a déjà attaqué', '': 'peut encore attaquer' }
 
-// Un côté du face-à-face : avatar (l'initiale, l'objet Battle n'a pas d'avatar), pseudo, PV en role=meter, dernier coup, trois cartes
-// (sans leur état une fois la partie finie, comme M arene--fin).
-function Side({ g, player, me, them, over }: { g: GameState; player: { id: string; username: string }; me: boolean; them?: boolean; over: boolean }) {
+// Un côté du face-à-face : avatar (2430 ; l'initiale sans image), pseudo, PV en role=meter, dernier coup, trois cartes (sans leur état une
+// fois la partie finie, comme M arene--fin).
+function Side({ g, player, me, them, over }: { g: GameState; player: Duelist; me: boolean; them?: boolean; over: boolean }) {
   const p = g.players[player.id]
   if (!p) return null
   const hp = Math.max(0, p.currentHp)
@@ -21,7 +21,7 @@ function Side({ g, player, me, them, over }: { g: GameState; player: { id: strin
   const style = { '--p': (hp / p.maxHp).toFixed(4), '--d': (hurt / p.maxHp).toFixed(4) } as CSSProperties
   return (
     <div className={`vs-side${them ? ' them' : ''}`}>
-      <Avatar url={null} name={player.username} size="ml" />
+      <Avatar url={player.avatar_url ?? null} name={player.username} size="ml" />
       <div className="vs-info">
         <p className="vs-name">
           <span>{player.username}</span>

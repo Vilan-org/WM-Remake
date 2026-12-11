@@ -8,7 +8,7 @@ import { AttackCard, AttackChoice, hint, LiveNote, Result, stateTitle, TurnLog }
 import { BattleRules } from '@/components/battle/BattleRules'
 import { DeckSlots } from '@/components/battle/DeckSlots'
 import { QuizEyebrow, QuizForm, QuizSteps, type Verdict } from '@/components/battle/QuizForm'
-import { endReason, errorCost, forget, isOpen, readable, sides, toFace, type Battle, type PendingAttack, type Reply, type Rules, type Turn } from '@/components/battle/types'
+import { closedNote, endReason, errorCost, forget, isOpen, readable, sides, toFace, type Battle, type PendingAttack, type Reply, type Turn } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { Card } from '@/components/card/Card'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -22,10 +22,11 @@ import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
+import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatDateTime, formatInt } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { BattleParams } from '@/lib/schemas'
+import { isPro } from '@/lib/shop'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/battle')
@@ -33,8 +34,9 @@ const entry = navEntry('/battle')
 const ARENA_UNSURE = `${UNSURE} La bataille se met à jour.`
 type Action = 'accept' | 'decline' | 'withdraw_invite' | 'forfeit' | 'submit_deck' | 'submit_attack' | 'submit_single_answer'
 type Question = PendingAttack['questions'][number]
-// Retour de la dernière réponse, pris à l'envoi (question, h3, attaque) : affiché devant l'état relu jusqu'à « Continuer ».
-type Answered = { question: Question; k: number; n: number; attack: PendingAttack; verdict: Verdict }
+// Retour de la dernière réponse, pris à l'envoi (question, h3, attaque, justesse des réponses précédentes) : affiché devant l'état relu
+// jusqu'à « Continuer ».
+type Answered = { question: Question; k: number; n: number; attack: PendingAttack; results: (boolean | undefined)[]; verdict: Verdict }
 // Cible du focus : le h2 de l'arène, la ligne d'état de l'écran, son premier contrôle utile, le retour d'une réponse.
 type Target = 'head' | 'line' | 'first' | 'verdict'
 
@@ -64,7 +66,7 @@ function screenOf(b: Battle, me: string): string {
 export function ArenaClient() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const { reload } = useShop()
+  const { reload, state: shop } = useShop()
   const uid = useId()
   const bad = !BattleParams.safeParse({ battleId: id }).success
   const [detail, setDetail] = useState<Reply | null>(null)
@@ -73,9 +75,6 @@ export function ArenaClient() {
   const [missing, setMissing] = useState(bad)
   const [failed, setFailed] = useState(false)
   const [answered, setAnswered] = useState<Answered | null>(null)
-  // Règles (coût d'une erreur, aide) et défis du jour (note de « Revanche »), lus au lobby (GET /api/battles) ; sans elles, ni l'aide,
-  // ni le coût, ni la note.
-  const [rules, setRules] = useState<{ rules: Rules; limit: number } | null>(null)
   // Carte d'attaque cochée ; null : la première pas encore utilisée.
   const [aim, setAim] = useState<string | null>(null)
   // Confirmation d'abandon ouverte, avec ce qu'elle annonce : elle ne vaut que tant que la phase est la même.
@@ -139,14 +138,9 @@ export function ArenaClient() {
     )
   }
   const readMe = () => createBrowserSupabase().auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null), () => setMe(null))
-  const readRules = () => readBattleList().then(
-    (r) => { if (r?.rules && r.challenge_quota) setRules({ rules: r.rules, limit: r.challenge_quota.limit }) },
-    () => {},
-  )
   const onShow = useEffectEvent(() => {
     if (bad) return
     void read()
-    void readRules()
   })
   useEffect(() => onShow(), [])
   useEffect(() => void readMe(), [])
@@ -234,15 +228,17 @@ export function ArenaClient() {
   }
 
   // Le texte de la bonne réponse est lu dans les options de la question affichée à l'envoi : après la dernière, pendingAttack est nul ; le
-  // tour clos (son bilan) est le dernier du journal rendu.
-  const answer = (q: Question, choice: string, k: number, n: number, pa: PendingAttack) =>
+  // tour clos (son bilan) est le dernier du journal rendu, la phrase source vient avec lui (2430). La justesse des réponses précédentes est
+  // prise à l'envoi (la relecture d'après le tour clos n'en a plus).
+  const answer = (q: Question, choice: string, k: number, n: number, pa: PendingAttack, results: (boolean | undefined)[]) =>
     void act('submit_single_answer', { questionId: q.id, answerId: choice }, `submit_single_answer:${id}:${q.id}`, (r) => {
       const rightId = r.correct_answer_id ?? ''
       const right = q.options.find((o) => o.id === rightId)?.text ?? ''
       const correct = r.correct === true
       const turn = r.last_turn ? r.battle.game_state?.turnHistory.at(-1) ?? null : null
       // Réponse enregistrée ailleurs (autre onglet, rejeu) qui contredit le choix affiché : aucune radio cochée plutôt qu'un choix démenti.
-      setAnswered({ question: q, k, n, attack: pa, verdict: { choice: (choice === rightId) === correct ? choice : null, correct, rightId, right, turn } })
+      setAnswered({ question: q, k, n, attack: pa, results, verdict: { choice: (choice === rightId) === correct ? choice : null, correct, rightId, right,
+        turn, evidence: r.evidence ?? null } })
       return 'verdict'
     })
 
@@ -284,8 +280,6 @@ export function ArenaClient() {
       void readMe()
     }
     void read()
-    // Les règles manquées au premier affichage (aide, coût d'une erreur, note de « Revanche ») sont relues avec la bataille.
-    if (!rules) void readRules()
   }
 
   const ready = (detail && me) || failed || missing || me === null
@@ -321,7 +315,13 @@ export function ArenaClient() {
   const quitting = choosing || b.status === 'active'
   // Ce qu'un abandon ferait maintenant : la confirmation ouverte sur une autre phase se ferme (le focus revient à « Abandonner »).
   const stake = choosing ? 'cancel' : b.status === 'active' ? 'lose' : null
-  const n = rules?.rules.questions ?? null
+  // Règles lues avec la bataille (rules du détail, 2430) : coût d'une erreur, aide, déroulé ; sans elles (réponse d'avant 2430), rien de
+  // tout cela. Défis du jour (note de « Revanche ») : le plafond de la boutique de la coquille, Pro ou non, comme battle_quota.
+  const rules = detail?.rules ?? null
+  const limit = shop ? shop.rules.battle_quota[isPro(shop.me) ? 'pro' : 'free'] : null
+  const n = rules?.questions ?? null
+  // Justesse de mes réponses à l'attaque en cours (my_answers, 2430), dans l'ordre de ses questions.
+  const results = (p: PendingAttack) => p.questions.map((q) => detail?.my_answers?.find((x) => x.question_id === q.id)?.correct)
   const cost = (atk: number) => (n ? errorCost(atk, n, '−') : null)
   const cardOf = (p: PendingAttack) => g?.players[p.attackerUserId]?.cards.find((x) => x.id === p.attackCardId) ?? null
   const nameOf = (u: string) => (u === b.challenger_id ? b.challenger : b.opponent).username
@@ -346,7 +346,8 @@ export function ArenaClient() {
       return {
         main: (
           <QuizForm key={answered.question.id} question={answered.question} k={answered.k} n={answered.n} busy={busy} verdict={answered.verdict}
-            by={nameOf(answered.attack.attackerUserId)} card={card} cost={card ? cost(card.atk) : null} onAnswer={() => {}} onContinue={next} />
+            results={answered.results} by={nameOf(answered.attack.attackerUserId)} card={card} cost={card ? cost(card.atk) : null}
+            onAnswer={() => {}} onContinue={next} />
         ),
       }
     }
@@ -418,10 +419,10 @@ export function ArenaClient() {
           const free = p.cards.filter((c) => !p.usedCardIds.includes(c.id))
           const pick = free.find((c) => c.id === aim) ?? free[0]
           return {
-            side: pick && <AttackCard who="Tu attaques avec" card={pick} against={theirs.username} cost={cost(pick.atk)} />,
+            side: pick && <AttackCard who="Tu attaques avec" by={mine} card={pick} against={theirs.username} cost={cost(pick.atk)} />,
             main: (
-              <AttackChoice player={p} against={theirs.username} questions={n} cost={cost} selected={pick?.id ?? null} busy={busy}
-                used={(c) => g?.turnHistory.find((t) => t.attackCardId === c)?.turnNumber} onSelect={setAim} onAttack={attack} />
+              <AttackChoice player={p} against={theirs.username} questions={n} cost={cost} views={detail?.views} selected={pick?.id ?? null}
+                busy={busy} used={(c) => g?.turnHistory.find((t) => t.attackCardId === c)?.turnNumber} onSelect={setAim} onAttack={attack} />
             ),
           }
         }
@@ -430,7 +431,7 @@ export function ArenaClient() {
         if (pa.defenderId !== me || !q) {
           const [k, total] = [pa.answered.length, pa.questions.length]
           return {
-            side: card && <AttackCard who="Tu attaques avec" card={card} against={theirs.username} cost={cost(card.atk)} />,
+            side: card && <AttackCard who="Tu attaques avec" by={mine} card={card} against={theirs.username} cost={cost(card.atk)} />,
             main: (
               <>
                 {card && <QuizEyebrow title={card.wikipedia_title} />}
@@ -443,10 +444,12 @@ export function ArenaClient() {
           }
         }
         const k = pa.answered.length + 1
+        const done = results(pa)
         return {
           main: (
-            <QuizForm key={q.id} question={q} k={k} n={pa.questions.length} busy={busy} verdict={null} by={theirs.username} card={card}
-              cost={card ? cost(card.atk) : null} onAnswer={(choice) => answer(q, choice, k, pa.questions.length, pa)} onContinue={() => {}} />
+            <QuizForm key={q.id} question={q} k={k} n={pa.questions.length} busy={busy} verdict={null} results={done} by={theirs.username}
+              card={card} cost={card ? cost(card.atk) : null} onAnswer={(choice) => answer(q, choice, k, pa.questions.length, pa, done)}
+              onContinue={() => {}} />
           ),
         }
       }
@@ -456,14 +459,24 @@ export function ArenaClient() {
         return {
           main: p && o ? (
             <Result won={won} why={endReason(b, me)} theirs={theirs.username} me={p} them={o} reward={reward} guildPoints={g?.guildPoints ?? 0}
-              limit={rules?.limit ?? null} busy={busy} onRematch={revenge} />
+              limit={limit} busy={busy} onRematch={revenge} />
           ) : (
             <h2 data-line="" data-first="" tabIndex={-1} className={stateTitle}>{won ? 'Victoire\u202f!' : 'Défaite'}</h2>
           ),
         }
       }
-      case 'cancelled':
-        return { main: <p data-line="" tabIndex={-1} className={stateTitle}>Bataille annulée</p> }
+      case 'cancelled': {
+        // La cause (end_reason, 2430), en phrase : « Tu as refusé le défi. », « Pas de réponse sous 24 h. »…
+        const why = rules && closedNote(b, me, rules.invite_ttl_h)
+        return {
+          main: (
+            <>
+              <p data-line="" tabIndex={-1} className={stateTitle}>Bataille annulée</p>
+              {why && <p className={hint}>{`${why[0].toUpperCase()}${why.slice(1)}.`}</p>}
+            </>
+          ),
+        }
+      }
     }
     return { main: null }
   }
@@ -477,7 +490,7 @@ export function ArenaClient() {
         <BackLink href="/battle">Retour aux batailles</BackLink>
         <PageHeader title={`Contre ${theirs.username}`} icon={entry.icon}>
           <div className="flex items-center gap-1">
-            {rules && <HelpDialog title="La bataille"><BattleRules rules={rules.rules} /></HelpDialog>}
+            {rules && <HelpDialog title="La bataille"><BattleRules rules={rules} /></HelpDialog>}
             {quitting && (
               <button type="button" aria-haspopup="dialog" aria-disabled={busy || undefined} onClick={() => { if (!busy) setConfirm(stake) }}
                 className={headerAction}>

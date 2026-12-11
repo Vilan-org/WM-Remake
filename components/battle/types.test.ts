@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allows, battleLine, endReason, errorCost, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState, type Turn } from './types'
+import { allows, battleLine, closedNote, endReason, errorCost, forget, isOpen, myTurn, type Battle, type GameState, type PlayerState, type Turn } from './types'
 
 const [A, B] = ['a', 'b']
 const battle = (status: Battle['status'], game_state: GameState | null = null, winner_id: string | null = null): Battle => ({
@@ -20,6 +20,25 @@ test('battleLine : chaque statut, vu du challenger (A) et du défié (B)', () =>
   const done = battle('completed', null, B)
   expect([battleLine(done, B), battleLine(done, A)]).toEqual(['Victoire', 'Défaite'])
   expect(battleLine(battle('cancelled'), A)).toBe('Annulée')
+  // Défi échu (2430) : « Expiré », comme la maquette ; toute autre annulation reste « Annulée ».
+  expect([battleLine({ ...battle('cancelled'), end_reason: 'expired' }, A), battleLine({ ...battle('cancelled'), end_reason: 'declined' }, B)])
+    .toEqual(['Expiré', 'Annulée'])
+})
+
+test('closedNote : issue d\'une close en quelques mots (M Terminées), de summary et end_reason (2430) ; rien sans eux', () => {
+  const closed = (status: Battle['status'], end_reason: Battle['end_reason'], my_hp: number | null = null): Battle =>
+    ({ ...battle(status), end_reason, summary: my_hp === null ? null : { my_hp, my_max: 9000, their_hp: 1, their_max: 9000 } })
+  expect([closedNote(closed('cancelled', 'expired'), A, 24), closedNote(closed('cancelled', 'expired'), B, 48)])
+    .toEqual(['pas de réponse sous 24\u00a0h', 'pas de réponse sous 48\u00a0h'])
+  expect([closedNote(closed('cancelled', 'declined'), A, 24), closedNote(closed('cancelled', 'declined'), B, 24)])
+    .toEqual(['défi refusé par Bob', 'tu as refusé le défi'])
+  expect([closedNote(closed('cancelled', 'withdrawn'), A, 24), closedNote(closed('cancelled', 'withdrawn'), B, 24)])
+    .toEqual(['tu as retiré le défi', 'défi retiré par Alice'])
+  expect([closedNote(closed('cancelled', 'forfeit', 1200), A, 24), closedNote(closed('cancelled', 'idle'), A, 24)])
+    .toEqual(['abandon au choix des cartes', 'cartes pas choisies à temps'])
+  expect([closedNote(closed('completed', 'ratio', 6120), A, 24), closedNote(closed('completed', 'forfeit', 1), A, 24),
+    closedNote(closed('completed', 'ko', 0), B, 24)]).toEqual(['6\u202f120\u00a0PV restants', '1\u00a0PV restant', 'KO, plus aucun PV'])
+  expect([closedNote(battle('cancelled'), A, 24), closedNote(battle('completed', null, A), A, 24)]).toEqual([null, null])
 })
 
 test('errorCost : ATK ÷ questions en PV, « environ » quand la division ne tombe pas juste, le signe de l\'arène après lui', () => {
@@ -42,6 +61,10 @@ test('endReason : KO, puis le ratio de PV (produit en croix), puis les PV bruts,
   // 10/20 et 20/40 : ratios égaux (10 × 40 = 20 × 20), Bob a plus de PV.
   expect(both(end([10, 20], [20, 40], B))).toEqual(['Aucun KO, ratios de PV égaux\u00a0: Bob l\'emporte avec plus de PV restants.',
     'Aucun KO, ratios de PV égaux\u00a0: la victoire va au plus de PV restants.'])
+  // Close avant son terme, la cause lue (2430) : abandon ou inactivité de l'un ou de l'autre.
+  expect(both({ ...end([10, 30], [20, 40], A, 4), end_reason: 'forfeit' })).toEqual(['Bob a abandonné la partie.', 'Tu as abandonné la partie.'])
+  expect(both({ ...end([10, 30], [20, 40], B, 4), end_reason: 'idle' })).toEqual(['Tu n\'as pas joué à temps\u00a0: défaite par inactivité.',
+    'Alice n\'a pas joué à temps\u00a0: victoire par inactivité.'])
   // Tout égal : le défenseur du dernier tour (Bob).
   expect(both(end([20, 40], [20, 40], B))).toEqual(['Aucun KO, PV à égalité\u00a0: la victoire va au défenseur du dernier tour, Bob.',
     'Aucun KO, PV à égalité\u00a0: la victoire va au défenseur du dernier tour, toi.'])

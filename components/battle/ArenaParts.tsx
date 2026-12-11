@@ -4,9 +4,10 @@ import { Check, Flag, Layers, RotateCcw, Swords, Trophy } from 'lucide-react'
 import Link from 'next/link'
 import { useId } from 'react'
 import { Card } from '@/components/card/Card'
+import { Avatar } from '@/components/ui/Avatar'
 import { line, playSm } from '@/components/ui/button'
-import { formatInt, wikibidous } from '@/lib/format'
-import { toFace, type FrozenCard, type PlayerState } from './types'
+import { formatInt, plural, wikibidous } from '@/lib/format'
+import { toFace, type Duelist, type FrozenCard, type PlayerState } from './types'
 
 // Texte d'appoint de l'arène et du choix des cartes ; il cite souvent le pseudo adverse (texte libre, 24 caractères sans espace) : wrap-anywhere.
 export const hint = 'text-sm text-[var(--color-foreground)]/70 wrap-anywhere'
@@ -14,11 +15,15 @@ export const hint = 'text-sm text-[var(--color-foreground)]/70 wrap-anywhere'
 export const stateTitle = 'font-[family-name:var(--font-heading)] text-2xl leading-tight font-extrabold outline-none wrap-anywhere md:text-[28px]'
 
 // Carte d'attaque en grand à gauche du panneau (M .a-carte) : grande (lg) dès 1 180 px, sinon de grille, à côté de son texte.
-// `who` : « Tu attaques avec » ; `cost` : ce que coûte une erreur au défenseur (errorCost, signé), absent sans les règles.
-export function AttackCard({ who, card, against, cost }: { who: string; card: FrozenCard; against: string; cost: string | null }) {
+// `who` : « Tu attaques avec », précédé de l'avatar de `by` (2430) ; `cost` : ce que coûte une erreur au défenseur (errorCost, signé),
+// absent sans les règles.
+export function AttackCard({ who, by, card, against, cost }: { who: string; by: Duelist; card: FrozenCard; against: string; cost: string | null }) {
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-4 gap-y-3 min-[1180px]:grid-cols-1 min-[1180px]:justify-items-center min-[1180px]:text-center">
-      <p className="col-start-2 self-end font-semibold min-[1180px]:col-start-1">{who}</p>
+      <p className="col-start-2 inline-flex items-center gap-2 self-end font-semibold min-[1180px]:col-start-1">
+        <Avatar url={by.avatar_url ?? null} name={by.username} size="xs" />
+        {who}
+      </p>
       <div className="row-span-2 row-start-1 min-[1180px]:row-span-1 min-[1180px]:row-start-auto">
         <div className="hidden min-[1180px]:block"><Card card={toFace(card)} size="lg" /></div>
         <div className="min-[1180px]:hidden"><Card card={toFace(card)} size="grid" /></div>
@@ -44,15 +49,17 @@ export function LiveNote() {
 }
 
 // Choix de la carte d'attaque (M arene--attaque) : une radio native par carte pas encore utilisée (même name : un arrêt de tabulation,
-// les flèches pour choisir), nommée par son titre, décrite par son ATK et le coût d'une erreur ; une carte déjà jouée reste en ligne,
-// éteinte, « Déjà utilisée » (sans radio). « Attaquer avec <titre> » envoie la carte cochée. La ligne d'état nomme le groupe.
-export function AttackChoice({ player, used, against, questions, cost, selected, busy, onSelect, onAttack }: {
+// les flèches pour choisir), nommée par son titre, décrite par son ATK, le coût d'une erreur et ses vues (2430) ; une carte déjà jouée
+// reste en ligne, éteinte, « Déjà utilisée » (sans radio). « Attaquer avec <titre> » envoie la carte cochée. La ligne d'état nomme le groupe.
+export function AttackChoice({ player, used, against, questions, cost, views, selected, busy, onSelect, onAttack }: {
   player: PlayerState
   // Tour où une carte a attaqué, s'il est connu (journal) : « A déjà attaqué au tour n ».
   used: (card: string) => number | undefined
   against: string
   questions: number | null
   cost: (atk: number) => string | null
+  // Vues actuelles de mes cartes (views du détail, 2430) ; absentes d'une réponse d'avant 2430 : rien.
+  views?: Record<string, number>
   selected: string | null
   busy: boolean
   onSelect: (card: string) => void
@@ -84,6 +91,7 @@ export function AttackChoice({ player, used, against, questions, cost, selected,
             )
           }
           const price = cost(c.atk)
+          const seen = views?.[c.id]
           return (
             <label key={c.id} className={`${row} cursor-pointer border-[var(--color-border)] bg-[var(--color-surface-light)]/40 transition-colors hover:bg-[var(--color-surface-light)] has-checked:border-[var(--color-accent)] has-checked:bg-[var(--color-accent)]/10 has-checked:shadow-[0_0_0_1px_var(--color-accent)]`}>
               <input
@@ -94,17 +102,23 @@ export function AttackChoice({ player, used, against, questions, cost, selected,
                 // Premier contrôle utile de l'écran, pour l'arène qui y mène le focus : la carte cochée d'office.
                 data-first={c === first ? '' : undefined}
                 aria-labelledby={`${id}-${c.id}`}
-                aria-describedby={`${id}-${c.id}-d`}
+                aria-describedby={seen === undefined ? `${id}-${c.id}-d` : `${id}-${c.id}-d ${id}-${c.id}-v`}
                 onChange={() => { if (!busy) onSelect(c.id) }}
                 className="size-5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
               />
               <Card card={toFace(c)} size="mini" />
-              <span className="grid min-w-0 flex-1 gap-0.5">
+              {/* Vues à droite (M .meta), sous la description au téléphone. */}
+              <span className="grid min-w-0 flex-1 gap-0.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-4">
                 <b id={`${id}-${c.id}`} className="font-[family-name:var(--font-heading)] wrap-anywhere">{c.wikipedia_title}</b>
-                <span id={`${id}-${c.id}-d`} className={hint}>
+                <span id={`${id}-${c.id}-d`} className={`${hint} sm:col-start-1`}>
                   {`${formatInt(c.atk)} ATK`}
                   {price && <>{` · chaque erreur de ${against}\u00a0: `}<b className="whitespace-nowrap text-red-300">{price}</b></>}
                 </span>
+                {seen !== undefined && (
+                  <span id={`${id}-${c.id}-v`} className={`${hint} tabular-nums sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:self-center`}>
+                    {`${formatInt(seen)} ${plural(seen, 'vue')}`}
+                  </span>
+                )}
               </span>
             </label>
           )

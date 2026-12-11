@@ -34,6 +34,9 @@ select from wm.battle_action(:'b', :'id', 'forfeit');`,
   expect(sql(`select status || ' ' || winner_id from public.battles where id = :'id'`, { id })).toBe(`completed ${a.uid}`)
   return id
 }
+// Avatar d'un joueur (2430, B1) : une image servie par l'app, aucune requête vers Commons.
+const AVATAR = '/textures/grain.webp'
+const avatar = (u: User) => sql(`update public.profiles set avatar_url = :'url' where id = :'id'`, { url: AVATAR, id: u.uid })
 const count = (a: User, b: User) => sql(`select count(*) from public.battles where challenger_id = :'a' and opponent_id = :'b'`, { a: a.uid, b: b.uid })
 // Défis lancés par a, du plus ancien au plus récent (un seul attendu là où il sert).
 const battleOf = (a: User) => sql(`select id from public.battles where challenger_id = :'a' order by created_at`, { a: a.uid })
@@ -646,6 +649,40 @@ test('onglets : la bataille close (B abandonne, A gagne) sous « Terminées » e
   await expect(battles(page).getByText('Annulée', { exact: true }).first()).toContainClass('text-[var(--color-foreground)]/60')
 })
 
+test('Terminées (2430) : une partie gagnée par abandon dit mes PV restants (« Victoire ») ; un défi refusé « défi refusé par <ami> » (« Annulée ») ; un défi échu « Expiré » et « pas de réponse sous 24 h » ; l\'avatar d\'un ami (alt vide) sur ses lignes et dans son défi reçu', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b, c] = [player(), player(), player()]
+  for (const f of [a, b, c]) befriend(me, f)
+  avatar(a)
+  won(me, a)
+  const refused = challenge(me, b)
+  act(b, refused, 'decline')
+  const expired = challenge(me, c)
+  sql(`update public.battles set created_at = created_at - interval '25 hours' where id = :'id'`, { id: expired })
+  challenge(a, me)
+  // Mes PV restants : la somme des DEF de mon deck (B abandonne avant toute attaque), mes seules copies.
+  const hp = Number(sql(`select sum(snapshot_def) from public.user_cards where user_id = :'u'`, { u: me.uid }))
+  await open(page)
+  // `has` est relatif à la ligne : le bouton seul, sans repartir du tabpanel.
+  const incoming = page.getByRole('tabpanel').getByRole('listitem').filter({ has: page.getByRole('button', { name: `Contre ${a.username}` }) })
+  await expect(incoming.locator('img')).toHaveAttribute('src', AVATAR)
+  await expect(incoming.locator('img')).toHaveAttribute('alt', '')
+  await row(page, a).click()
+  const dialog = page.getByRole('dialog', { name: `Défi de ${a.username}` })
+  await expect(dialog.locator('img')).toHaveAttribute('src', AVATAR)
+  await page.keyboard.press('Escape')
+  await tab(page, 'Terminées').click()
+  await expect(battles(page)).toHaveCount(3)
+  const closed = (u: User) => battles(page).filter({ hasText: `Contre ${u.username}` })
+  await expect(closed(a)).toContainText(`${formatInt(hp)} PV restants`)
+  await expect(closed(a).getByText('Victoire', { exact: true })).toBeVisible()
+  await expect(closed(a).locator('..').locator('img')).toHaveAttribute('src', AVATAR)
+  await expect(closed(b)).toContainText(`défi refusé par ${b.username}`)
+  await expect(closed(b).getByText('Annulée', { exact: true })).toBeVisible()
+  await expect(closed(c)).toContainText('pas de réponse sous 24 h')
+  await expect(closed(c).getByText('Expiré', { exact: true })).toContainClass('text-[var(--color-foreground)]/60')
+})
+
 test('« Comment ça marche ? » : la modale au titre, « 3 défis par jour, 10 avec Pro », +500 points de guilde ; Échap → le focus sur le bouton ; quota_free à 5 dans la config → le texte suit ; Récompenses lues des règles', async ({ page, login }) => {
   await viewer(login)
   await open(page)
@@ -861,6 +898,9 @@ const revanche = (page: Page) => page.locator('main').getByRole('button', { name
 const quit = (page: Page) => page.locator('main').getByRole('button', { name: 'Abandonner' })
 const arenaAlert = (page: Page) => page.locator('main').getByRole('alert')
 const expected = (right: boolean, text: string) => (right ? 'Bonne réponse !' : `Mauvaise réponse. La bonne réponse était : ${text}`)
+// Phrase source de la bonne réponse sous le retour (2430) ; pastille Qk (k de 0) des étapes du quiz, décoratives (M .q-etapes).
+const source = (page: Page) => page.locator('main').getByText(/^Source\s:/).filter({ visible: true })
+const steps3 = (page: Page, k: number) => page.locator('main .q-steps').filter({ visible: true }).locator('> span').nth(k)
 const ATTACK = 'À toi d\'attaquer : choisis une carte.'
 
 async function press(target: Locator) {
@@ -949,6 +989,8 @@ test('défi au clavier : h1 « Contre <ami> » (E14), « Retour aux batailles »
   await enter(page, second)
   await press(page.getByRole('button', { name: 'Refuser' }))
   await expect(line(page, 'Bataille annulée')).toBeVisible()
+  // Cause de l'annulation (end_reason, 2430).
+  await expect(line(page, 'Tu as refusé le défi.')).toBeVisible()
   await expect(arenaHead(page, me, b)).toBeFocused()
   expect(stateOf(second, 'status')).toBe('cancelled')
 
@@ -958,6 +1000,7 @@ test('défi au clavier : h1 « Contre <ami> » (E14), « Retour aux batailles »
   await expect(page.getByRole('button', { name: 'Accepter' })).toHaveCount(0)
   await press(page.getByRole('button', { name: 'Retirer le défi' }))
   await expect(line(page, 'Bataille annulée')).toBeVisible()
+  await expect(line(page, 'Tu as retiré le défi.')).toBeVisible()
   await expect(arenaHead(page, me, c)).toBeFocused()
   expect(stateOf(third, 'status')).toBe('cancelled')
 })
@@ -1138,11 +1181,33 @@ test('attaque et quiz au clavier, deux joueurs : trois radios (une par carte), l
     await press(send(pb))
     await expect(verdict(pb)).toHaveText(expected(right, text))
     await expect(verdict(pb)).toBeFocused()
+    // La phrase source attend la fin du tour (2430) : elle pourrait donner la réponse d'une question suivante.
+    await expect(source(pb)).toHaveCount(0)
     await press(next(pb))
     await expect(question(pb, 2)).toBeFocused()
     await pa.clock.runFor(3_000)
     await expect(line(pa, `${b.username} répond aux questions : 1 / 3`)).toBeVisible()
   })
+})
+
+test('face-à-face et choix de l\'attaque (2430) : l\'avatar de chacun (alt vide), aussi à côté de « Tu attaques avec » ; les vues de chaque carte libre (« N vues »), lues dans sa description', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  avatar(me)
+  avatar(friend)
+  const { id, ca } = active(me, friend)
+  await enter(page, id)
+  for (const side of ['.vs-side.them', '.vs-side:not(.them)']) {
+    await expect(page.locator(`main .hud ${side} > img`)).toHaveAttribute('src', AVATAR)
+    await expect(page.locator(`main .hud ${side} > img`)).toHaveAttribute('alt', '')
+  }
+  await expect(page.locator('main').getByText('Tu attaques avec', { exact: true }).filter({ visible: true }).locator('img')).toHaveAttribute('src', AVATAR)
+  for (const c of ca) {
+    const views = formatInt(Number(sql(`select pageviews from public.cards where id = :'id'`, { id: c.card })))
+    await expect(page.locator('main').getByText(`${views} vues`, { exact: true }).first()).toBeVisible()
+    await expect(choice(page, c.title)).toHaveAccessibleDescription(new RegExp(`\\s${views.replace(/\s/g, '\\s')}\\svues$`))
+  }
 })
 
 test('poll sans effacement, en quiz : attaque adverse posée par sql → au poll, « Question 1 / 3 » focalisé ; le retour et « Continuer » restent après 6 s de poll, le h3 inchangé', async ({ page, login }) => {
@@ -1204,12 +1269,22 @@ test('dernière question d\'un tour (deux tours sans erreur, puis q1 fausse et q
   await page.clock.install()
   await enter(page, id)
   await expect(question(page, 3)).toBeVisible()
+  // Mes réponses déjà données (my_answers, 2430), relues à l'ouverture : Q1 fausse, Q2 juste, Q3 en cours.
+  await expect(steps3(page, 0).locator('svg.lucide-x')).toHaveCount(1)
+  await expect(steps3(page, 1).locator('svg.lucide-check')).toHaveCount(1)
+  await expect(steps3(page, 2).locator('svg')).toHaveCount(0)
   const [wrong, text] = [option(id, q3, false), option(id, q3, true, 'text')]
   await page.locator(`main input[type=radio][value="${wrong}"]`).check()
   await press(send(page))
   await expect(verdict(page)).toHaveText(expected(false, text))
   await expect(verdict(page)).toBeFocused()
   await expect(next(page)).toBeVisible()
+  // La phrase source de la question, rendue avec la réponse qui clôt le tour (evidence, 2430) ; les trois pastilles.
+  const evidence = sql(`select evidence from wm.battle_secrets where battle_id = :'id' and question_id = :'q'`, { id, q: q3 })
+  expect(evidence).not.toBe('')
+  await expect(source(page)).toHaveText(`Source : « ${evidence} »`)
+  await expect(steps3(page, 2).locator('svg.lucide-x')).toHaveCount(1)
+  await expect(steps3(page, 0).locator('svg.lucide-x')).toHaveCount(1)
   expect(stateOf(id, `game_state ->> 'phase'`)).toBe('attack')
   const polled = page.waitForResponse((r) => arenaReads(id)(r.request()))
   await page.clock.runFor(6_000)
@@ -1361,6 +1436,8 @@ test('« Abandonner » en partie : la modale « Abandonner la bataille ? » ; É
   await press(dialog.getByRole('button', { name: 'Abandonner' }))
   await expect(page.getByRole('heading', { level: 2, name: 'Défaite', exact: true })).toBeFocused()
   expect(stateOf(id, `status || ' ' || winner_id`)).toBe(`completed ${friend.uid}`)
+  // Cause lue (end_reason, 2430).
+  await expect(line(page, 'Tu as abandonné la partie.')).toBeVisible()
 })
 
 test('copie du deck défaussée pendant la partie : la carte reste dans l\'arène (grande carte d\'attaque, face-à-face), aux mêmes ATK et DEF, et se choisit toujours', async ({ page, login }) => {
@@ -1555,28 +1632,37 @@ test('« Revanche » à l\'issue incertaine (POST coupé) : l\'alerte UNSURE dan
   expect(count(me, friend)).toBe('2')
 })
 
-test('règles illisibles (GET /api/battles en échec) : l\'arène se joue sans aide ni coût d\'une erreur', async ({ page, login }) => {
+test('règles lues avec la bataille (rules du détail, 2430) : aucun GET /api/battles depuis l\'arène ; un détail sans règles (réponse d\'avant 2430) → l\'arène se joue sans aide ni coût d\'une erreur', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   const { id, ca } = active(me, friend)
-  const rules = page.waitForResponse((r) => reads(r.request()))
-  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
+  const lists: string[] = []
+  page.on('request', (r) => { if (reads(r)) lists.push(r.url()) })
   await enter(page, id)
-  expect((await rules).status()).toBe(500)
+  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(new RegExp(` ATK · chaque erreur de ${friend.username}\\s:\\s`))
+  await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toBeVisible()
+  expect(lists).toEqual([])
+  await page.route(`**/api/battles/${id}`, async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const res = await r.fetch()
+    const body = await res.json()
+    delete body.rules
+    await r.fulfill({ response: res, json: body })
+  })
+  await enter(page, id)
   await settle(page)
-  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(/^\d[\d\s]* ATK$/)
+  await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(/^\d[\d\s]* ATK [\d\s]+ vues$/)
   await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toHaveCount(0)
   await expect(attackButton(page)).toBeVisible()
 })
 
-test('arène et règles en échec à la première lecture : « Réessayer » relit les deux → le coût d\'une erreur et « Comment ça marche ? »', async ({ page, login }) => {
+test('arène en échec à la première lecture : « Réessayer » la relit → le coût d\'une erreur et « Comment ça marche ? », lus avec elle', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   const { id, ca } = active(me, friend)
   await routeOnce(page, '**/api/battles/*', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
-  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'GET')
   await openFrozen(page, id)
   await expect(arenaAlert(page)).toHaveText('Impossible de charger cette page.')
   await page.getByRole('button', { name: 'Réessayer' }).click()

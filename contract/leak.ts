@@ -2,14 +2,17 @@
 
 const FORBIDDEN = new Set(['correct_option_id', 'evidence', 'answer', 'q_index', 'correct'])
 
-// Chemins (« battle.game_state.… », index de tableau compris) des clés interdites à toute profondeur ; `correct` n'est permis qu'au
-// premier niveau d'une réponse à submit_single_answer (answerTop).
+// Chemins (« battle.game_state.… », index de tableau compris) des clés interdites à toute profondeur ; `correct` et `evidence` (phrase
+// source, rendue quand le tour est clos, 2430) ne sont permis qu'au premier niveau d'une réponse à submit_single_answer (answerTop), et
+// `correct` dans my_answers d'un détail (justesse de mes réponses déjà données, au défenseur seul, 2430).
 export function forbiddenKeys(body: unknown, answerTop: boolean): string[] {
   const found: string[] = []
+  const allowed = (k: string, path: string[]) => (answerTop && path.length === 0 && (k === 'correct' || k === 'evidence'))
+    || (k === 'correct' && path.length === 2 && path[0] === 'my_answers')
   const walk = (v: unknown, path: string[]) => {
     if (v === null || typeof v !== 'object') return
     for (const [k, x] of Object.entries(v)) {
-      if (FORBIDDEN.has(k) && !(answerTop && k === 'correct' && path.length === 0)) found.push([...path, k].join('.'))
+      if (FORBIDDEN.has(k) && !allowed(k, path)) found.push([...path, k].join('.'))
       walk(x, [...path, k])
     }
   }

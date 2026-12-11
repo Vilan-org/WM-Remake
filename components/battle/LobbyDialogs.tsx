@@ -259,7 +259,7 @@ export function ReceivedDialog({ battle: b, rules, busy, error, onClose, onAnswe
     >
       <div className="flex items-center gap-3.5 rounded-2xl bg-[var(--color-surface-light)] p-3.5">
         {/* L'initiale garde son disque sur l'encart, du même fond qu'elle. */}
-        <span className="inline-flex shrink-0 rounded-full ring-1 ring-[var(--color-border)]"><Avatar url={null} name={from} size="ml" /></span>
+        <span className="inline-flex shrink-0 rounded-full ring-1 ring-[var(--color-border)]"><Avatar url={b.challenger.avatar_url ?? null} name={from} size="ml" /></span>
         <b className="min-w-0 flex-1 font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold wrap-anywhere">{`${from} te défie en bataille`}</b>
         {b.expires_at && (
           <span className="inline-flex shrink-0 items-center gap-1.5 font-[family-name:var(--font-heading)] font-bold">

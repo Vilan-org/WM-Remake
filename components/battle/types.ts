@@ -1,5 +1,5 @@
 import type { CardFace } from '@/components/card/Card'
-import { formatInt } from '@/lib/format'
+import { formatInt, plural } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
 // Objet Battle de wm.battle_json (C5, C6, contract/spec/battles.ts) ; un pending échu arrive déjà en cancelled (C6).
@@ -55,6 +55,13 @@ export type GameState = {
   guildPoints?: number
 }
 
+// Cause de fin d'une close (2430) : ko, ratio (6ᵉ tour), forfeit (abandon ; au choix des cartes s'il est annulé), idle (inactivité), expired,
+// declined, withdrawn ; nulle sur une bataille ouverte ou close avant 2430.
+export type EndReason = 'ko' | 'ratio' | 'forfeit' | 'idle' | 'expired' | 'declined' | 'withdrawn'
+
+// Joueur de l'objet Battle ; avatar_url depuis 2430 (B1).
+export type Duelist = { id: string; username: string; avatar_url?: string | null }
+
 export type Battle = {
   id: string
   challenger_id: string
@@ -63,15 +70,26 @@ export type Battle = {
   status: BattleStatus
   created_at: string
   updated_at: string
-  challenger: { id: string; username: string }
-  opponent: { id: string; username: string }
+  challenger: Duelist
+  opponent: Duelist
   expires_at: string | null
   idle_at: string | null
   // Nul en pending ; absent des batailles closes de la liste (C6).
   game_state?: GameState | null
+  end_reason?: EndReason | null
+  // Closes de la liste (2430, B2) : PV restants et de départ de chacun ; nul sans mon deck, their_* nuls sans le sien.
+  summary?: { my_hp: number | null; my_max: number | null; their_hp: number | null; their_max: number | null } | null
 }
 
-export type BattleDetail = { battle: Battle; decks: { user_id: string; card_ids: string[] }[]; reward: number | null }
+// rules, my_answers (justesse de mes réponses à l'attaque en cours, au défenseur seul) et views ({card_id: vues} de mes cartes) : 2430.
+export type BattleDetail = {
+  battle: Battle
+  decks: { user_id: string; card_ids: string[] }[]
+  reward: number | null
+  rules?: Rules
+  my_answers?: { question_id: string; correct: boolean }[]
+  views?: Record<string, number>
+}
 
 // Valeur entière de wm.config.battle (C2, M5a-16).
 export type Rules = {
@@ -90,8 +108,9 @@ export type Quota = { used: number; limit: number; resets_at: string }
 
 export type BattleList = { battles: Battle[]; challenge_quota: Quota; rules: Rules }
 
-// Clés en plus de la réponse de submit_single_answer (C5, D:531).
-export type AnswerResult = { correct: boolean; correct_answer_id: string; last_turn: boolean; status: BattleStatus }
+// Clés en plus de la réponse de submit_single_answer (C5, D:531) ; evidence : phrase source de la question, rendue quand le tour est clos
+// (2430, B4), nulle avant.
+export type AnswerResult = { correct: boolean; correct_answer_id: string; last_turn: boolean; status: BattleStatus; evidence?: string | null }
 
 // Réponse d'un PATCH /api/battles/[id] (arène, défi reçu du lobby) ; un 2xx qui n'en a pas la forme est une issue inconnue.
 export type Reply = BattleDetail & Partial<AnswerResult>
@@ -109,7 +128,7 @@ export const openIn = (battles: Battle[], friend: string) => battles.find((b) =>
 export const isIncoming = (b: Battle, me: string): boolean => b.status === 'pending' && b.opponent_id === me
 
 // Les deux joueurs vus par `me` : lui d'abord, l'autre ensuite (face-à-face, arène).
-export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Battle['challenger'], Battle['challenger']]
+export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Duelist, Duelist]
 
 // Coût d'une erreur pour le défenseur : ATK ÷ questions, en PV (« environ » quand la division ne tombe pas juste ; le serveur arrondit
 // le total du tour), précédé de `sign` (« − » dans l'arène : « environ −n PV »). Lobby (duel mis en scène) et arène.
@@ -117,7 +136,7 @@ export const errorCost = (atk: number, n: number, sign = ''): string => `${atk %
 
 // Raison de l'issue d'une bataille close, vue par `me` (M arene--fin, arene--defaite), selon la règle du serveur (C8, wm.battle_winner) :
 // KO, puis le meilleur ratio de PV restants (produit en croix d'entiers, comme lui), puis les PV bruts, puis le défenseur du dernier tour ;
-// close avant son dernier tour (deux attaques par carte) : abandon ou inactivité.
+// close avant son dernier tour (deux attaques par carte) : l'abandon ou l'inactivité de qui a perdu (end_reason, 2430), sans elle les deux.
 export function endReason(b: Battle, me: string): string {
   const them = sides(b, me)[1]
   const g = b.game_state
@@ -125,6 +144,10 @@ export function endReason(b: Battle, me: string): string {
   const won = b.winner_id === me
   if (o && o.currentHp <= 0) return `KO\u00a0: ${them.username} n'a plus de PV.`
   if (p && p.currentHp <= 0) return 'KO\u00a0: tu n\'as plus de PV.'
+  if (b.end_reason === 'forfeit') return won ? `${them.username} a abandonné la partie.` : 'Tu as abandonné la partie.'
+  if (b.end_reason === 'idle') {
+    return won ? `${them.username} n'a pas joué à temps\u00a0: victoire par inactivité.` : 'Tu n\'as pas joué à temps\u00a0: défaite par inactivité.'
+  }
   if (!g || !p || !o || g.turnHistory.length < 2 * p.cards.length) return 'Partie arrêtée avant son terme\u00a0: abandon ou inactivité.'
   if (p.currentHp * o.maxHp !== o.currentHp * p.maxHp) {
     return won ? 'Aucun KO\u00a0: la victoire va au meilleur ratio de PV restants.' : `Aucun KO\u00a0: ${them.username} l'emporte au meilleur ratio de PV restants.`
@@ -161,8 +184,27 @@ export function battleLine(b: Battle, me: string): string {
     case 'completed':
       return b.winner_id === me ? 'Victoire' : 'Défaite'
     case 'cancelled':
-      return 'Annulée'
+      return b.end_reason === 'expired' ? 'Expiré' : 'Annulée'
   }
+}
+
+// Issue d'une close en quelques mots, après sa date (M bataille, Terminées : « 6 120 PV restants », « KO, plus aucun PV », « pas de
+// réponse sous 24 h »), lue dans end_reason et summary (2430) ; `ttl` : heures pour accepter un défi (rules.invite_ttl_h). Rien sans
+// elles (close d'avant 2430, annulée par la suppression d'un compte). Lobby (lignes « Terminées ») et arène (bataille annulée).
+export function closedNote(b: Battle, me: string, ttl: number): string | null {
+  const [mine, them] = [b.challenger_id === me, sides(b, me)[1].username]
+  const hp = b.summary?.my_hp
+  switch (b.end_reason) {
+    case 'expired':
+      return `pas de réponse sous ${formatInt(ttl)}\u00a0h`
+    case 'declined':
+      return mine ? `défi refusé par ${them}` : 'tu as refusé le défi'
+    case 'withdrawn':
+      return mine ? 'tu as retiré le défi' : `défi retiré par ${them}`
+  }
+  if (b.status === 'cancelled') return b.end_reason === 'forfeit' ? 'abandon au choix des cartes' : b.end_reason === 'idle' ? 'cartes pas choisies à temps' : null
+  if (hp === null || hp === undefined) return null
+  return hp > 0 ? `${formatInt(hp)}\u00a0PV ${plural(hp, 'restant')}` : 'KO, plus aucun PV'
 }
 
 // L'état relu permet-il encore l'intention `<action>:<bataille>[:<carte>|:<question>]` de `me` ? Sinon sa clé apiOnce est oubliée : une
