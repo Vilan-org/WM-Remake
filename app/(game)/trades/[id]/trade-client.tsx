@@ -28,7 +28,7 @@ import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
 import { ReadError } from '@/components/ui/Section'
 import { api, ApiError } from '@/lib/api'
-import { formatAgo, formatInt, wikibidous } from '@/lib/format'
+import { formatAgo, formatW, wikibidous } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -451,7 +451,7 @@ function Notices({ trade: t, me, peer, sold }: { trade: Trade; me: string; peer:
           {` ${many ? 'sont verrouillées' : 'est verrouillée'} tant que cette offre est en attente\u00a0: tu ne peux ni ${many ? 'les' : 'la'} vendre ni ${many ? 'les' : 'la'} défausser. Rien n'est mis de côté pour autant\u00a0: ${wb ? 'tes cartes et tes W sont revérifiés' : 'tes cartes sont revérifiées'} quand ${qui}.`}
         </Notice>
       ) : wb > 0 && (
-        <Notice kind="info">{`Tes ${formatInt(wb)}\u202fW ne sont pas mis de côté\u00a0: ils sont revérifiés quand ${qui}.`}</Notice>
+        <Notice kind="info">{`Tes ${formatW(wb)} ne sont pas mis de côté\u00a0: ils sont revérifiés quand ${qui}.`}</Notice>
       )}
     </>
   )

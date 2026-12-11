@@ -15,7 +15,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { BackLink } from '@/components/ui/BackLink'
 import { ghost, iconBtn, link, playAgain } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
-import { fieldBox, fieldInput } from '@/components/ui/field'
+import { fieldBox, fieldHint, fieldInput, wUnit } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -25,7 +25,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
-import { cartes, formatAgo, formatInt } from '@/lib/format'
+import { cartes, formatAgo, formatInt, formatW } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { buildBody, invertTrade, sideCount, type Picks } from './compose'
@@ -37,7 +37,6 @@ import { MAX_CARDS, MAX_WB, type Trade } from './types'
 const entry = navEntry('/trades')
 // Libellé et aide d'un champ (cadre : fieldBox, components/ui/field.ts).
 const fieldLabel = 'text-[13px] font-semibold text-[var(--color-foreground)]/80'
-const hint = 'text-[12.5px] text-[var(--color-foreground)]/70'
 // 12 cartes par page (M PAR_PAGE, E15) : quatre rangées de trois au bureau.
 const PAGE = 12
 const LOAD_FAILED = 'Impossible de charger cette page.'
@@ -71,7 +70,7 @@ const readWishedAmong = (owner: string, me: string) =>
   readCollection({ owned_by: owner, wishlisted_by: me, limit: '50' }).then((r) => r && r.collection.map((c) => c.card_id))
 const sideOf = (q: string, r: Collection): Side => ({ q, page: 0, items: r.collection, total: r.total, pending: r.pendingTradeCardIds })
 // « 1 carte + 20 W », « rien » (M .recap-c).
-const what = (n: number, w: number) => [n ? cartes(n) : '', w ? `${formatInt(w)}\u202fW` : ''].filter(Boolean).join(' + ') || 'rien'
+const what = (n: number, w: number) => [n ? cartes(n) : '', w ? formatW(w) : ''].filter(Boolean).join(' + ') || 'rien'
 
 // /trades/new[?with=<ami>[&parent=<échange>]] (M4-15, P18 ; M6c : M echange?etat=proposer). La composition est remontée pour un autre ami
 // ou un autre parent (ses choix repartent de zéro, comme la maquette qui recharge la page) ; l'en-tête (retour, titre, aide, liste des
@@ -424,11 +423,11 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
                 }}
                 className={`${fieldInput} font-[family-name:var(--font-heading)] text-[17px] font-bold tabular-nums`}
               />
-              <span aria-hidden="true" className="font-[family-name:var(--font-heading)] text-[15px] font-bold text-[var(--color-foreground)]/70">W</span>
+              <span aria-hidden="true" className={wUnit}>W</span>
             </div>
             {/* Rappel du solde (M « Ton solde ») : celui de la coquille, relu à chaque navigation et après un achat ; le serveur reste juge (409). */}
-            <p id={mine ? `${id}-balance` : undefined} className={`min-h-[18px] ${hint}`}>
-              {mine && shop ? `${formatInt(shop.me.balance)}\u202fW disponibles` : ''}
+            <p id={mine ? `${id}-balance` : undefined} className={`min-h-[18px] ${fieldHint}`}>
+              {mine && shop ? `${formatW(shop.me.balance)} disponibles` : ''}
             </p>
           </div>
           {/* Envoi sur Entrée (un seul champ : soumission implicite) ; le panneau revient en page 0, les choix restent. Pas le texte de la
@@ -442,9 +441,9 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
             </div>
           </form>
         </div>
-        <p className={`${hint} tabular-nums`}>
+        <p className={`${fieldHint} tabular-nums`}>
           <b className="font-bold text-[var(--color-foreground)]">{formatInt(Number(wb[w]) || 0)}</b>
-          {` / ${formatInt(MAX_WB)}\u202fW au plus`}
+          {` / ${formatW(MAX_WB)} au plus`}
         </p>
         {s.items.length ? (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-x-3 gap-y-4">
@@ -491,7 +490,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
             })}
           </ul>
         ) : (
-          <p className={hint}>Aucune carte.</p>
+          <p className={fieldHint}>Aucune carte.</p>
         )}
         {/* E15 : des pages au lieu de « Charger la suite » ; les choix des autres pages restent (« Tes choix »). */}
         <Pagination label={`Pagination de ${mine ? 'mes' : 'ses'} cartes`} page={s.page} totalPages={Math.ceil(s.total / PAGE)} onPage={(page) => turn(w, page)} />

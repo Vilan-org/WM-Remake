@@ -6,7 +6,7 @@ export const formatInt = (n: number): string => int.format(n)
 // Unité après un montant, « 1 wikibidou », « 2 wikibidous » : 0 et 1 au singulier, comme le veut le français (SelectionBar.tsx).
 export const wikibidous = (n: number): string => (n > 1 ? 'wikibidous' : 'wikibidou')
 
-// Montant court « 1 240 W » (M .w, symbole après une espace fine insécable) : notes et bandeaux du détail d'une enchère.
+// Montant court « 1 240 W » (M .w, symbole après une espace fine insécable) : tout montant écrit en W (marché, échanges).
 export const formatW = (n: number): string => `${formatInt(n)}\u202fW`
 
 // m:ss arrondi à la seconde supérieure : on n'affiche jamais 0:00 tant qu'il reste du temps.

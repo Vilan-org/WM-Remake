@@ -16,9 +16,10 @@ import { AmountField } from '@/components/ui/AmountField'
 import { Avatar } from '@/components/ui/Avatar'
 import { BackLink } from '@/components/ui/BackLink'
 import { Badge, RarityTag } from '@/components/ui/Badge'
-import { dangerLine, iconBtn, line, linkAccent, playSm, pressed } from '@/components/ui/button'
+import { dangerLine, iconLine, line, linkAccent, playSm, pressed } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { fieldHint } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
 import { SheetDialog } from '@/components/ui/SheetDialog'
@@ -39,11 +40,8 @@ const entry = navEntry('/marketplace')
 const STALE_MS = 2_000
 // Réponse perdue ou 5xx : l'action a pu avoir lieu ; relancée, elle garde sa clé (apiOnce) et le serveur rejoue sa réponse.
 const UNSURE = 'L\'action n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. L\'enchère se met à jour.'
-// Boutons d'en-tête (M .icon-btn.line) : 44 px, contour /40.
-const headBtn = `${iconBtn} border border-[var(--color-foreground)]/40 transition-colors aria-disabled:cursor-progress`
 // Chiffre clé (M .ench-kpi) et bloc de gestion du vendeur (M .ench-g) : surface claire dans le panneau.
 const kpi = 'grid content-start gap-1 rounded-[14px] bg-[var(--color-surface-light)] px-4 py-3.5 outline-none max-lg:p-3'
-const kpiLabel = 'text-[12.5px] text-[var(--color-foreground)]/70'
 const kpiSub = 'text-[13px] text-[var(--color-foreground)]/70 tabular-nums'
 const box = 'grid content-start gap-2.5 rounded-[14px] bg-[var(--color-surface-light)] p-4 max-lg:p-3.5'
 const boxTitle = 'flex items-center gap-2 text-[15px] leading-tight font-bold [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--color-accent-light)]'
@@ -289,11 +287,11 @@ export function AuctionClient() {
             aria-pressed={!!wished}
             aria-disabled={wishing || undefined}
             onClick={() => void toggleWish()}
-            className={`${headBtn} ${pressed}`}
+            className={`${iconLine} ${pressed}`}
           >
             <Bookmark className="size-5" />
           </button>
-          <button type="button" aria-label="Analyse du marché" aria-haspopup="dialog" onClick={() => setAnalysis(true)} className={headBtn}>
+          <button type="button" aria-label="Analyse du marché" aria-haspopup="dialog" onClick={() => setAnalysis(true)} className={iconLine}>
             <TrendingUp className="size-5" />
           </button>
         </div>
@@ -367,7 +365,7 @@ export function AuctionClient() {
             <div className="grid grid-cols-2 gap-2.5">
               <div ref={price} tabIndex={-1} className={kpi}>
                 <p className="grid gap-1">
-                  <span className={kpiLabel}>{a.current_bid === null ? 'Mise de départ' : 'Mise actuelle'}</span>
+                  <span className={fieldHint}>{a.current_bid === null ? 'Mise de départ' : 'Mise actuelle'}</span>
                   {' '}
                   <Amount n={amount} size="lg" />
                 </p>
@@ -382,7 +380,7 @@ export function AuctionClient() {
               </div>
               <div className={kpi}>
                 <p className="grid gap-1">
-                  <span className={kpiLabel}>Durée</span>
+                  <span className={fieldHint}>Durée</span>
                   {' '}
                   <span className="inline-flex items-center gap-2 font-[family-name:var(--font-heading)] text-xl font-extrabold text-amber-600 lg:text-2xl">
                     <Timer aria-hidden="true" className="size-5 shrink-0 lg:size-6" />
@@ -451,10 +449,13 @@ export function AuctionClient() {
               <h2><Clock />Historique des mises</h2>
               {a.bids_count > 0 && <small>{mises(a.bids_count)}</small>}
             </div>
-            {detail.bids.length > 0 ? (
+            {/* Ma mise compte tout de suite (bids_count) : l'historique, relu 2 s plus tard, ne dit plus « Aucune mise » entre-temps. */}
+            {detail.bids.length > 0 || a.bids_count > 0 ? (
               <ol aria-label="Historique des mises" className="divide-y divide-[var(--color-border)]">
-                {detail.bids.map((b, i) => {
+                {detail.bids.map((b) => {
                   const toi = b.bidder.username === name
+                  // La mise qui vaut la mise actuelle (les mises montent strictement) : aucune ligne juste après la mienne, pas encore relue.
+                  const top = b.amount === a.current_bid
                   return (
                     <li key={`${b.placed_at}-${b.amount}`}>
                       {/* Pseudo dans l'adresse par encodeURIComponent (règle 6) ; le mien mène à mon profil. */}
@@ -470,8 +471,8 @@ export function AuctionClient() {
                           </b>
                           <time dateTime={b.placed_at} className="text-xs text-[var(--color-foreground)]/70">{formatAgo(b.placed_at)}</time>
                         </span>
-                        {i === 0 && active && <Badge tone="accent"><Crown />En tête</Badge>}
-                        <span className={i ? 'text-[var(--color-foreground)]/70' : undefined}><Amount n={b.amount} /></span>
+                        {top && active && <Badge tone="accent"><Crown />En tête</Badge>}
+                        <span className={top ? undefined : 'text-[var(--color-foreground)]/70'}><Amount n={b.amount} /></span>
                       </Link>
                     </li>
                   )

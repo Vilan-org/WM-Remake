@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { fieldBox, fieldInput } from '@/components/ui/field'
+import { fieldBox, fieldInput, wUnit } from '@/components/ui/field'
 import { WCoin } from '@/components/ui/WCoin'
 
 // Champ de montant en wikibidous (M .input-w) : pièce, nombre, unité « W ». type=number gardé (J6) ; nom par aria-label (le détail d'une
@@ -21,7 +21,7 @@ export function AmountField({ label, invalid, ...input }: Omit<ComponentProps<'i
         aria-invalid={invalid || undefined}
         className={`${fieldInput} w-0 font-[family-name:var(--font-heading)] text-xl font-bold tabular-nums`}
       />
-      <span aria-hidden="true" className="font-[family-name:var(--font-heading)] text-[15px] font-bold text-[var(--color-foreground)]/70">W</span>
+      <span aria-hidden="true" className={wUnit}>W</span>
     </label>
   )
 }

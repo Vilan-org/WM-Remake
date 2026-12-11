@@ -43,6 +43,8 @@ const soft = (inner: string) => `inline-flex min-h-11 items-center gap-1.5 borde
 export const claim = soft('rounded-xl px-3 font-[family-name:var(--font-heading)] font-bold text-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80')
 // Bouton d'icône seule, 44 × 44 : aria-label obligatoire.
 export const iconBtn = 'inline-flex size-11 items-center justify-center rounded-xl hover:bg-[var(--color-surface-light)]'
+// iconBtn au contour de line (M .icon-btn.line) : boutons d'en-tête du détail d'une enchère.
+export const iconLine = outlined('size-11 justify-center')
 // État aria-pressed="true" d'une bascule : accent à 15 % (pressedTone), contour à 50 % ; line ou iconBtn remplissent en plus leur icône.
 const pressedTone = 'aria-pressed:bg-[var(--color-accent)]/15 aria-pressed:text-[var(--color-accent-light)]'
 export const pressed = `aria-pressed:border-[var(--color-accent)]/50 ${pressedTone} aria-pressed:[&_svg]:fill-current`

@@ -6,7 +6,7 @@ import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
 import { Countdown } from '@/components/ui/Countdown'
-import { formatAgo, formatInt, wikibidous } from '@/lib/format'
+import { formatAgo, formatInt, formatW, wikibidous } from '@/lib/format'
 import { auctionFace, type Auction } from './types'
 
 // « Mes enchères » (R§5.5, P21) : texte, icône, ruban posé au-dessus de la carte (M .mk-flag, la pastille « Nouvelle » de la collection :
@@ -97,7 +97,7 @@ export function AuctionRow({ auction: a }: { auction: Auction }) {
   const [badge, sub]: [ReactNode, ReactNode] =
     a.my_state === 'won' ? [<Badge key="b" tone="win"><Check />Gagnée</Badge>, <>{`Vendu par ${a.seller.username} · `}{date}</>]
     : a.my_state === 'lost' ? [<Badge key="b" tone="alert"><X />Perdue</Badge>,
-      <>{`Ta mise\u00a0: ${formatInt(a.my_last_bid ?? 0)}\u202fW · remportée par ${a.current_bidder?.username ?? '—'} · `}{date}</>]
+      <>{`Ta mise\u00a0: ${formatW(a.my_last_bid ?? 0)} · remportée par ${a.current_bidder?.username ?? '—'} · `}{date}</>]
     : a.status === 'settled_sold' ? [<Badge key="b" tone="win"><Check />Vendue</Badge>, <>{`Achetée par ${a.current_bidder?.username ?? '—'} · `}{date}</>]
     : a.status === 'settled_unsold' ? [<Badge key="b" tone="neutral">Invendue</Badge>, <>{'Personne n\'a misé\u00a0: revenue dans ta collection · '}{date}</>]
     : [<Badge key="b" tone="muted">Retirée</Badge>, 'Revenue dans ta collection']

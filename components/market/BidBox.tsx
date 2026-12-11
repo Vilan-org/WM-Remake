@@ -6,6 +6,7 @@ import { Turnstile } from '@/components/auth/Turnstile'
 import { useShop } from '@/components/shop/ShopProvider'
 import { AmountField } from '@/components/ui/AmountField'
 import { link, playSm, playSmOff } from '@/components/ui/button'
+import { fieldHint } from '@/components/ui/field'
 import { Notice } from '@/components/ui/Notice'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
@@ -18,8 +19,7 @@ export type BidResult = { current_bid: number; end_at: string; min_next_bid: num
 
 // Réponse perdue ou 5xx : la mise a pu être placée ; relancée, elle garde sa clé et le serveur rejoue sa réponse (apiOnce).
 const UNSURE = 'La mise n\'a pas été confirmée\u00a0: elle a peut-être été placée. L\'enchère se met à jour.'
-// Aide sous le champ (M .field-hint, .field-err) et notes du solde (M .ench-notes).
-const hint = 'text-[12.5px] text-[var(--color-foreground)]/70'
+// Erreur sous le champ (M .field-err) et notes du solde (M .ench-notes).
 const err = 'flex flex-wrap items-center gap-x-1.5 text-[12.5px] font-medium text-red-300'
 const note = 'flex gap-2.5'
 
@@ -50,11 +50,16 @@ export function BidBox({ auction, leading, onBid, onSync }: {
   const value = typed ?? String(auction.min_next_bid ?? '')
   const asked = Number(value)
   const valid = Number.isInteger(asked) && asked >= 1
-  // Solde de la boutique (débité à chaque mise en tête) ; lecture en échec : ni note ni manque, jamais un solde périmé (J12).
+  // Solde de la boutique (débité à chaque mise en tête) ; lecture en échec : ni note ni manque, jamais un solde périmé (J12). En tête,
+  // rien à miser, donc rien qui manque.
   const balance = shop && !failed ? shop.me.balance : null
-  const short = balance !== null && valid ? asked - balance : 0
+  const short = balance !== null && valid && !leading ? asked - balance : 0
+  const lacking = short > 0
+  // Un manque se vérifie sur un solde relu avant de bloquer : une surenchère, ici ou sur une autre enchère, a pu me rendre une mise depuis
+  // la dernière lecture de la boutique (navigation, premier plan, ma mise). Une relecture par manque apparu, pas à chaque frappe.
+  useEffect(() => { if (lacking) void reload() }, [lacking, reload])
   // En tête, en vérification ou au-delà du solde : rien à envoyer (aria-disabled et garde de submit, règle 10). Le serveur reste juge.
-  const off = leading || verify !== null || short > 0
+  const off = leading || verify !== null || lacking
   const refused = error && (error.min === undefined || error.min === auction.min_next_bid) ? error : null
 
   async function send(amount: number, token?: string) {
@@ -108,8 +113,9 @@ export function BidBox({ auction, leading, onBid, onSync }: {
   const min = auction.min_next_bid
   return (
     <div className="grid gap-3.5">
-      {/* Région toujours là : le bandeau qui y entre est annoncé (M enchere--verification). */}
-      <div role="status" className="empty:hidden">
+      {/* Région toujours dans l'arbre d'accessibilité, le bandeau qui y entre est annoncé (M enchere--verification) : vide, elle sort de la
+          grille (absolute, aucun écart) sans display: none, qui l'en retirerait. */}
+      <div role="status" className="empty:absolute">
         {verify !== null && (
           <Notice kind="lock" icon={ShieldCheck}>
             <b>Vérification anti-bot requise.</b> Tes mises, tes mises en vente et tes paquets sont en pause le temps du contrôle.
@@ -122,7 +128,7 @@ export function BidBox({ auction, leading, onBid, onSync }: {
         <div className="flex gap-3">
           <AmountField
             label="Montant de la mise"
-            invalid={!!refused || short > 0}
+            invalid={!!refused || lacking}
             readOnly={leading || verify !== null}
             value={value}
             onChange={(e) => setTyped(e.target.value)}
@@ -136,17 +142,17 @@ export function BidBox({ auction, leading, onBid, onSync }: {
         {refused ? (
           <p role="alert" className={err}><TriangleAlert aria-hidden="true" className="size-[15px] shrink-0" />{refused.text}</p>
         ) : verify !== null ? (
-          <p className={hint}>Les mises reprennent dès que la vérification est passée.</p>
+          <p className={fieldHint}>Les mises reprennent dès que la vérification est passée.</p>
         ) : leading ? (
-          <p className={hint}>{`Tu es déjà en tête\u00a0: inutile de surenchérir sur ta propre mise. Les autres doivent miser ${formatW(min ?? 0)} au moins.`}</p>
-        ) : short > 0 ? (
+          <p className={fieldHint}>{`Tu es déjà en tête\u00a0: inutile de surenchérir sur ta propre mise. Les autres doivent miser ${formatW(min ?? 0)} au moins.`}</p>
+        ) : lacking ? (
           <p className={err}>
             <TriangleAlert aria-hidden="true" className="size-[15px] shrink-0" />
             <span>{`Il te manque ${formatW(short)} pour miser ${formatW(asked)}.`}</span>
             <button type="button" aria-haspopup="dialog" onClick={openShop} className={`${link} underline`}>Boutique</button>
           </p>
         ) : min !== null && (
-          <p className={hint}>{`Minimum ${formatW(min)}${auction.current_bid === null ? '\u00a0: la mise de départ.' : '.'}`}</p>
+          <p className={fieldHint}>{`Minimum ${formatW(min)}${auction.current_bid === null ? '\u00a0: la mise de départ.' : '.'}`}</p>
         )}
       </form>
       <ul className="grid gap-2 border-t border-[var(--color-border)] pt-3.5 text-[13px] leading-[1.45] text-[var(--color-foreground)]/70">

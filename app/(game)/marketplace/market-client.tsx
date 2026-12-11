@@ -21,7 +21,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
 import { api, userMessage } from '@/lib/api'
-import { formatInt } from '@/lib/format'
+import { formatInt, formatW } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import type { RarityCode } from '@/lib/rarity'
 
@@ -178,16 +178,16 @@ export function MarketClient() {
               <p className="flex h-[52px] items-center gap-2.5 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] pr-4 pl-3 leading-tight max-md:hidden">
                 <WCoin className="size-[26px] shrink-0 text-[var(--color-coin)]" />
                 <span>
-                  <b className="block font-[family-name:var(--font-heading)] text-[17px] font-extrabold tabular-nums">{`${formatInt(shop.me.balance)}\u202fW`}</b>
+                  <b className="block font-[family-name:var(--font-heading)] text-[17px] font-extrabold tabular-nums">{formatW(shop.me.balance)}</b>
                   <small className="block text-xs whitespace-nowrap text-[var(--color-foreground)]/70">
-                    {`disponibles${reserved ? ` · ${formatInt(reserved)}\u202fW réservés` : ''}`}
+                    {`disponibles${reserved ? ` · ${formatW(reserved)} réservés` : ''}`}
                   </small>
                 </span>
               </p>
             )}
             {reserved > 0 && (
               <p className="grid justify-items-end leading-tight md:hidden">
-                <b className="font-[family-name:var(--font-heading)] text-sm font-extrabold tabular-nums">{`${formatInt(reserved)}\u202fW`}</b>
+                <b className="font-[family-name:var(--font-heading)] text-sm font-extrabold tabular-nums">{formatW(reserved)}</b>
                 <small className="text-[11.5px] text-[var(--color-foreground)]/70">réservés</small>
               </p>
             )}
