@@ -26,6 +26,7 @@ import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
+import { split } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { api, ApiError } from '@/lib/api'
 import { formatAgo, formatW, wikibidous } from '@/lib/format'
@@ -224,7 +225,7 @@ export function TradeClient() {
           </div>
 
           {/* Scène à gauche, aparté de 372 px à droite dès 1180 px (M .ech-lay), dessous avant. */}
-          <div className="grid items-start gap-6 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px]">
+          <div className={split}>
             <section aria-label="Contenu de l'offre" className="duel trade-scene min-w-0">
               <Scene
                 trade={trade}

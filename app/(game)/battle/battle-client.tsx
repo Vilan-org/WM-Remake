@@ -19,6 +19,7 @@ import { Countdown } from '@/components/ui/Countdown'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { frameless } from '@/components/ui/panel'
 import { Tabs } from '@/components/ui/Tabs'
 import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
@@ -425,7 +426,7 @@ function Battles({ battles, me, tab, questions, onReceived }: {
     : undefined
   const rest = rows.filter((b) => b !== lead)
   // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
-  if (!rows.length) return <p tabIndex={-1} className="card-frame rounded-xl border-0 bg-transparent p-6 text-center text-sm outline-none">{EMPTY[tab]}</p>
+  if (!rows.length) return <p tabIndex={-1} className={`${frameless} rounded-xl p-6 text-center text-sm outline-none`}>{EMPTY[tab]}</p>
   return (
     <div className="space-y-3">
       {lead && <Duel battle={lead} me={me} questions={questions} />}
@@ -474,7 +475,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
   )
   // card-frame de chaque bataille gardé sur son contrôle (a.card-frame vers l'arène, contrat R§6.8, règle 1), son cadre effacé : la
   // ligne se dessine comme M.
-  const control = `card-frame ${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 border-0 bg-transparent text-left`
+  const control = `${frameless} ${stretched} flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-left`
   return (
     <li className="relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-[var(--color-surface-light)]">
       <Avatar url={null} name={other.username} size="md" />

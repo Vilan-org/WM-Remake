@@ -31,6 +31,9 @@ export const guildScale = (points: string): Rule[] => [
 ]
 
 const invite = (text: string): Rule => [UserPlus, 'accent', rule('Sur invitation.', text)]
+// Pouvoirs du chef (who : « Il peut », « Tu peux ») et règle du départ, écrits une fois : aide de la guilde et panneau « Rôles ».
+export const chefPowers = (who: string) => `${who} exclure un membre et nommer un autre membre chef.`
+export const LEAVE = 'Un membre peut quitter la guilde quand il veut\u202f; le chef doit d\'abord transmettre son rôle s\'il reste des membres.'
 
 // Aide de /guild, membre (M guilde--aide) : le barème, le calcul du score de sa guilde quand elle est classée (row), l'invitation, le chef.
 export function GuildRules({ row }: { row?: GuildBoardData['entries'][number] }) {
@@ -49,7 +52,7 @@ export function GuildRules({ row }: { row?: GuildBoardData['entries'][number] })
       )] satisfies Rule] : []),
       time,
       invite('Un membre ne peut inviter qu\'un ami.'),
-      [Crown, 'coin', rule('Le chef.', 'Il peut exclure un membre et nommer un autre membre chef. Un membre peut quitter la guilde quand il veut\u202f; le chef doit d\'abord transmettre son rôle s\'il reste des membres.')],
+      [Crown, 'coin', rule('Le chef.', `${chefPowers('Il peut')} ${LEAVE}`)],
     ]} />
   )
 }

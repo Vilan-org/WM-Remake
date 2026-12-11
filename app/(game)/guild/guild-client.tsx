@@ -6,12 +6,13 @@ import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStor
 import { Thread } from '@/components/dms/Thread'
 import { BoardView, useGuildBoard } from '@/components/guild/GuildBoard'
 import { GuildHelp } from '@/components/guild/GuildHelp'
-import { ChefPill, GuildMembers, InvitePanel, readMembers } from '@/components/guild/GuildMembers'
+import { GuildMembers, InvitePanel, readMembers } from '@/components/guild/GuildMembers'
 import { NoGuild } from '@/components/guild/NoGuild'
 import { GuildRules, HelpRules, JoinRules } from '@/components/guild/rules'
 import { isGuildState, isNoGuild, keepOnly, membersLabel, type Guild, type GuildBoardData, type GuildState, type Member, type MemberPage } from '@/components/guild/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
+import { ChefPill } from '@/components/ui/Badge'
 import { danger, ghost, link } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { HelpDialog } from '@/components/ui/HelpDialog'
@@ -66,6 +67,8 @@ export function GuildClient() {
       // Le bouton qui avait le focus disparaît avec la vue membre : le h1 le reprend (l'effet [state] vérifie que le focus est sur body).
       focusTo.current ??= 'h1'
     }
+    // Compteur de l'entraide d'une autre guilde (ou d'aucune) : jamais affiché pour celle-ci (J12), relu avec son entraide.
+    if (r.guild?.id !== prev?.guild?.id) setWishes(null)
     if (!r.guild) {
       // Plus de guilde : la clé et la modale d'un départ incertain ne valent plus pour la prochaine adhésion.
       keys.current.delete('leave')

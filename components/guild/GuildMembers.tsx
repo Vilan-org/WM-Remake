@@ -3,8 +3,8 @@
 import { ArrowRight, Crown, LogOut, Send, UserPlus, Users, UserX } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { SelfMark } from '@/components/ui/Badge'
-import { danger, dangerLine, ghost, line, link, primary, quiet } from '@/components/ui/button'
+import { ChefPill, SelfMark } from '@/components/ui/Badge'
+import { danger, dangerLine, ghost, iconOnlyMd, line, link, primary, quiet } from '@/components/ui/button'
 import { DataTable } from '@/components/ui/DataTable'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
@@ -15,19 +15,16 @@ import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatShortDate } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
+import { chefPowers, LEAVE } from './rules'
 import { isNoGuild, keepOnly, membersLabel, type Member, type MemberPage } from './types'
 
 type Act = { kind: 'kick' | 'lead'; m: Member }
 
-export function ChefPill() {
-  return <span className="rounded-full border border-[var(--color-accent)] px-2 py-0.5 text-xs font-semibold text-[var(--color-accent-light)]">Chef</span>
-}
-
 // Une page de GET /api/guilds/members lisible (onglet, modale d'invitation, chef du héros de /guild) ; sinon null.
 export const readMembers = (r: MemberPage | null): MemberPage | null => (Array.isArray(r?.members) && typeof r.hasMore === 'boolean' ? r : null)
 const fail = (e: unknown) => (unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
-// Action de gestion d'une ligne (M .tbl .gerer) : icône et libellé, icône seule de 44 px au téléphone (libellé lu).
-const manage = 'shrink-0 whitespace-nowrap max-md:w-11 max-md:justify-center max-md:px-0'
+// Action de gestion d'une ligne (M .tbl .gerer) : icône et libellé sur une ligne, icône seule de 44 px au téléphone (libellé lu).
+const manage = `shrink-0 whitespace-nowrap ${iconOnlyMd}`
 
 // Onglet « Membres » (M guilde--membres) : le tableau (le chef d'abord, 50 par page ; sans statistiques ni présence, Tasks 24 et 26),
 // puis « Inviter un ami » et les rôles avec « Quitter la guilde » (onLeave : la modale de la page). Exclusion et transfert (chef seulement)
@@ -206,10 +203,8 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
             <h2 id={`${id}-roles`}><Crown />Rôles</h2>
           </div>
           <RuleList rules={[
-            [Crown, 'coin', isLeader
-              ? rule('Tu es chef.', 'Tu peux exclure un membre et nommer un autre membre chef.')
-              : rule(chef ? `${chef.username} est chef.` : 'Le chef.', 'Il peut exclure un membre et nommer un autre membre chef.')],
-            [LogOut, 'accent', rule('Partir.', 'Un membre peut quitter la guilde quand il veut. Le chef doit d\'abord transmettre son rôle s\'il reste des membres.')],
+            [Crown, 'coin', isLeader ? rule('Tu es chef.', chefPowers('Tu peux')) : rule(chef ? `${chef.username} est chef.` : 'Le chef.', chefPowers('Il peut'))],
+            [LogOut, 'accent', rule('Partir.', LEAVE)],
           ]} />
           <button type="button" aria-haspopup="dialog" onClick={onLeave} className={`${dangerLine} mt-4 w-full`}>
             <LogOut aria-hidden="true" className="size-[18px] shrink-0" />

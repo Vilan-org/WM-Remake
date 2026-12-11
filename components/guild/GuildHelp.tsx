@@ -187,12 +187,13 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
                 {shown.map((w) => (
                   <li key={w.id} className="flex items-center gap-3 py-2.5">
                     <Card card={w.card} size="mini" />
-                    <p className="grid min-w-0 flex-1 text-[13px] text-[var(--color-foreground)]/70">
+                    {/* La carte et son destinataire décrivent le « Donner » de la ligne (plusieurs « Donner » dans la liste). */}
+                    <p id={`${id}-for-${w.id}`} className="grid min-w-0 flex-1 text-[13px] text-[var(--color-foreground)]/70">
                       <b className="text-[15px] font-semibold text-[var(--color-foreground)] wrap-anywhere">{w.card.wikipedia_title}</b>
                       <span className="wrap-anywhere">{`Pour ${w.user.username}`}</span>
                       <span>{have(w)}</span>
                     </p>
-                    <button type="button" data-donate="" aria-haspopup="dialog" onClick={() => setDonating(w)} className={`${lineSm} shrink-0`}>
+                    <button type="button" data-donate="" aria-haspopup="dialog" aria-describedby={`${id}-for-${w.id}`} onClick={() => setDonating(w)} className={`${lineSm} shrink-0`}>
                       <Gift aria-hidden="true" className="size-[18px] shrink-0" />
                       <span className="max-md:sr-only">Donner</span>
                     </button>

@@ -146,7 +146,7 @@ export function NoGuild({ invites, onState, onRead, board }: {
             </div>
             <div className="grid gap-1.5">
               <div className="flex items-baseline justify-between gap-3">
-                <label htmlFor={`${id}-desc`} className="text-sm font-semibold">Description (facultative)</label>
+                <label htmlFor={`${id}-desc`} className="text-sm font-semibold">Description (facultatif)</label>
                 <span id={`${id}-desc-n`} className={counter}>{`${description.length} / 280`}</span>
               </div>
               <textarea id={`${id}-desc`} value={description} maxLength={280} rows={3} readOnly={busy} placeholder="Ce qui réunit ta guilde, quand ses membres jouent…" aria-describedby={`${id}-desc-n`} onChange={(e) => setDescription(e.target.value)} className={`${field} min-h-[88px]`} />

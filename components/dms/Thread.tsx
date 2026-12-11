@@ -4,14 +4,15 @@ import { ArrowLeft, ArrowRightLeft, MessageCircle, SendHorizontal, Swords } from
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ChefPill } from '@/components/guild/GuildMembers'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
+import { ChefPill } from '@/components/ui/Badge'
 import { iconBtn, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { frameless } from '@/components/ui/panel'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { challengeToast } from '@/lib/challenge'
@@ -101,14 +102,15 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const peer = usePeer(peerId, me)
 
   // En bas : le dernier message entier, au-dessus du bas de ce qui défile (le log du fil privé, main pour le chat de guilde) et de la
-  // saisie collée.
+  // saisie collée. Chat de guilde : main défile aussi les panneaux du dessous (accueil de /guild), le message doit être encore à l'écran.
   const atBottom = () => {
     const items = log.current?.getElementsByTagName('li')
     const last = items?.[items.length - 1]
     const area = guild ? root.current?.closest('main') : log.current
     if (!last || !area) return true
-    const edge = Math.min(area.getBoundingClientRect().bottom, bottom.current?.getBoundingClientRect().top ?? Infinity)
-    return last.getBoundingClientRect().bottom <= edge + 1
+    const view = area.getBoundingClientRect()
+    const { bottom: end } = last.getBoundingClientRect()
+    return end <= Math.min(view.bottom, bottom.current?.getBoundingClientRect().top ?? Infinity) + 1 && (!guild || end > view.top)
   }
   // Rend vrai si un message n'était pas encore affiché.
   const show = (next: Message[]) => {
@@ -291,7 +293,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   if (missing) {
     return (
       // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
-      <div className="card-frame m-auto flex flex-col items-center gap-3 border-0 bg-transparent p-6 text-center">
+      <div className={`${frameless} m-auto flex flex-col items-center gap-3 p-6 text-center`}>
         <h2 ref={lost} tabIndex={-1} className="text-lg font-bold outline-none">Joueur introuvable</h2>
         <Link href="/dms" className={link}>Retour aux messages</Link>
       </div>
@@ -389,7 +391,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
           </Fragment>
         )) : guild ? (
           // card-frame gardé (règle 1), son cadre effacé : le panneau « Chat de la guilde » encadre déjà (Task 15c).
-          <p className="card-frame border-0 bg-transparent p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
+          <p className={`${frameless} p-6 text-center text-sm`}>Aucun message pour l&apos;instant.</p>
         ) : head.isFriend && (
           <div className="m-auto"><Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucun message pour l'instant." /></div>
         )}

@@ -13,6 +13,7 @@ import { line, link, linkAccent } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { frameless } from '@/components/ui/panel'
 import { api } from '@/lib/api'
 import { daysAgo, formatInt, formatShortDate, formatTime } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
@@ -160,7 +161,7 @@ export function DmsClient() {
               <Loading label="Chargement des conversations" />
             ) : list.length ? (
               // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
-              <ul ref={conversations} aria-label="Conversations" className="card-frame min-h-0 flex-1 overflow-y-auto rounded-none border-0 bg-transparent px-2 pb-2.5 max-md:px-1.5">
+              <ul ref={conversations} aria-label="Conversations" className={`${frameless} min-h-0 flex-1 overflow-y-auto rounded-none px-2 pb-2.5 max-md:px-1.5`}>
                 {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} />)}
               </ul>
             ) : (

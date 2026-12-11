@@ -16,6 +16,7 @@ import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { split as columns } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { api } from '@/lib/api'
@@ -177,7 +178,7 @@ export function TradesClient() {
       </PageHeader>
 
       {/* Offres à gauche, colonne de 372 px à droite dès 1180 px (M .ech-lay), dessous avant. */}
-      <div className="grid items-start gap-6 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px]">
+      <div className={columns}>
         <div className="min-w-0">
           {!data || !lists || !rows ? (
             failed ? (

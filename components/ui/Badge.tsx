@@ -37,6 +37,11 @@ export function SelfMark({ label }: { label: string }) {
   )
 }
 
+// « Chef » d'une guilde, à côté du pseudo du chef : héros et membres de /guild, auteur d'un message du chat de guilde.
+export function ChefPill() {
+  return <span className="rounded-full border border-[var(--color-accent)] px-2 py-0.5 text-xs font-semibold text-[var(--color-accent-light)]">Chef</span>
+}
+
 // Gain d'une défausse en pastille (« +n W »), hors du nom de son bouton : la teinte or sur un bouton bordé (barre de sélection) ;
 // sur le bouton rouge (danger), un voile sombre sous son texte blanc (lib/contrast.test.ts).
 export function Gain({ n, onDanger }: { n: number; onDanger?: boolean }) {

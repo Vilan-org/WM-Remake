@@ -55,6 +55,18 @@ const invitation = (page: Page, text: string) => page.getByRole('listitem').filt
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/guilds'
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
+// 360 px (règles 4 et 13) : ni main ni la page ne défilent en largeur ; chaque bouton, lien et onglet de la page fait 44 px au moins.
+async function fits(page: Page) {
+  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const root = page.locator('main [data-ready]')
+  const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
+  for (const target of await targets.all()) {
+    const box = (await target.boundingBox())!
+    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
+  }
+  return targets
+}
 
 test('sans guilde ni invitation : h1 et titre, les deux phrases, « Aucune invitation. » ; /guild n\'est plus « bientôt »', async ({ page, login }) => {
   await viewer(login)
@@ -354,17 +366,9 @@ test('360 px, nom de guilde de 40 caractères sans espace, pseudo de 24 : aucun 
   await page.setViewportSize({ width: 360, height: 800 })
   await openTab(page)
   await expect(memberRows(page)).toHaveCount(2)
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  const root = page.locator('main [data-ready]')
-  const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
   // « Comment ça marche ? », « Classement des guildes » du héros (le chef, c'est « Toi » : pas de lien), les quatre onglets, les deux
   // pseudos, « Nommer chef » et « Exclure » du long pseudo ; à côté : « Inviter un ami », « Ajouter un ami », « Quitter la guilde ».
-  await expect(targets).toHaveCount(13)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expect(await fits(page)).toHaveCount(13)
 })
 
 
@@ -774,24 +778,17 @@ test('360 px : chat (message de 1 000 caractères sans espace), entraide (trois 
   await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g, { reset_in_ms: 3_600_000, entries: [
     { rank: 1, guild_id: g, guild_name: `g${'x'.repeat(39)}`, member_count: 4, score_battles: 1_234_500, score_wb: 1_234_500, total_score: 2_469_000 }] }) }))
   await page.setViewportSize({ width: 360, height: 800 })
-  const fits = async () => {
-    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const root = page.locator('main [data-ready]')
-    for (const target of await root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab')).all()) {
-      const box = (await target.boundingBox())!
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-    }
-  }
   await open(page)
   await expect(bubble(page, 'm'.repeat(50))).toHaveCount(1)
-  await fits()
+  // L'encart d'entraide lu : ses trois « Donner » sont mesurés aussi.
+  await expect(regionOf(page, 'Entraide').getByRole('button', { name: 'Donner' })).toHaveCount(3)
+  await fits(page)
   await page.getByRole('tab', { name: 'Entraide' }).click()
   await expect(regionOf(page, 'Demandes de la guilde').getByRole('listitem')).toHaveCount(3)
-  await fits()
+  await fits(page)
   await page.getByRole('tab', { name: 'Classement' }).click()
   await expect(panel(page).getByRole('table')).toBeVisible()
-  await fits()
+  await fits(page)
 })
 
 
@@ -993,6 +990,8 @@ test('accueil : le chat ; l\'entraide en bref (ma demande, « Tu peux aider » :
   const help = e.getByRole('listitem').filter({ hasText: `Pour ${b.username}` })
   await expect(help).toContainText(title)
   await expect(help).toContainText('Tu en as 1')
+  // Plusieurs « Donner » dans la liste : chacun décrit par sa carte et son destinataire.
+  await expect(help.getByRole('button', { name: 'Donner' })).toHaveAccessibleDescription(new RegExp(`Pour ${b.username}`))
   await help.getByRole('button', { name: 'Donner' }).click()
   const d = page.getByRole('dialog', { name: `Donner ${title} à ${b.username} ?` })
   await d.getByRole('button', { name: 'Donner', exact: true }).click()
@@ -1132,4 +1131,101 @@ test('accueil, 360 px : un message reçu quand le dernier est à l\'écran le mo
   await expect(bubble(page, 'Tout neuf')).toBeInViewport()
   await expect(field(page)).toBeInViewport()
   await expect(regionOf(page, 'Entraide').getByRole('heading', { name: 'Tu peux aider' })).not.toBeInViewport()
+})
+
+
+// --- Task 15c, revue 0 : défilement du chat, compteur après une nouvelle guilde, lectures du chef et de la modale, sans guilde à 360 px ---
+
+test('accueil, 360 px : un message reçu pendant qu\'on lit l\'entraide, sous le chat, ne fait pas remonter la page', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = player()
+  const g = makeGuild(me, [a])
+  for (let i = 1; i <= 12; i++) say(g, a, `Ligne ${i} du chat`)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.install()
+  await open(page)
+  const help = regionOf(page, 'Entraide').getByRole('heading', { name: 'Tu peux aider' })
+  await expect(help).toHaveCount(1)
+  // Le joueur lit l'entraide : le dernier message et la saisie sont passés au-dessus de l'écran.
+  await help.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await expect(bubble(page, 'Ligne 12 du chat')).not.toBeInViewport()
+  await expect(field(page)).not.toBeInViewport()
+  say(g, a, 'Tout neuf')
+  await page.clock.runFor(5_000)
+  await expect(bubble(page, 'Tout neuf')).toHaveCount(1)
+  await expect(help).toBeInViewport()
+  await expect(bubble(page, 'Tout neuf')).not.toBeInViewport()
+})
+
+test('départ depuis Membres puis nouvelle guilde : l\'onglet Entraide ne garde pas le compteur de l\'ancienne', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player(), player()]
+  makeGuild(a, [me, b])
+  wish(b, sql(`select id from public.cards where rarity = 'C' order by wikipedia_title limit 1`))
+  await open(page)
+  await expect(page.getByRole('tab', { name: 'Entraide 1', exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^Membres/ }).click()
+  await page.getByRole('button', { name: 'Quitter la guilde' }).click()
+  await dialog(page).getByRole('button', { name: 'Quitter', exact: true }).click()
+  await expect(page.locator('main')).toContainText('Tu n\'as pas encore de guilde.')
+  const g = name()
+  await page.getByLabel('Nom de la guilde').fill(g)
+  await page.getByRole('button', { name: 'Créer la guilde' }).click()
+  await expect(h2(page, g)).toBeFocused()
+  // Guilde neuve, son entraide pas encore lue : aucun compteur, jamais celui de l'ancienne guilde.
+  await expect(page.getByRole('tab', { name: 'Entraide', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Entraide \d/ })).toHaveCount(0)
+})
+
+for (const [label, reply] of FAILS) {
+  test(`héros d'un simple membre, lecture du chef en échec (${label}) : aucun nom ni « Chef », la page prête`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const lead = player()
+    const g = name()
+    makeGuild(lead, [me], g)
+    const isChef = (u: URL) => u.pathname === '/api/guilds/members' && u.searchParams.get('limit') === '1'
+    await routeOnce(page, isChef, (r) => r.fulfill(reply))
+    const read = page.waitForResponse((r) => isChef(new URL(r.url())))
+    await open(page)
+    await read
+    // La réponse en échec est appliquée (ou jetée) dans la foulée : rien ne doit apparaître ensuite.
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
+    const h = hero(page, g)
+    await expect(h).toContainText('2 membres')
+    await expect(h.getByRole('link', { name: lead.username })).toHaveCount(0)
+    await expect(h.getByText('Chef', { exact: true })).toHaveCount(0)
+  })
+
+  test(`« Inviter un ami » de l'accueil, membres en échec (${label}) : l'alerte dans la modale ; « Réessayer » → les amis à inviter`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const f = player()
+    makeGuild(me)
+    befriend(me, f)
+    await routeOnce(page, (u) => u.pathname === '/api/guilds/members', (r) => r.fulfill(reply))
+    await open(page)
+    await regionOf(page, 'Inviter un ami').getByRole('button', { name: 'Inviter un ami' }).click()
+    await expect(dialog(page).getByRole('alert')).toHaveText('Tes amis n\'ont pas pu être chargés.')
+    await dialog(page).getByRole('button', { name: 'Réessayer' }).click()
+    await expect(dialog(page).getByRole('listitem').filter({ hasText: f.username })).toHaveCount(1)
+    await expect(dialog(page).getByRole('button', { name: 'Inviter', exact: true })).toHaveCount(1)
+  })
+}
+
+test('sans guilde, 360 px : invitation d\'une guilde au nom de 40 caractères sans espace par un pseudo de 24, guildes de la semaine, création → aucun défilement horizontal, cibles de 44 px', async ({ page, login }) => {
+  const me = await viewer(login)
+  const long = player({ username: `w${randomUUID().replaceAll('-', '').slice(0, 23)}` })
+  expect(long.username).toHaveLength(24)
+  const g = `g${randomUUID().replaceAll('-', '').slice(0, 31)}abcdefgh`
+  expect(g).toHaveLength(40)
+  const id = makeGuild(long, [], g)
+  invite(long, me)
+  const entries = [{ rank: 1, guild_id: id, guild_name: g, member_count: 1, score_battles: 1_234_500, score_wb: 1_234_500, total_score: 2_469_000 }]
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(id, { entries, user_guild_id: null }) }))
+  await page.setViewportSize({ width: 360, height: 800 })
+  await open(page)
+  await expect(regionOf(page, 'Invitations').getByRole('listitem')).toContainText(long.username)
+  await expect(regionOf(page, 'Guildes de la semaine').getByRole('listitem')).toContainText(g)
+  await page.getByLabel('Nom de la guilde').fill(`n${'x'.repeat(39)}`)
+  await fits(page)
 })

@@ -9,3 +9,5 @@ export const picAccent = `${pic} bg-[var(--color-accent)]/10 text-[var(--color-a
 export const split = 'grid items-start gap-6 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px] [&>*]:min-w-0'
 // Colonne d'une page en deux (M .com-col, .com-aside) : ses panneaux l'un sous l'autre.
 export const stack = 'grid content-start gap-5 max-md:gap-4 [&>*]:min-w-0'
+// card-frame gardé (classe du contrat DOM), cadre et fond effacés : liste, vide ou ligne posés dans un panneau qui a déjà les siens.
+export const frameless = 'card-frame border-0 bg-transparent'
