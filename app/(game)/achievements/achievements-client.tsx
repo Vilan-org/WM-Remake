@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Check, ChevronDown, Gavel, Handshake, Sparkles, Swords, Trophy, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
@@ -27,8 +27,14 @@ type Alert = { text: string; base: string | null | undefined }
 const isAch = (r: unknown): r is Ach => !!r && typeof r === 'object' && typeof (r as Ach).id === 'string' && typeof (r as Ach).title === 'string'
   && typeof (r as Ach).category === 'string' && typeof (r as Ach).wikibidous_reward === 'number'
 
-// Icône d'une catégorie (M SUCC_IC, celles de la navigation) ; le trophée pour une catégorie inconnue.
-const ICONS: Record<string, LucideIcon> = { 'Cartes et rareté': Sparkles, Collection: BookOpen, Combat: Swords, Échanges: Handshake, Enchères: Gavel }
+// Icône d'une catégorie (M SUCC_IC) : celle de sa page dans la navigation ; le trophée pour une catégorie inconnue.
+const ICONS: Record<string, LucideIcon> = {
+  'Cartes et rareté': Sparkles,
+  Collection: navEntry('/collection').icon,
+  Combat: navEntry('/battle').icon,
+  Échanges: navEntry('/trades').icon,
+  Enchères: navEntry('/marketplace').icon,
+}
 const iconOf = (a: Ach) => ICONS[a.category] ?? Trophy
 
 // /achievements : catalogue (data, groupé par catégorie) et succès du joueur lus sous RLS ; check discret, réclamation une fois.
@@ -124,7 +130,7 @@ export function AchievementsClient() {
       })
       if (!r) return await refuse(UNSURE)
       focusTo.current = { claimed: a.id }
-      toast(`${frenchSpaces(a.title)} : +${formatInt(a.wikibidous_reward)} ${wikibidous(a.wikibidous_reward)}`)
+      toast(`${frenchSpaces(a.title)}\u00a0: +${formatInt(a.wikibidous_reward)} ${wikibidous(a.wikibidous_reward)}`)
       await readMine()
     } catch (e) {
       await refuse(unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))

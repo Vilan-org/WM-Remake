@@ -27,6 +27,16 @@ export function Badge({ tone, children, ...rest }: { tone: keyof typeof TONES } 
   )
 }
 
+// Sa propre ligne d'un classement (joueurs, guildes) : « Toi » ou « Ta guilde » à l'œil, « (toi) » ou « (ta guilde) » à l'oreille.
+export function SelfMark({ label }: { label: string }) {
+  return (
+    <>
+      <span className="sr-only">{` (${label.toLowerCase()})`}</span>
+      <Badge tone="solid" aria-hidden="true">{label}</Badge>
+    </>
+  )
+}
+
 // Gain d'une défausse en pastille (« +n W »), hors du nom de son bouton : la teinte or sur un bouton bordé (barre de sélection) ;
 // sur le bouton rouge (danger), un voile sombre sous son texte blanc (lib/contrast.test.ts).
 export function Gain({ n, onDanger }: { n: number; onDanger?: boolean }) {

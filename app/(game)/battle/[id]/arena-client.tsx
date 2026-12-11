@@ -8,7 +8,7 @@ import { AttackCard, AttackChoice, hint, LiveNote, Result, stateTitle, TurnLog }
 import { BattleRules } from '@/components/battle/BattleRules'
 import { DeckSlots } from '@/components/battle/DeckSlots'
 import { QuizEyebrow, QuizForm, QuizSteps, type Verdict } from '@/components/battle/QuizForm'
-import { endReason, errorCost, forget, isOpen, readable, sides, toFace, type Battle, type BattleList, type PendingAttack, type Reply, type Rules, type Turn } from '@/components/battle/types'
+import { endReason, errorCost, forget, isOpen, readable, sides, toFace, type Battle, type PendingAttack, type Reply, type Rules, type Turn } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { Card } from '@/components/card/Card'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -21,8 +21,8 @@ import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
-import { api, ApiError, apiOnce, calendarTz, UNSURE, unsure, userMessage } from '@/lib/api'
-import { afterChallenge, challengeFriend } from '@/lib/challenge'
+import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
 import { formatDateTime, formatInt } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { BattleParams } from '@/lib/schemas'
@@ -139,7 +139,7 @@ export function ArenaClient() {
     )
   }
   const readMe = () => createBrowserSupabase().auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null), () => setMe(null))
-  const readRules = () => api<BattleList | null>('/api/battles', { headers: calendarTz() }).then(
+  const readRules = () => readBattleList().then(
     (r) => { if (r?.rules && r.challenge_quota) setRules({ rules: r.rules, limit: r.challenge_quota.limit }) },
     () => {},
   )

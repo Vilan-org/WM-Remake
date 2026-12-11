@@ -20,8 +20,8 @@ import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Tabs } from '@/components/ui/Tabs'
-import { api, ApiError, apiOnce, calendarTz, UNSURE, unsure, userMessage } from '@/lib/api'
-import { afterChallenge, challengeFriend } from '@/lib/challenge'
+import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
 import { serverNow } from '@/lib/clock'
 import { formatAgo, formatInt, formatTime } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
@@ -119,7 +119,7 @@ export function BattleClient() {
   // suivrait Paris). Un 2xx illisible ou incomplet est une lecture en échec ; un échec garde la liste affichée.
   const readBattles = () => {
     const g = ++listGen.current
-    return api<BattleList | null>('/api/battles', { headers: calendarTz() }).catch(() => null).then((r) => {
+    return readBattleList().catch(() => null).then((r) => {
       if (g !== listGen.current) return
       if (!r || !Array.isArray(r.battles) || !r.challenge_quota || !r.rules) return setListFailed(true)
       capture(true)

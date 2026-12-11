@@ -161,7 +161,7 @@ test('« Ta guilde » 2e : écart avec la guilde de devant calculé sur la table
   await expect(panel).toContainText('2e')
   await expect(panel).toContainText('Notre Guilde')
   await expect(panel).toContainText('505')
-  await expect(panel).toContainText('Il manque 1\u202f520\u202fpts pour passer Les Rivaux.')
+  await expect(panel).toContainText('Il manque 1\u202f521\u202fpts pour passer Les Rivaux.')
   await expect(panel.getByRole('link', { name: 'Voir ta guilde' })).toHaveAttribute('href', '/guild')
   const row = page.getByRole('table').getByRole('row').filter({ hasText: 'Notre Guilde' })
   await expect(row).toHaveAttribute('aria-current', 'true')
@@ -192,6 +192,26 @@ test('aide : « Comment ça marche ? » des joueurs (points de guilde lus dans l
   await expect(scale).toContainText('1 point par W gagné aux enchères')
   await expect(scale).toContainText('Remise à zéro le lundi.')
 })
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`aides, règles des batailles en échec (${label}) : les points de guilde se disent sans nombre`, async ({ page, login }) => {
+    await login()
+    await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
+    await open(page)
+    await routeOnce(page, '**/api/battles', (r) => r.fulfill(reply))
+    await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+    const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+    await expect(help).toContainText('Des points chacune au classement de la semaine.')
+    await expect(help).not.toContainText(/NaN|undefined|\d\spoints/)
+    await help.getByRole('button', { name: 'Compris' }).click()
+    await page.getByRole('tab', { name: 'Guildes' }).click()
+    await routeOnce(page, '**/api/battles', (r) => r.fulfill(reply))
+    await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+    const scale = page.getByRole('dialog', { name: 'Barème de la semaine' })
+    await expect(scale).toContainText('Des points par bataille gagnée')
+    await expect(scale).not.toContainText(/NaN|undefined|\d\spoints par/)
+  })
+}
 
 test('lecture en échec : l\'échec, « Réessayer » → la caption focalisée', async ({ page, login }) => {
   await login()

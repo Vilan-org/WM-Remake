@@ -3,7 +3,7 @@
 import { ArrowRight, CalendarDays, Castle, Crown, TrendingUp } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { Badge } from '@/components/ui/Badge'
+import { Badge, SelfMark } from '@/components/ui/Badge'
 import { line, link } from '@/components/ui/button'
 import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
 import { Empty } from '@/components/ui/Empty'
@@ -21,7 +21,7 @@ const MIN_WAIT = 5_000
 const readable = (r: GuildBoardData | null): GuildBoardData | null =>
   (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string' ? r : null)
 const hide = 'hidden sm:table-cell'
-const pts = (n: number) => `${formatInt(n)} pts`
+const pts = (n: number) => `${formatInt(n)}\u202fpts`
 const EMPTY = 'Aucune guilde classée cette semaine.'
 type Entry = GuildBoardData['entries'][number]
 
@@ -142,7 +142,8 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
               <TrendingUp aria-hidden="true" className="mt-px size-4 shrink-0 text-[var(--color-accent)]" />
               <span className="min-w-0 wrap-anywhere">
                 {ahead ? (
-                  <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(ahead.total_score - row.total_score)}</b> pour passer {ahead.guild_name}.</>
+                  // Passer, c'est dépasser : à l'écart exact, les deux guildes seraient à égalité (points entiers).
+                  <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(ahead.total_score - row.total_score + 1)}</b> pour passer {ahead.guild_name}.</>
                 ) : 'Ta guilde mène la semaine.'}
               </span>
             </p>
@@ -192,12 +193,7 @@ function GuildName({ e, own }: { e: Entry; own: boolean }) {
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <b className="font-semibold wrap-anywhere">{e.guild_name}</b>
-          {own && (
-            <>
-              <span className="sr-only"> (ta guilde)</span>
-              <Badge tone="solid" aria-hidden="true">Ta guilde</Badge>
-            </>
-          )}
+          {own && <SelfMark label="Ta guilde" />}
         </span>
         <small className="block text-[12.5px] text-[var(--color-foreground)]/70">{membersLabel(e.member_count)}</small>
       </span>

@@ -3,8 +3,11 @@ const int = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 
 export const formatInt = (n: number): string => int.format(n)
 
-// Unité après un montant, « 1 wikibidou », « 2 wikibidous » : 0 et 1 au singulier, comme le veut le français (SelectionBar.tsx).
-export const wikibidous = (n: number): string => (n > 1 ? 'wikibidous' : 'wikibidou')
+// Pluriel régulier d'un mot après un nombre : 0 et 1 au singulier, comme le veut le français (« 1 victoire », « 2 victoires »).
+export const plural = (n: number, one: string): string => (n > 1 ? `${one}s` : one)
+
+// Unité après un montant, « 1 wikibidou », « 2 wikibidous » (SelectionBar.tsx).
+export const wikibidous = (n: number): string => plural(n, 'wikibidou')
 
 // Montant court « 1 240 W » (M .w, symbole après une espace fine insécable) : tout montant écrit en W (marché, échanges).
 export const formatW = (n: number): string => `${formatInt(n)}\u202fW`
@@ -63,9 +66,8 @@ export const formatTime = (iso: string): string => time.format(new Date(iso))
 const longDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' })
 export const formatLongDate = (iso: string): string => longDate.format(new Date(iso))
 
-// « carte » ou « cartes » (singulier pour 0 et 1, comme en français), seul : à côté d'un nombre mis en valeur (bandeaux de la Collection
-// et du catalogue).
-export const carteWord = (n: number): string => (n > 1 ? 'cartes' : 'carte')
+// « carte » ou « cartes », seul : à côté d'un nombre mis en valeur (bandeaux de la Collection et du catalogue).
+export const carteWord = (n: number): string => plural(n, 'carte')
 // « 1 carte », « 5 cartes » : paquets offerts, catalogue, récapitulatif d'un paquet.
 export const cartes = (n: number): string => `${formatInt(n)} ${carteWord(n)}`
 

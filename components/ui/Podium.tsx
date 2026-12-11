@@ -34,7 +34,7 @@ export function Podium({ steps, g = 'm' }: { steps: Step[]; g?: 'm' | 'f' }) {
               </span>
             </span>
             <span className="grid min-w-0 content-start justify-items-center gap-px pt-2.5 text-center">
-              <span className="sr-only">{`${ordinal(s.rank, g)} : `}</span>
+              <span className="sr-only">{`${ordinal(s.rank, g)}\u00a0: `}</span>
               <b className="line-clamp-2 max-w-full font-[family-name:var(--font-heading)] text-[15px] leading-tight font-bold wrap-anywhere group-hover:underline max-md:text-[13.5px]">{s.name}</b>
               <span className="font-[family-name:var(--font-heading)] text-base font-extrabold tabular-nums max-md:text-[15px]">{s.strong}</span>
               <small className="text-[12.5px] text-[var(--color-foreground)]/70 max-md:text-xs">{s.small}</small>

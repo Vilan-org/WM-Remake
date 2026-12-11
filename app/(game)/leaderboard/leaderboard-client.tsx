@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
-import { Badge } from '@/components/ui/Badge'
+import { SelfMark } from '@/components/ui/Badge'
 import { line, link, pressed } from '@/components/ui/button'
 import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
 import { Empty } from '@/components/ui/Empty'
@@ -22,7 +22,8 @@ import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { WCoin } from '@/components/ui/WCoin'
 import { api } from '@/lib/api'
-import { formatInt, ordinal } from '@/lib/format'
+import { readBattleList } from '@/lib/challenge'
+import { formatInt, ordinal, plural } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/leaderboard')
@@ -89,7 +90,7 @@ export function LeaderboardClient() {
   const focusTab = () => root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
   const [, boardLabel, column, unitOne] = BOARDS.find((x) => x[0] === board)!
   const periodLabel = PERIODS.find((x) => x[0] === period)![1]
-  const unit = (n: number) => `${unitOne}${n > 1 ? 's' : ''}`
+  const unit = (n: number) => plural(n, unitOne)
 
   return (
     <div ref={root} data-ready={tab === 'guilds' || data || failed ? '' : undefined} className="space-y-6 max-md:space-y-4">
@@ -131,7 +132,7 @@ export function LeaderboardClient() {
                     </div>
                     {/* Texte de l'app gardé (J4) sous la place en grand ; la valeur, avec son unité et sa période, en chiffre. */}
                     <Place portrait={nav && <Avatar url={nav.avatar_url} name={nav.username} size="ml" />} place={data.me ? ordinal(data.me.rank) : undefined}>
-                      {data.me ? `Ton rang : ${formatInt(data.me.rank)} (${formatInt(data.me.value)})` : 'Tu n\'es pas encore classé.'}
+                      {data.me ? `Ton rang\u00a0: ${formatInt(data.me.rank)} (${formatInt(data.me.value)})` : 'Tu n\'es pas encore classé.'}
                     </Place>
                     {data.me && (
                       <div className="mt-3.5 grid">
@@ -179,12 +180,7 @@ export function LeaderboardClient() {
                                 <span className="flex min-w-0 items-center gap-3">
                                   <Avatar url={e.avatar_url} name={e.username} size="md" />
                                   <Link href={profile(e.username)} className={`${link} min-w-0 wrap-anywhere`}>{e.username}</Link>
-                                  {e.user_id === meId && (
-                                    <>
-                                      <span className="sr-only"> (toi)</span>
-                                      <Badge tone="solid" aria-hidden="true">Toi</Badge>
-                                    </>
-                                  )}
+                                  {e.user_id === meId && <SelfMark label="Toi" />}
                                 </span>
                               ),
                             },
@@ -214,12 +210,12 @@ function useGuildPoints(): string {
   const [n, setN] = useState<number | null>(null)
   useEffect(() => {
     let ignore = false
-    api<{ rules?: { guild_points_win?: unknown } } | null>('/api/battles').then((r) => {
+    readBattleList().then((r) => {
       if (!ignore && typeof r?.rules?.guild_points_win === 'number') setN(r.rules.guild_points_win)
     }, () => {})
     return () => { ignore = true }
   }, [])
-  return n === null ? 'Des points' : `${formatInt(n)} points`
+  return n === null ? 'Des points' : `${formatInt(n)}\u202fpoints`
 }
 
 // Aide des joueurs (M classement--aide) : les règles de l'app, plus riches que M (trois critères, deux périodes).
@@ -228,8 +224,8 @@ function PlayerRules() {
   return (
     <RuleList rules={[
       [Swords, 'accent', rule('Les batailles font le classement.', '« Victoires » compte tes batailles gagnées.')],
-      [BookOpen, 'accent', rule('Tes cartes aussi.', '« Collection » compte tes cartes, doubles compris ; « Légendaires », tes cartes L.')],
-      [Clock, 'accent', rule('Deux périodes.', '« Cette semaine » part du lundi à 0 h UTC ; « Depuis toujours » compte tout.')],
+      [BookOpen, 'accent', rule('Tes cartes aussi.', '« Collection » compte tes cartes, doubles compris\u202f; « Légendaires », tes cartes L.')],
+      [Clock, 'accent', rule('Deux périodes.', '« Cette semaine » part du lundi à 0\u00a0h UTC\u202f; « Depuis toujours » compte tout.')],
       [Castle, 'accent', rule('Tes victoires comptent aussi pour ta guilde.', `${points} chacune au classement de la semaine.`)],
     ]} />
   )
@@ -242,7 +238,7 @@ function GuildScale() {
     <RuleList rules={[
       [Swords, 'accent', rule(`${points} par bataille gagnée`, 'par un membre de la guilde.')],
       [WCoin, 'coin', rule('1 point par W gagné aux enchères', '(le prix de vente reçu) par un membre de la guilde.')],
-      [Clock, 'accent', rule('Remise à zéro le lundi.', 'À 0 h UTC, une nouvelle saison commence.')],
+      [Clock, 'accent', rule('Remise à zéro le lundi.', 'À 0\u00a0h UTC, une nouvelle saison commence.')],
     ]} />
   )
 }
