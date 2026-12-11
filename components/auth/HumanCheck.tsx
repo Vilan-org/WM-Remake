@@ -2,7 +2,7 @@
 
 import { LoaderCircle, Lock, ShieldCheck } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
-import { Turnstile } from './Turnstile'
+import { Turnstile, verifSlot } from './Turnstile'
 
 // Vérification humaine avant une ouverture (M paquets--verification), en panneau dans la page : le message de l'API, l'emplacement
 // neutre du contrôle (le service y dessine le sien ; sans clé de site, Turnstile rend 'dev-bypass' seul) et ce qu'il met en pause
@@ -23,7 +23,7 @@ export function HumanCheck({ text, onToken }: { text: string; onToken: (t: strin
         Vérification humaine
       </h2>
       <p role="alert" className="font-semibold">{said && text}</p>
-      <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-dashed border-[var(--color-foreground)]/40 p-3.5">
+      <div className={verifSlot}>
         <LoaderCircle aria-hidden="true" className="size-6 shrink-0 text-[var(--color-accent)] motion-safe:animate-spin" />
         <p role="status" className="min-w-0 flex-1">
           <b className="block text-sm">Contrôle en cours…</b>

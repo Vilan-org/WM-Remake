@@ -1,4 +1,6 @@
 import { cacheLife, cacheTag } from 'next/cache'
+import type { CatalogCard } from '@/components/card/CardModal'
+import { RARITY, type RarityCode } from '@/lib/rarity'
 import type { RpcResult } from '@/lib/route'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -23,6 +25,28 @@ export async function sharedCardsPage(page: number, sort: 'rarity', q: string | 
     throw new Error(`cards_page_shared : ${error.code}`)
   }
   return { data, error: null }
+}
+
+export type Showcase = { total: number; byRarity: Record<RarityCode, CatalogCard[]> }
+
+// Accueil public (Task 17) : la première page partagée de chaque rareté, de L à C, en cache comme /api/cards ; sans image sensible ni
+// masquée (aucune préférence à lire sans session) ; total = somme des raretés. null si une lecture échoue ou rend un corps illisible :
+// l'accueil cache alors ses cartes et ses chiffres, jamais un « 0 » ni une erreur 500.
+export async function showcaseCards(): Promise<Showcase | null> {
+  try {
+    const pages = await Promise.all(RARITY.map((r) => sharedCardsPage(0, 'rarity', null, [r.code])))
+    const counts = Object.values((pages[0].data as SharedPage | null)?.rarityCounts ?? {})
+    if (!counts.length || !counts.every(Number.isFinite)) return null
+    const byRarity = {} as Showcase['byRarity']
+    for (const [i, r] of RARITY.entries()) {
+      const cards = (pages[i].data as { cards?: unknown } | null)?.cards
+      if (!Array.isArray(cards)) return null
+      byRarity[r.code] = (cards as CatalogCard[]).filter((c) => !c.nsfw_image && !c.hide_image)
+    }
+    return { total: counts.reduce((a, b) => a + b, 0), byRarity }
+  } catch {
+    return null
+  }
 }
 
 // Appel de /api/cards : souhaits et manquantes par joueur sans cache ; sinon page partagée en cache + overlay du joueur.

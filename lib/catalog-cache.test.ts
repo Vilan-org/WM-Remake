@@ -6,7 +6,7 @@ const cacheLife = vi.fn()
 vi.mock('next/cache', () => ({ cacheTag, cacheLife }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ schema: () => ({ rpc }) }) }))
 
-const { cardsCall, normalizeQ, sharedCardsPage } = await import('@/lib/catalog-cache')
+const { cardsCall, normalizeQ, sharedCardsPage, showcaseCards } = await import('@/lib/catalog-cache')
 
 const shared = { total: 2, rarityCounts: { L: 2 }, cards: [{ id: 'a' }, { id: 'b' }] }
 const overlay = { ownedCardIds: ['a'], wishlistCardIds: [], friendOwners: {} }
@@ -60,5 +60,38 @@ describe('normalizeQ', () => {
     expect(normalizeQ(undefined)).toBeNull()
     // Accents et espaces intérieurs gardés : 2 caractères comparés tels quels, 3+ passent par unaccent en SQL.
     expect(normalizeQ(' Été  Indien ')).toBe('été  indien')
+  })
+})
+
+describe('showcaseCards', () => {
+  const card = (id: string, rarity: string, flags = {}) => ({ id, rarity, wikipedia_title: id, pageviews: 7, ...flags })
+  const page = (rarity: string) => ({
+    total: 3, rarityCounts: { L: 1, UR: 2, SR: 3, R: 4, PC: 5, C: 6 },
+    cards: [card(`${rarity}1`, rarity), card(`${rarity}2`, rarity, { nsfw_image: true }), card(`${rarity}3`, rarity, { hide_image: true })],
+  })
+
+  it('une page partagée par rareté, de L à C ; images sensibles ou masquées écartées ; total = somme des raretés', async () => {
+    rpc.mockImplementation(async (_fn: string, args: { p_rarity: string[] }) => ({ data: page(args.p_rarity[0]), error: null }))
+    const out = await showcaseCards()
+    expect(rpc.mock.calls.map((c) => c[1].p_rarity)).toStrictEqual([['L'], ['UR'], ['SR'], ['R'], ['PC'], ['C']])
+    expect(out?.total).toBe(21)
+    expect(Object.fromEntries(Object.entries(out!.byRarity).map(([r, cs]) => [r, cs.map((c) => c.id)])))
+      .toStrictEqual({ L: ['L1'], UR: ['UR1'], SR: ['SR1'], R: ['R1'], PC: ['PC1'], C: ['C1'] })
+  })
+
+  it.each([
+    ['2xx illisible (cards absent)', { data: { total: 1 }, error: null }],
+    ['rarityCounts illisible', { data: { cards: [], rarityCounts: { L: 'x' } }, error: null }],
+    ['P0001 rendu', { data: null, error: pgError('P0001') }],
+  ])('%s → null', async (_label, reply) => {
+    rpc.mockResolvedValue(reply)
+    expect(await showcaseCards()).toBeNull()
+  })
+
+  it('erreur levée par la page partagée → null (jamais une erreur 500 sur l\'accueil)', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    rpc.mockResolvedValue({ data: null, error: pgError('08006') })
+    expect(await showcaseCards()).toBeNull()
+    log.mockRestore()
   })
 })

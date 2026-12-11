@@ -296,11 +296,20 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
   })
 
   test('sans session : ids de /signup et de /login', async ({ page }) => {
-    // e2e/auth.spec.ts:39-42 ; app/(public)/login/login-form.tsx:46-47.
+    // e2e/auth.spec.ts:39-42 ; app/(public)/(site)/login/login-form.tsx.
     await page.goto('/signup')
     for (const id of ['#username', '#email', '#password']) await expect(page.locator(`form#signup-form ${id}`)).toHaveCount(1)
     await page.goto('/login')
     for (const id of ['#email', '#password']) await expect(page.locator(id)).toHaveCount(1)
+  })
+
+  test('accueil sans session : tapis .wm-belt-card, un seul h1, logo vers /pulls sans h1', async ({ page }) => {
+    // Tapis de cartes de l'original (A/contraintes.md:101), absent avant la Task 17 ; logo public (R§6.2) : a[href=/pulls], sans h1.
+    await page.goto('/')
+    await expect(page.locator('.wm-belt-card').first()).toBeAttached()
+    await expect(page.locator('h1')).toHaveCount(1)
+    await expect(page.getByRole('banner').locator('a[href="/pulls"]')).toHaveCount(1)
+    await expect(page.getByRole('banner').locator('a[href="/pulls"] h1')).toHaveCount(0)
   })
 })
 

@@ -9,7 +9,7 @@ describe('authErrorMessage', () => {
 
   it('codes GoTrue connus', () => {
     expect(authErrorMessage({ code: 'email_not_confirmed', message: 'Email not confirmed' }))
-      .toBe('Confirme d\'abord ton adresse : saisis le code reçu par courriel.')
+      .toBe('Confirme d\'abord ton adresse\u00a0: saisis le code reçu par courriel.')
     expect(authErrorMessage({ code: 'invalid_credentials', message: 'Invalid login credentials' })).toBe('Adresse courriel ou mot de passe incorrect.')
   })
 

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
-import type { Mine } from '@/components/market/types'
+import { DURATIONS, type Mine } from '@/components/market/types'
 import { Bar } from '@/components/ui/Bar'
 import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
@@ -12,9 +12,6 @@ import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { formatInt, formatTime, wikibidous } from '@/lib/format'
 import { rarityOf } from '@/lib/rarity'
 import { faceOf, type OwnedItem } from './CardModal'
-
-// Durées de wm.config auction_durations (M3-24), en minutes.
-const DURATIONS = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], [360, '6 h'], [720, '12 h']] as const
 
 // Réponse perdue ou 5xx : la vente a pu partir ; relancée telle quelle, elle garde sa clé et le serveur rejoue sa réponse (apiOnce).
 const UNSURE = 'La mise aux enchères n\'a pas été confirmée\u00a0: la carte est peut-être déjà en vente. Relance-la telle quelle pour le savoir.'

@@ -3,7 +3,7 @@
 import { Layers, Puzzle, Timer } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { HowItWorks } from '@/components/packs/HowItWorks'
-import { PackArt } from '@/components/packs/PackArt'
+import { FloatingPack, Pedestal } from '@/components/packs/Pedestal'
 import { useShop } from '@/components/shop/ShopProvider'
 import { line, play, playOff } from '@/components/ui/button'
 import { pic } from '@/components/ui/panel'
@@ -84,17 +84,9 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
 
   return (
     <>
-      <div aria-hidden="true" className="pack-zone">
-        <div className="stage-beam" />
-        <div className="stage-pedestal"><i /></div>
-        <div className="stage-shadow" />
-        <div className="pack-float">
-          {/* Le paquet tremble pendant l'ouverture (rotate, jamais en mouvement réduit). */}
-          <div className={`pack-tilt${busy ? ' motion-safe:animate-pack-shake' : ''}`}>
-            <PackArt size="fill" />
-          </div>
-        </div>
-      </div>
+      <Pedestal>
+        <FloatingPack shake={busy} />
+      </Pedestal>
       {/* Jamais disabled pendant la requête (le focus tomberait sur body) : aria-disabled et la garde du parent. */}
       <button
         ref={openRef}

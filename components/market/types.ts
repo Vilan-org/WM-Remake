@@ -1,6 +1,9 @@
 import type { CardFace } from '@/components/card/Card'
 import type { RarityCode } from '@/lib/rarity'
 
+// Durées de wm.config auction_durations (M3-24), en minutes : la boîte de vente (SellBox) et l'accueil public.
+export const DURATIONS = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], [360, '6 h'], [720, '12 h']] as const
+
 // Objet Auction de wm.auction_json (M3-19, contract/spec/market.ts) ; owned, my_last_bid et my_state viennent des réponses par joueur.
 export type Auction = {
   id: string

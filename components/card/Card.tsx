@@ -54,9 +54,14 @@ type Props = {
 export const showsImage = (card: Pick<CardFace, 'image_url' | 'hide_image' | 'nsfw_image'>, hideSensitive: boolean): boolean =>
   !!card.image_url && !card.hide_image && !(card.nsfw_image && hideSensitive)
 
-// DOM de R§6.4 : classes, ordre des enfants et aria-label sont un contrat avec les extensions (docs/DESIGN.md).
-export function Card({ card, size = 'lg', owned, starred, onToggleStar, starOff, count = 1, isShiny, friendOwner, onClick, clickOff, excerpt, wished, onToggleWish, wishOff }: Props) {
-  const { hideSensitive } = usePrefs()
+// Carte d'une page connectée : préférence « Masquer les images sensibles » lue (usePrefs).
+export function Card(props: Props) {
+  return <CardView {...props} hideSensitive={usePrefs().hideSensitive} />
+}
+
+// DOM de R§6.4 : classes, ordre des enfants et aria-label sont un contrat avec les extensions (docs/DESIGN.md). Sans lecture de préférence :
+// l'accueil public (aucune session, Task 17) la rend avec des cartes déjà sans image sensible ni masquée.
+export function CardView({ card, size = 'lg', owned, starred, onToggleStar, starOff, count = 1, isShiny, friendOwner, onClick, clickOff, excerpt, wished, onToggleWish, wishOff, hideSensitive }: Props & { hideSensitive: boolean }) {
   // Miniature introuvable ou refusée (fichier Commons supprimé) : l'emblème plutôt que l'icône d'image cassée.
   const [broken, setBroken] = useState<string | null>(null)
   const r = rarityOf(card.rarity)

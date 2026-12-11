@@ -537,3 +537,22 @@ describe('boutique', () => {
     ['pièce de la tuile sur sa pastille (pièce à 12 %), non textuelle', 3, '--color-coin', over(resolve('--color-coin'), 0.12, resolve('--color-surface'))],
   ] as const)('%s ≥ %s:1', (_label, min, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(min))
 })
+
+// Pages publiques (Task 17) : en-tête collé (fond de page à 84 % sur lui-même : le fond), pied sur le panneau, marches de l'échelle des
+// raretés (teinte à 20 % en haut, sur le fond de page), surtitres et faits de l'accueil, sommaire des textes légaux (softTone sur le fond).
+describe('pages publiques', () => {
+  const bg = resolve('--color-background')
+  const accent = (a: number) => over(resolve('--color-accent'), a, bg)
+  it.each([
+    ['« Créer un compte » de l\'en-tête, émeraude clair sur émeraude à 12 %', '--color-accent-light', accent(0.12)],
+    ['« Créer un compte » survolé ou courant, émeraude clair sur émeraude à 20 %', '--color-accent-light', accent(0.2)],
+    ['« Se connecter » courant, émeraude clair sur émeraude à 8 %', '--color-accent-light', accent(0.08)],
+    ['liens du pied, /70 sur le panneau', fg(0.7, '--color-surface'), '--color-surface'],
+    ['mentions du pied, /60 sur le panneau', fg(0.6, '--color-surface'), '--color-surface'],
+    ['faits et pied de l\'appel final, /60 sur le fond de page', fg(0.6, '--color-background'), bg],
+    ['pastille du sommaire, texte sur l\'accent à 10 %', '--color-foreground', accent(0.1)],
+    ...RARITIES.map((r) => [`marche ${r}, seuil sur sa teinte à 20 %`, '--color-foreground', over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
+    ...RARITIES.map((r) => [`marche ${r}, nom dans sa teinte, sur sa teinte à 20 %`, `--color-rarity-${r}`, over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
+    ...RARITIES.map((r) => [`marche ${r}, vues /70 sur sa teinte à 20 %`, over(resolve('--color-foreground'), 0.7, over(resolve(`--color-rarity-${r}`), 0.2, bg)), over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
+  ] as const)('%s ≥ 4,5:1', (_label, c, on) => expect(contrast(resolve(c), resolve(on))).toBeGreaterThanOrEqual(4.5))
+})

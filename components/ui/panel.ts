@@ -17,3 +17,5 @@ export const stack = 'grid content-start gap-5 max-md:gap-4 [&>*]:min-w-0'
 export const subTitle = 'text-[11.5px] leading-4 font-semibold tracking-[0.07em] uppercase'
 // card-frame gardé (classe du contrat DOM), cadre et fond effacés : liste, vide ou ligne posés dans un panneau qui a déjà les siens.
 export const frameless = 'card-frame border-0 bg-transparent'
+// Colonne des pages publiques (M .pub-in) : 1 200 px au plus, 32 px de marge de chaque côté, 16 px au téléphone.
+export const pubIn = 'mx-auto w-[min(100%_-_4rem,1200px)] max-md:w-[calc(100%_-_2rem)]'

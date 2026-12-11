@@ -1,13 +1,14 @@
 'use client'
 
 import { useActionState } from 'react'
-import { fieldLabel } from '@/components/ui/field'
+import { playBlock } from '@/components/ui/button'
+import { control, fieldLabel } from '@/components/ui/field'
 import { enterGate } from './actions'
 
 export function GateForm() {
   const [error, action, pending] = useActionState(enterGate, null)
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form action={action} className="grid gap-3.5">
       <label htmlFor="gate-password" className={fieldLabel}>
         Mot de passe de la démo
       </label>
@@ -18,7 +19,7 @@ export function GateForm() {
         autoComplete="current-password"
         required
         aria-describedby={error ? 'gate-error' : undefined}
-        className="rounded-xl border border-foreground/50 bg-surface-light px-4 py-3"
+        className={`${control} h-[46px] max-md:h-12`}
       />
       {error && (
         <p id="gate-error" role="alert" className="text-sm text-red-300">
@@ -28,7 +29,7 @@ export function GateForm() {
       <button
         type="submit"
         disabled={pending}
-        className="rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-light disabled:opacity-45"
+        className={`${playBlock} mt-1`}
       >
         Entrer
       </button>

@@ -11,7 +11,7 @@ const KNOWN = new Set([
 
 // Codes d'erreur GoTrue des parcours d'authentification ; Map et non objet : pas de clé héritée (`constructor`).
 const BY_CODE = new Map([
-  ['email_not_confirmed', 'Confirme d\'abord ton adresse : saisis le code reçu par courriel.'],
+  ['email_not_confirmed', 'Confirme d\'abord ton adresse\u00a0: saisis le code reçu par courriel.'],
   ['invalid_credentials', 'Adresse courriel ou mot de passe incorrect.'],
   ['otp_expired', 'Code invalide ou expiré.'],
   ['weak_password', 'Mot de passe trop faible.'],

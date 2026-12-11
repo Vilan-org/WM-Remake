@@ -30,6 +30,8 @@ const TAG_OPTION: Known = { rule: 'nested-interactive', selector: '[role=listbox
 
 // Contenu rendu après l'hydratation (sessionStorage, session lue par le client) : attendu avant l'analyse.
 const READY: Record<string, string> = {
+  // Accueil : cartes du catalogue lues (ou l'échec), tapis rendu (Task 17).
+  '/': 'main [data-ready]',
   '/reset-password': 'main [role=alert]', '/verify-email': '#signup-otp-code', '/pulls': '[data-stock-bar]',
   '/collection': 'main a[href="/pulls"]', '/global-collection': 'main nav[aria-label="Pagination"]',
   // Les lectures de /settings finies : pseudo, préférences, abonnement et notifications push (avec le renvoi de l'abonnement de l'appareil).

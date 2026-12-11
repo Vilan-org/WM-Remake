@@ -93,6 +93,58 @@ test('pseudo pris envoyé quand même → « Ce pseudo est déjà pris », pas d
   await expect(page.locator('#signup-otp-code')).toHaveCount(0)
 })
 
+// Ajouts de la Task 17 : étapes, aide du pseudo (sans rôle, fusionnée avec l'erreur), focus après l'envoi, « Changer d'adresse ».
+test('inscription : étapes, aide du pseudo, focus sur l\'étape du code, « Changer d\'adresse »', async ({ page }) => {
+  const { username } = makePlayer()
+  await page.goto('/signup')
+  const steps = page.getByRole('list', { name: 'Étapes de l\'inscription' })
+  await expect(steps.locator('[aria-current="step"]')).toContainText('Ton compte')
+  const form = page.locator('form#signup-form')
+  const field = form.locator('#username')
+  const help = (await field.getAttribute('aria-describedby'))!.split(' ')
+  expect(help).toHaveLength(1)
+  await expect(page.locator(`[id="${help[0]}"]`)).toHaveText('3 à 24 caractères. C\'est le nom que voient les autres joueurs.')
+  await expect(page.locator(`[id="${help[0]}"]`)).not.toHaveAttribute('role')
+  await expect(form.getByRole('button', { name: 'Créer mon compte' })).toBeEnabled()
+  await field.fill(username)
+  await field.blur()
+  await expect(form.getByRole('alert')).toHaveText('Ce pseudo est déjà pris')
+  // Aide et erreur, toutes deux annoncées par le champ.
+  await expect(field).toHaveAttribute('aria-describedby', new RegExp(`^${help[0]} \\S+$`))
+
+  const a = await signUp(page)
+  await expect(steps.locator('[aria-current="step"]')).toContainText('Code reçu par courriel')
+  const h1 = page.getByRole('main').getByRole('heading', { level: 1 })
+  await expect(h1).toHaveText('Saisis le code')
+  await expect(h1).toBeFocused()
+  await expect(page.getByRole('main')).toContainText(a.email)
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  await expect(steps.locator('[aria-current="step"]')).toContainText('Ton compte')
+  await expect(form.locator('#email')).toHaveValue(a.email)
+  await expect(form.locator('#email')).toBeFocused()
+})
+
+test('connexion : œil « Afficher le mot de passe », champs signalés quand l\'accès est refusé', async ({ page }) => {
+  await page.goto('/login')
+  const eye = page.getByRole('button', { name: 'Afficher le mot de passe' })
+  await expect(eye).toHaveAttribute('aria-pressed', 'false')
+  await page.locator('#password').fill('secret-e2e')
+  await eye.click()
+  await expect(page.locator('#password')).toHaveAttribute('type', 'text')
+  await expect(eye).toHaveAttribute('aria-pressed', 'true')
+  await expect(eye).toBeFocused()
+  await eye.click()
+  await expect(page.locator('#password')).toHaveAttribute('type', 'password')
+  await logIn(page, 'personne@test.local', 'mauvais-mot-de-passe')
+  const alert = page.getByRole('main').getByRole('alert')
+  await expect(alert).toHaveText('Adresse courriel ou mot de passe incorrect.')
+  for (const id of ['#email', '#password']) {
+    await expect(page.locator(id)).toHaveAttribute('aria-invalid', 'true')
+    const by = (await page.locator(id).getAttribute('aria-describedby'))!
+    await expect(page.locator(`[id="${by}"]`)).toHaveText('Adresse courriel ou mot de passe incorrect.')
+  }
+})
+
 test('cases non cochées → envoi impossible', async ({ page }) => {
   const form = await fillSignup(page, fresh())
   const age = form.getByLabel(AGE, { exact: true })
@@ -137,16 +189,36 @@ test('mot de passe oublié → lien → nouveau mot de passe → connexion', asy
   await page.getByRole('link', { name: 'Mot de passe oublié ?' }).click()
   await expect(page).toHaveURL('/forgot-password')
   await expect(page).toHaveTitle(pageTitle('Mot de passe oublié'))
-  await expect(page.getByRole('main')).toContainText('Nous vous enverrons un lien pour choisir un nouveau mot de passe.')
+  // « tu » (C3, Task 17) : la maquette vouvoie.
+  await expect(page.getByRole('main')).toContainText('Nous t\'enverrons un lien pour choisir un nouveau mot de passe.')
   await page.getByLabel('Adresse courriel').fill(email)
   await page.getByRole('button', { name: 'Envoyer le lien' }).click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText(/un lien vient d'être envoyé/)
+  // Vue « Lien envoyé » (Task 17) : le formulaire laisse la place, le focus va au titre (jamais sur body), l'adresse est rappelée.
+  const h1 = page.getByRole('main').getByRole('heading', { level: 1 })
+  await expect(h1).toHaveText('Lien envoyé')
+  await expect(h1).toBeFocused()
+  await expect(page.getByRole('main')).toContainText(email)
+  await expect(page.getByLabel('Adresse courriel').filter({ visible: true })).toHaveCount(0)
+  // « Renvoyer le lien » : même envoi, jeton de vérification neuf ; GOTRUE_SMTP_MAX_FREQUENCY = 1 s.
+  const first = await latestLink(email)
+  await page.waitForTimeout(1_100)
+  await page.getByRole('button', { name: 'Renvoyer le lien' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Nouveau lien envoyé\./)
+  await expect.poll(() => latestLink(email)).not.toBe(first)
 
   // Lien PKCE : /auth/v1/verify → /callback?next=/reset-password&code=… → /reset-password.
   await page.goto(await latestLink(email))
   await expect(page).toHaveURL('/reset-password')
   await expect(page).toHaveTitle(pageTitle('Nouveau mot de passe'))
+  await expect(page.getByRole('main').getByRole('link', { name: 'Retour à la connexion' })).toHaveAttribute('href', '/login')
   await page.getByLabel('Nouveau mot de passe').fill('nouveau-mot-de-passe')
+  // Œil (Task 17) : le champ passe en clair, puis se masque de nouveau.
+  const eye = page.getByRole('button', { name: 'Afficher le mot de passe' })
+  await eye.click()
+  await expect(page.getByLabel('Nouveau mot de passe')).toHaveAttribute('type', 'text')
+  await eye.click()
+  await expect(page.getByLabel('Nouveau mot de passe')).toHaveAttribute('type', 'password')
   await page.getByRole('button', { name: 'Enregistrer le mot de passe' }).click()
   await expect(page).toHaveURL('/pulls')
 
@@ -160,6 +232,9 @@ test('lien de réinitialisation invalide → « Lien invalide ou expiré »', as
   await page.goto('/callback?code=faux&next=/reset-password')
   await expect(page).toHaveURL('/reset-password?error=invalid')
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Lien invalide ou expiré')
+  // Titre de l'état (maquette mot-de-passe--expire) ; l'alerte n'en garde que le texte, la phrase d'aide reste hors d'elle.
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lien invalide ou expiré')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Demander un nouveau lien' })).toHaveAttribute('href', '/forgot-password')
   // Sans session non plus : aucun formulaire.
   await page.goto('/reset-password')
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Lien invalide ou expiré')
@@ -192,6 +267,13 @@ test('compte non confirmé → /verify-email (adresse hors de l\'URL), renvoi du
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Nouveau code envoyé.')
   let code = first
   await expect.poll(async () => (code = await latestOtp(a.email))).not.toBe(first)
+  // « Renvoyer le courriel » (vue « Vérifie ta boîte », Task 17) : même renvoi que « Renvoyer le code », vérification humaine comprise.
+  await expect(page.getByRole('main')).toContainText(a.email)
+  const second = code
+  await page.waitForTimeout(1_100)
+  await page.getByRole('button', { name: 'Renvoyer le courriel' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Nouveau code envoyé.')
+  await expect.poll(async () => (code = await latestOtp(a.email))).not.toBe(second)
   await enterCode(page, code)
   expect(urls.filter((u) => u.includes(a.email))).toEqual([])
   expect(await page.evaluate(() => sessionStorage.getItem('wm.verifyEmail'))).toBeNull()

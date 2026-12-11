@@ -1,4 +1,5 @@
-import { expect, hydrated, test } from './fixtures'
+import { formatInt } from '../lib/format.ts'
+import { expect, hydrated, noSideScroll, test } from './fixtures'
 
 // [href, libellé, icône lucide, h1] dans l'ordre du DOM de la barre latérale : familles de V1 (E1, E2), puis le pied (Profil, roue).
 const NAV = [
@@ -226,14 +227,52 @@ test('accueil et connexion, sans session', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(/\S/)
   await expect(page.getByRole('link', { name: 'Se connecter' })).toHaveAttribute('href', '/login')
-  await expect(page.getByRole('link', { name: 'Créer un compte' })).toHaveAttribute('href', '/signup')
+  // L'accueil appelle aussi à « Créer un compte » dans son héros et son appel final : celui de l'en-tête (Task 17).
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Créer un compte' })).toHaveAttribute('href', '/signup')
   await page.getByRole('link', { name: 'Se connecter' }).click()
   await expect(page).toHaveURL('/login')
   await expect(page).toHaveTitle(/^Connexion — /)
   await expect(page.locator('h1').filter({ visible: true })).toHaveText('Connexion')
   await page.goto('/')
-  await page.getByRole('link', { name: 'Créer un compte' }).click()
+  await page.getByRole('banner').getByRole('link', { name: 'Créer un compte' }).click()
   await expect(page).toHaveURL('/signup')
   await expect(page).toHaveTitle(/^Inscription — /)
   await expect(page.locator('h1').filter({ visible: true })).toHaveText('Inscription')
+})
+
+// Accueil (Task 17) : tapis de cartes réelles et sa pause (WCAG 2.2.2), échelle des raretés (MIN_VIEWS), sections dont Bataille, démonstrations
+// inertes, appel final « J'ai déjà un compte » ; au téléphone, l'appel reste dans une barre collée en bas, et rien ne déborde à 360 px.
+test('accueil : tapis et pause, échelle des raretés, sections, appel final ; barre collante au téléphone', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('main [data-ready]').waitFor()
+  await expect(page.locator('main .wm-belt-card').first()).toBeAttached()
+  const pause = page.getByRole('button', { name: 'Mettre en pause le défilement' })
+  await expect(pause).toHaveAttribute('aria-pressed', 'false')
+  await pause.click()
+  await expect(pause).toHaveAttribute('aria-pressed', 'true')
+  await expect(pause).toBeFocused()
+  expect(await page.locator('main .belt-track').first().evaluate((el) => el.getAnimations().map((a) => a.playState))).toEqual(['paused'])
+  const ladder = page.getByRole('list', { name: 'Les six raretés, de la plus commune à la plus rare' })
+  await expect(ladder.getByRole('listitem')).toHaveCount(6)
+  await expect(ladder).toContainText(`moins de ${formatInt(50)} vues`)
+  await expect(ladder).toContainText(`dès ${formatInt(20000)} vues`)
+  for (const name of ['Sa fréquentation fixe sa rareté', 'Défie tes amis en bataille-quiz', 'Rejoins une guilde', 'Succès et classements']) {
+    await expect(page.getByRole('heading', { level: 2, name })).toBeVisible()
+  }
+  // Démonstrations : décor sans commande joignable (inert, aria-hidden).
+  expect(await page.locator('main [inert][aria-hidden="true"]').count()).toBeGreaterThanOrEqual(4)
+  await expect(page.getByRole('link', { name: 'J\'ai déjà un compte' })).toHaveAttribute('href', '/login')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(pause).toBeHidden()
+  expect(await page.locator('main .belt-track').first().evaluate((el) => el.getAnimations().length)).toBe(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cta = page.getByRole('link', { name: 'Créer un compte' })
+  await expect(cta).toHaveCount(1)
+  const box = (await cta.boundingBox())!
+  expect(box.y + box.height).toBeGreaterThan(844 - 24)
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Se connecter' })).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await noSideScroll(page)
 })

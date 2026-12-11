@@ -24,10 +24,11 @@ export function Empty({ title, children, action, ref, h1, art, large }: {
   )
 }
 
-// Pastille d'icône d'un état vide (M .empty-ic), à passer en art : accent à 10 %, liseré à 25 %. Décorative.
-export function EmptyIcon({ icon: Icon }: { icon: ComponentType<{ className?: string }> }) {
+// Pastille d'icône d'un état vide (M .empty-ic), à passer en art : accent à 10 %, liseré à 25 %. Décorative. Aussi celle d'un état des pages
+// d'accès (M .auth-ic) ; danger : en rouge (M .auth-ic.no, lien expiré).
+export function EmptyIcon({ icon: Icon, danger }: { icon: ComponentType<{ className?: string }>; danger?: boolean }) {
   return (
-    <span aria-hidden="true" className="grid size-16 place-items-center rounded-[20px] bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] inset-ring inset-ring-[var(--color-accent)]/25">
+    <span aria-hidden="true" className={`grid size-16 place-items-center rounded-[20px] inset-ring ${danger ? 'bg-red-400/10 text-red-400 inset-ring-red-400/30' : 'bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] inset-ring-[var(--color-accent)]/25'}`}>
       <Icon className="size-[30px]" />
     </span>
   )

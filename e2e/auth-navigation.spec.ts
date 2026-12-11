@@ -26,7 +26,8 @@ const pullsVisible = (page: Page) => expect(page.locator('main h1').filter({ vis
 test('accueil (logo préchargé) → « Créer un compte » → code → /pulls', async ({ page }) => {
   const a = fresh()
   await homeAfterLogoPrefetch(page)
-  await page.getByRole('link', { name: 'Créer un compte' }).click()
+  // Celui de l'en-tête : le héros et l'appel final de l'accueil en portent un aussi (Task 17).
+  await page.getByRole('banner').getByRole('link', { name: 'Créer un compte' }).click()
   await expect(page).toHaveURL('/signup')
   const form = page.locator('form#signup-form')
   await form.locator('#username').fill(a.username)

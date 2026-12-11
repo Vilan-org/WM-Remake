@@ -1190,3 +1190,273 @@ main :has(> section.ceremony) > :has(> h1) {
       radial-gradient(60% 90% at 75% 100%, rgb(252 211 77 / 0.06), transparent 70%);
   }
 }
+
+/* Pages publiques (Task 17, M ecran-public.css, accueil.html) : scènes sur le socle (.pack-zone de /pulls), tapis de cartes, échelle des
+   raretés, aparté des pages d'accès au téléphone, barre d'appel collée en bas de l'accueil. Seuls transform et opacity s'animent, et
+   seulement sans demande de mouvement réduit. :has() : Baseline depuis 2023-12. */
+@layer components {
+  /* Une carte posée sur la scène, centrée sur le socle par sa marge, ombre portée. */
+  .fan-c {
+    position: absolute;
+    left: 50%;
+    filter: drop-shadow(0 18px 20px rgb(0 0 0 / 0.5));
+  }
+  /* Aparté de la connexion : le paquet, un peu plus petit qu'à /pulls (M .stage .pack-float). */
+  .scene-pack {
+    height: 360px;
+  }
+  .scene-pack .stage-beam {
+    bottom: 30px;
+    height: 340px;
+  }
+  .scene-pack .pack-float {
+    top: 6px;
+    width: 210px;
+    margin-left: -105px;
+  }
+  /* Inscription : trois cartes en éventail ouvert, badge et titre des cartes latérales lisibles (M .scene-fan). */
+  .scene-fan,
+  .scene-dos {
+    height: 360px;
+  }
+  .scene-fan .f1,
+  .scene-fan .f2 {
+    top: 76px;
+    width: 130px;
+  }
+  .scene-fan .f1 {
+    margin-left: -205px;
+    rotate: -11deg;
+  }
+  .scene-fan .f2 {
+    margin-left: 75px;
+    rotate: 11deg;
+  }
+  .scene-fan .f3 {
+    top: 34px;
+    z-index: 2;
+    width: 150px;
+    margin-left: -75px;
+  }
+  /* Mot de passe : trois dos (M .scene-dos). */
+  .scene-dos .fan-c {
+    top: 46px;
+    width: 140px;
+  }
+  .scene-dos .f1 {
+    top: 78px;
+    margin-left: -160px;
+    rotate: -13deg;
+  }
+  .scene-dos .f2 {
+    top: 78px;
+    margin-left: 20px;
+    rotate: 13deg;
+  }
+  .scene-dos .f3 {
+    z-index: 2;
+    margin-left: -70px;
+  }
+  /* Héros de l'accueil (M .hero-scene) : 520 × 592, trois cartes au-dessus du paquet, l'aura derrière celle du centre. */
+  .scene-hero {
+    width: 520px;
+    height: 592px;
+    margin: 0;
+  }
+  .scene-hero .stage-beam {
+    bottom: 44px;
+    width: 360px;
+    height: 440px;
+  }
+  .scene-hero .stage-pedestal {
+    width: 460px;
+    height: 112px;
+  }
+  .scene-hero .stage-pedestal::after {
+    inset: 24px 62px;
+  }
+  .scene-hero .stage-pedestal i {
+    inset: 38px 106px;
+  }
+  .scene-hero .stage-shadow {
+    bottom: 42px;
+    width: 200px;
+    margin-left: -100px;
+  }
+  .scene-hero .f1,
+  .scene-hero .f2 {
+    top: 60px;
+    width: 172px;
+  }
+  .scene-hero .f1 {
+    margin-left: -286px;
+    rotate: -11deg;
+  }
+  .scene-hero .f2 {
+    margin-left: 114px;
+    rotate: 11deg;
+  }
+  .scene-hero .f3,
+  .hero-aura {
+    top: 22px;
+    width: 198px;
+    margin-left: -99px;
+    rotate: -1.5deg;
+  }
+  .scene-hero .f3 {
+    z-index: 2;
+  }
+  .hero-aura {
+    position: absolute;
+    left: 50%;
+    aspect-ratio: 5 / 7;
+  }
+  .scene-hero .pack-float {
+    top: 310px;
+    z-index: 3;
+    width: 176px;
+    margin-left: -88px;
+  }
+  /* Appel final de l'accueil (M .cta-scene) : le paquet seul, 340 × 330. */
+  .scene-cta {
+    width: 340px;
+    height: 330px;
+    margin: 0;
+  }
+  .scene-cta .pack-float {
+    width: 184px;
+    margin-left: -92px;
+  }
+  .scene-cta .stage-pedestal {
+    width: 320px;
+    height: 84px;
+  }
+  .scene-cta .stage-pedestal::after {
+    inset: 18px 42px;
+  }
+  .scene-cta .stage-pedestal i {
+    inset: 28px 74px;
+  }
+  .scene-cta .stage-beam {
+    width: 250px;
+    height: 300px;
+  }
+  .scene-cta .stage-shadow {
+    bottom: 26px;
+    width: 140px;
+    margin-left: -70px;
+  }
+
+  /* Tapis de cartes (M .belt, .wm-belt-card de l'original) : la rangée doublée boucle sans saut ; plus de 5 s de défilé, d'où le bouton
+     qui l'arrête (WCAG 2.2.2), caché en mouvement réduit (aucun défilé). */
+  .belt {
+    position: relative;
+    overflow: hidden;
+    padding: 18px 0 66px;
+    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  }
+  .belt-track {
+    display: flex;
+    width: max-content;
+  }
+  .belt-row {
+    display: flex;
+    gap: 18px;
+    padding-right: 18px;
+  }
+  .wm-belt-card {
+    width: 158px;
+    flex-shrink: 0;
+  }
+  .wm-belt-card:nth-child(even) {
+    translate: 0 16px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .belt-track {
+      animation: belt 110s linear infinite;
+    }
+  }
+  [data-paused] > .belt .belt-track {
+    animation-play-state: paused;
+  }
+
+  /* Échelle des raretés (M .ladder) : une marche par palier, plus haute à chaque palier (--i), teinte de la rareté (--rc). */
+  .ld-step {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 4px;
+    width: 100%;
+    height: calc(104px + var(--i) * 18px);
+    padding: 14px 8px 10px;
+    text-align: center;
+    border-top: 3px solid var(--rc);
+    border-radius: 14px 14px 0 0;
+    background: linear-gradient(180deg, color-mix(in oklab, var(--rc) 20%, transparent), color-mix(in oklab, var(--rc) 4%, transparent));
+  }
+
+  @media (max-width: 767px) {
+    .belt {
+      padding: 12px 0 62px;
+    }
+    .belt-row {
+      gap: 12px;
+      padding-right: 12px;
+    }
+    .wm-belt-card {
+      width: 124px;
+    }
+    .ld-step {
+      height: calc(92px + var(--i) * 6px);
+      padding: 10px 4px 8px;
+    }
+    /* Pages d'accès : l'aparté est caché ; au-dessus d'une carte « avec socle », sa scène seule, réduite à 124 px de haut (M .avec-socle). */
+    .auth-aside {
+      display: none;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside {
+      order: -1;
+      display: flex;
+      height: 124px;
+      margin-bottom: 14px;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside .pack-zone {
+      flex-shrink: 0;
+      transform: scale(0.34);
+      transform-origin: top center;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside .aside-t {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    /* Héros et appel final : la scène réduite dans une boîte à hauteur fixe. */
+    .scene-hero {
+      flex-shrink: 0;
+      transform: scale(0.56);
+      transform-origin: top center;
+    }
+    .scene-cta {
+      flex-shrink: 0;
+      transform: scale(0.66);
+      transform-origin: top center;
+    }
+    /* La barre d'appel collée en bas ne cache pas la fin de la page. */
+    .pub-shell:has(.acc-bbar) {
+      padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+}
+
+@keyframes belt {
+  to {
+    transform: translateX(-50%);
+  }
+}
