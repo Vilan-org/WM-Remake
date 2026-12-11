@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { expect, hydrated, MIN_TARGET, noSideScroll, rewriteShop, routeOnce, sql, test } from './fixtures'
+import { expect, hydrated, MIN_TARGET, noSideScroll, rewriteJson, rewriteShop, routeOnce, settle, sql, test } from './fixtures'
 
 const RARITY_LABEL = '(Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)'
 
@@ -32,15 +32,8 @@ async function onlyLegendariesForPro(run: () => Promise<void>) {
   }
 }
 
-// Réponse réelle de /api/packs/open, réécrite (paquet d'une carte, paquet vide) : aucune donnée partagée modifiée.
-async function rewriteOpen(page: Page, edit: (body: { cards: unknown[] }) => void) {
-  await page.route('**/api/packs/open', async (route) => {
-    const res = await route.fetch()
-    const body = await res.json()
-    edit(body)
-    await route.fulfill({ response: res, json: body })
-  })
-}
+// Réponse réelle de /api/packs/open, réécrite (paquet d'une carte, paquet vide).
+const rewriteOpen = (page: Page, edit: (body: { cards: unknown[] }) => void) => rewriteJson(page, '**/api/packs/open', edit)
 
 test('repos : stock, compte à rebours, barre de 10, Ouvrir, Pro du jour, aide', async ({ page, login }) => {
   onePack((await login()).uid)
@@ -1088,6 +1081,8 @@ test('« Ton dernier paquet » : absent avant tout paquet ; après une ouverture
   const first = page.waitForResponse((r) => isLast(new URL(r.url())))
   await page.goto('/pulls')
   expect((await first).status()).toBe(200)
+  // Réponse traitée et rendue avant de vérifier l'absence : un panneau vide rendu à tort serait vu.
+  await settle(page)
   await expect(lastPack(page)).toHaveCount(0)
   const opened = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/packs/open')
   await openPack(page)
@@ -1125,9 +1120,33 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
     await panel.getByRole('button', { name: 'Réessayer' }).click()
     await expect(panel.getByRole('listitem')).toHaveCount(5)
     await expect(panel.getByRole('alert')).toHaveCount(0)
-    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+    // focusIdle attend une image : relu jusqu'à ce qu'il ait pu passer.
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true)
   })
 }
+
+test('« Ton dernier paquet » : après un « Réessayer » réussi, le retour sur /pulls (page gardée par Activity, relue) ne déplace pas le focus', async ({ page, login }) => {
+  const { uid } = await login({ humanVerified: true })
+  sql(`select wm.draw_cards(:'uid', 5)`, { uid })
+  await routeOnce(page, (u) => isLast(u), (r) => r.fulfill({ status: 500 }))
+  await page.goto('/pulls')
+  const panel = lastPack(page)
+  await panel.getByRole('button', { name: 'Réessayer' }).click()
+  await expect(panel.getByRole('listitem')).toHaveCount(5)
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  const away = page.locator('nav.hidden a[href="/collection"]')
+  await hydrated(away)
+  await away.click()
+  await expect(page).toHaveURL('/collection')
+  const back = page.locator('nav.hidden a[href="/pulls"]')
+  const reread = page.waitForResponse((r) => isLast(new URL(r.url())))
+  await back.click()
+  await expect(page).toHaveURL('/pulls')
+  expect((await reread).status()).toBe(200)
+  await settle(page)
+  // Le joueur n'a rien demandé : le focus reste sur le lien qu'il a suivi.
+  await expect(back).toBeFocused()
+})
 
 test.describe('« Ton dernier paquet » au téléphone', () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })

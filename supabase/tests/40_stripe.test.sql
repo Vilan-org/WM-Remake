@@ -76,8 +76,8 @@ do $$ begin
     = array['stripe_apply:t:v:{"search_path=\"\""}', 'stripe_uid:t:s:{"search_path=\"\""}'], 'réglages des fonctions';
 end $$;
 
--- Rejeu de 2250, 2260 et 2240 suivi de 2320 (M5b-18), puis 2320 une seconde fois : les trois fonctions redéfinies retrouvent le corps de
--- 2320 ; réglages des six fonctions de 2320.
+-- Rejeu de 2250, 2260 et 2240 suivi de 2320 (M5b-18), puis 2320 une seconde fois : staff_dashboard retrouve le corps de 2320 ;
+-- réglages des six fonctions de 2320.
 create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
   where pronamespace = 'wm'::regnamespace and proname in ('check_invariants', 'account_export', 'staff_dashboard');
 \ir ../migrations/2250_wm_account_delete.sql
@@ -86,7 +86,7 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 -- Rejeu de 2400 après ceux de 2300 (M5b-18) : shop_state retrouve sa clé nav ; puis 2410 : nav_state retrouve counts.collection ; puis
--- 2420 : shop_state retrouve rules.antisnipe.
+-- 2420 : shop_state retrouve rules.antisnipe, check_invariants et account_export leur corps de 2420 (pack_log).
 \ir ../migrations/2400_wm_nav.sql
 \ir ../migrations/2410_wm_collection.sql
 \ir ../migrations/2420_wm_pack_extras.sql

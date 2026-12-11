@@ -73,6 +73,7 @@ update wm.config set value = value || '{"battles_closed": 7}' where key = 'list_
 \ir ../migrations/2040_wm_score_hooks.sql
 \ir ../migrations/2250_wm_account_delete.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+\ir ../migrations/2420_wm_pack_extras.sql
 do $$ begin
   assert pg_temp.battle_config() = jsonb_set(jsonb_set((select v from battle_config), '{battle,quota_free}', '5'), '{list_caps,battles_closed}', '7'),
     pg_temp.battle_config()::text;

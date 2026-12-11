@@ -2,7 +2,7 @@
 
 import { ArrowRight, Layers } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
 import { MINI_FILL } from '@/components/card/sizes'
 import { link } from '@/components/ui/button'
@@ -23,24 +23,29 @@ const readable = (r: Last | null): r is Last =>
 // « Ton dernier paquet » (M paquets.html .lastpack, O3) : quand, ses cartes en vignettes dans l'ordre de la révélation, « Nouvelle », bilan
 // par rareté et « Voir dans la collection ». Relu à chaque montage : PullsClient remonte la vue de repos au retour d'une révélation.
 // Aucun paquet encore : rien. Lecture en échec ou 2xx illisible : le message et « Réessayer » ; onRetried : « Réessayer » a disparu avec
-// le message, le parent reprend le focus (comme BonusPacks).
+// le message, le parent reprend le focus (comme BonusPacks), pour la seule lecture demandée par le clic : la relecture d'un retour sur la
+// page (Activity garde retry, recrée l'effet) ne le déplace pas.
 export function LastPack({ onRetried }: { onRetried: () => void }) {
   const id = useId()
   const [last, setLast] = useState<Last | null>(null)
   const [failed, setFailed] = useState(false)
   // Lectures demandées par « Réessayer » (0 : celle du montage).
   const [retry, setRetry] = useState(0)
+  // « Réessayer » cliqué, pas encore servi : pris par la lecture suivante, perdu avec elle si la page est quittée avant la réponse.
+  const asked = useRef(false)
   const retried = useEffectEvent(onRetried)
 
   useEffect(() => {
     let live = true
+    const clicked = asked.current
+    asked.current = false
     api<Last | null>('/api/packs/last').catch(() => null).then((r) => {
       if (!live) return
       const ok = readable(r)
       setFailed(!ok)
       if (ok) setLast(r)
       // « Réessayer » réussi : le bouton est parti avec le message.
-      if (ok && retry) retried()
+      if (ok && clicked) retried()
     })
     return () => { live = false }
   }, [retry])
@@ -58,7 +63,7 @@ export function LastPack({ onRetried }: { onRetried: () => void }) {
         {!failed && <small>{formatAgo(last!.opened_at!)}</small>}
       </div>
       {failed ? (
-        <ReadError onRetry={() => setRetry((n) => n + 1)}>Ton dernier paquet n&apos;a pas pu être lu.</ReadError>
+        <ReadError onRetry={() => { asked.current = true; setRetry((n) => n + 1) }}>Ton dernier paquet n&apos;a pas pu être lu.</ReadError>
       ) : (
         <>
           {/* Cinq vignettes par rangée (M grid-template-columns: repeat(5, 1fr)), un paquet Pro de 15 sur trois rangées. */}

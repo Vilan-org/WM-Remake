@@ -48,8 +48,8 @@ test('formatTime : heure courte fr-FR d\'un message, hh:mm', () => {
   expect(formatTime('2026-10-21T12:00:00Z')).toMatch(/^\d{2}:\d{2}$/)
 })
 
-test('every : période en secondes → « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes »', () => {
-  expect([600, 180, 60, 90, 45].map(every)).toEqual(['toutes les 10 minutes', 'toutes les 3 minutes', 'toutes les minutes', 'toutes les 90 secondes', 'toutes les 45 secondes'])
+test('every : période en secondes → « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes », « toutes les secondes »', () => {
+  expect([600, 180, 60, 90, 45, 1].map(every)).toEqual(['toutes les 10 minutes', 'toutes les 3 minutes', 'toutes les minutes', 'toutes les 90 secondes', 'toutes les 45 secondes', 'toutes les secondes'])
 })
 
 test('formatAgo : « à l\'instant » sous la minute, puis minutes, heures, « hier » (jour calendaire du joueur), puis la date courte', () => {
@@ -112,7 +112,8 @@ test('antisnipe (Task 18) : fenêtre et prolongation lues des règles, au singul
   expect(antisnipe({ window_s: 30, extend_s: 120 })).toBe('Une mise dans les 30 dernières secondes repousse la fin de 2 minutes.')
   expect(antisnipe({ window_s: 1, extend_s: 1 })).toBe('Une mise dans la dernière seconde repousse la fin d\'une seconde.')
   expect(antisnipe({ window_s: 15, extend_s: 90 })).toBe('Une mise dans les 15 dernières secondes repousse la fin de 90 secondes.')
-  for (const a of [undefined, null, { window_s: '10', extend_s: 60 }, {}] as const) {
+  // Une fenêtre ou une prolongation nulle (ou négative) n'a pas de phrase chiffrée : ni « la dernière seconde » pour 0, ni « de 0 minutes ».
+  for (const a of [undefined, null, { window_s: '10', extend_s: 60 }, {}, { window_s: 0, extend_s: 60 }, { window_s: 10, extend_s: 0 }, { window_s: -5, extend_s: 60 }] as const) {
     expect(antisnipe(a as never)).toBe('Une mise dans les dernières secondes repousse la fin.')
   }
 })

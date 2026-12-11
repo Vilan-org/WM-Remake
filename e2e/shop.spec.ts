@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { credit, expect, MIN_TARGET, routeOnce, sql, test, toasts } from './fixtures'
+import { credit, expect, MIN_TARGET, rewriteShop, routeOnce, sql, test, toasts } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (achats, grand livre et notifications suivent en cascade).
 const trash: string[] = []
@@ -241,10 +241,7 @@ test('Pro accordé par l\'équipe (VIP) : la mention, aucun bouton d\'abonnement
 })
 
 // La maintenance est un réglage global de la base partagée par les workers : on ne la bascule pas, la réponse de la lecture la dit.
-const inMaintenance = (page: Page) => page.route('**/api/shop*', async (r) => {
-  const res = await r.fetch()
-  await r.fulfill({ response: res, json: { ...(await res.json()), maintenance: true } })
-})
+const inMaintenance = (page: Page) => rewriteShop(page, (b) => { b.maintenance = true })
 
 test('maintenance : la boutique est fermée, les deux achats sont inactifs et ne partent pas', async ({ page, login }) => {
   trash.push((await login()).uid)

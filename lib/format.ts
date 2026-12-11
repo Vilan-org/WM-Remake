@@ -83,18 +83,23 @@ export const carteWord = (n: number): string => plural(n, 'carte')
 // « 1 carte », « 5 cartes » : paquets offerts, catalogue, récapitulatif d'un paquet.
 export const cartes = (n: number): string => `${formatInt(n)} ${carteWord(n)}`
 
+// Durée en secondes dans son unité (féminine) : minutes entières, sinon secondes ; lue par every et antisnipe.
+const span = (s: number): [n: number, unit: string] => (s % 60 ? [s, 'seconde'] : [s / 60, 'minute'])
+
 // Période d'une régénération (secondes de wm.config) : « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes ».
-export const every = (s: number): string =>
-  s % 60 !== 0 ? `toutes les ${formatInt(s)} secondes` : s === 60 ? 'toutes les minutes' : `toutes les ${formatInt(s / 60)} minutes`
+export function every(s: number): string {
+  const [n, unit] = span(s)
+  return n === 1 ? `toutes les ${unit}s` : `toutes les ${formatInt(n)} ${unit}s`
+}
 
 // Anti-snipe (antisnipe de wm.config, rules de la boutique, Task 18) : « Une mise dans les 10 dernières secondes repousse la fin d'une
-// minute. » ; boîte de vente et note de l'enchère. Règle absente ou illisible (boutique pas lue, en échec) : la phrase sans chiffre.
+// minute. » ; boîte de vente et note de l'enchère. Règle absente, illisible (boutique pas lue, en échec) ou non positive : la phrase sans chiffre.
 export function antisnipe(a?: { window_s: number; extend_s: number } | null): string {
-  if (!Number.isInteger(a?.window_s) || !Number.isInteger(a?.extend_s)) return 'Une mise dans les dernières secondes repousse la fin.'
-  const { window_s: w, extend_s: e } = a!
-  const within = w > 1 ? `les ${formatInt(w)} dernières secondes` : 'la dernière seconde'
-  const by = e % 60 ? (e > 1 ? `de ${formatInt(e)} secondes` : 'd\'une seconde') : e === 60 ? 'd\'une minute' : `de ${formatInt(e / 60)} minutes`
-  return `Une mise dans ${within} repousse la fin ${by}.`
+  const w = a?.window_s, e = a?.extend_s
+  if (![w, e].every((x) => Number.isInteger(x) && x! > 0)) return 'Une mise dans les dernières secondes repousse la fin.'
+  const within = w! > 1 ? `les ${formatInt(w!)} dernières secondes` : 'la dernière seconde'
+  const [n, unit] = span(e!)
+  return `Une mise dans ${within} repousse la fin ${n === 1 ? `d'une ${unit}` : `de ${formatInt(n)} ${unit}s`}.`
 }
 
 // Typographie française (V11) des textes venus du serveur, à l'affichage : l'espace normale juste devant ; ! ? devient une

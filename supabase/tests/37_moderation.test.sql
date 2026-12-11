@@ -766,9 +766,11 @@ do $$ declare bad text; begin
 end $$;
 
 -- ===== 2240 : outils de guilde (dissolution, message, souhait), recherche et détail d'une guilde, tableau de bord, journal =====
--- Rejeu de 2240 : la migration passe une seconde fois sur la base déjà migrée ; suivi de 2320, qui redéfinit staff_dashboard (M5b-18).
+-- Rejeu de 2240 : la migration passe une seconde fois sur la base déjà migrée ; suivi de 2320, qui redéfinit staff_dashboard (M5b-18),
+-- et de 2420, qui redéfinit check_invariants et account_export de 2320.
 \ir ../migrations/2240_wm_guild_moderation.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+\ir ../migrations/2420_wm_pack_extras.sql
 
 create function pg_temp.friends(p_a uuid, p_b uuid) returns void language sql as $$
   insert into public.friendships (requester_id, addressee_id, status) values (p_a, p_b, 'accepted')

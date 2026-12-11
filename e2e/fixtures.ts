@@ -107,16 +107,23 @@ export async function routeOnce(page: Page, url: Parameters<Page['route']>[0], h
   })
 }
 
-// Réponse réelle de GET /api/shop, réécrite : la config (wm.config) est globale à la base partagée par les workers, jamais touchée ici.
-// Paquets (règles de l'aide, offre Pro), boîte de vente (anti-snipe).
-export async function rewriteShop(page: Page, edit: (body: { rules: Record<string, unknown>; me: Record<string, unknown> }) => void): Promise<void> {
-  await page.route('**/api/shop*', async (route) => {
+// Réponse réelle d'une lecture JSON, réécrite par `edit` : aucune donnée partagée modifiée (paquet d'une carte, règles, maintenance).
+export async function rewriteJson<T>(page: Page, url: string, edit: (body: T) => void): Promise<void> {
+  await page.route(url, async (route) => {
     const res = await route.fetch()
     const body = await res.json()
     edit(body)
     await route.fulfill({ response: res, json: body })
   })
 }
+
+// GET /api/shop : la config (wm.config) est globale à la base partagée par les workers, jamais touchée ici.
+// Paquets (règles de l'aide, offre Pro), boîte de vente (anti-snipe), boutique en maintenance.
+export const rewriteShop = (page: Page, edit: (body: { rules: Record<string, unknown>; me: Record<string, unknown>; maintenance: boolean }) => void) =>
+  rewriteJson(page, '**/api/shop*', edit)
+
+// Laisse la page traiter une réponse déjà reçue (promesse, rendu React, image suivante) avant de vérifier qu'elle n'a rien changé.
+export const settle = (page: Page): Promise<unknown> => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))))
 
 // login() crée un joueur neuf (makeUser) et pose son cookie de session : aucun état partagé entre tests ni workers.
 export const test = base.extend<{ login: (opts?: Parameters<typeof makeUser>[1]) => Promise<User> }>({

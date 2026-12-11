@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
-  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
+  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, titleOf,
+  toasts,
 } from './fixtures'
 import { UNSURE as UNSURE_TEXT } from '../lib/api.ts'
 import { stubPush } from './push-stub'
@@ -20,8 +21,6 @@ const SECTIONS = [
   ['Abonnement', 'settings-subscription'], ['Contact', 'settings-contact'], ['Déconnexion et compte', 'settings-session'],
 ] as const
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
-// Laisse la page traiter une réponse déjà reçue (promesse, rendu React) avant de vérifier qu'elle n'a rien changé.
-const settle = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))))
 const prefsSaved = (page: Page) =>
   page.waitForResponse((r) => new URL(r.url()).pathname === '/api/settings/preferences' && r.request().method() === 'POST')
 

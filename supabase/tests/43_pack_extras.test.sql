@@ -29,7 +29,11 @@ $$;
 
 select pg_temp.inv('début de 43');
 
--- Rejeu de 2420, deux fois : table (une ligne par joueur, partie avec le profil), réglages des trois fonctions, aucun droit hors service_role.
+-- Rejeu de 1200 puis 1500, qui définissent draw_cards, puis de 2420, deux fois (R-num, M5b-18 : l'ordre lexical redonne le corps de 2420,
+-- que les blocs suivants exercent) : table (une ligne par joueur, partie avec le profil), trigger de la suppression, réglages des fonctions,
+-- aucun droit hors service_role.
+\ir ../migrations/1200_wm_packs.sql
+\ir ../migrations/1500_wm_pool.sql
 \ir ../migrations/2420_wm_pack_extras.sql
 \ir ../migrations/2420_wm_pack_extras.sql
 do $$ begin
@@ -41,9 +45,14 @@ do $$ begin
   assert (select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'wm.pack_log'::regclass and contype = 'f')
     = 'FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE', 'partie avec le profil';
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
-    from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('draw_cards', 'last_pack', 'shop_state'))
-    = array['draw_cards:t:v:{"search_path=\"\""}', 'last_pack:t:s:{"search_path=\"\""}', 'shop_state:t:s:{"search_path=\"\""}'],
+    from pg_proc where pronamespace = 'wm'::regnamespace
+      and proname in ('account_export', 'check_invariants', 'draw_cards', 'last_pack', 'pack_log_forget', 'shop_state'))
+    = array['account_export:t:v:{"search_path=\"\""}', 'check_invariants:t:v:{"search_path=\"\""}', 'draw_cards:t:v:{"search_path=\"\""}',
+      'last_pack:t:s:{"search_path=\"\""}', 'pack_log_forget:t:v:{"search_path=\"\""}', 'shop_state:t:s:{"search_path=\"\""}'],
     'réglages des fonctions de 2420';
+  assert (select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'wm.deleted_accounts'::regclass and tgname = 'deleted_accounts_pack_log')
+    = 'CREATE TRIGGER deleted_accounts_pack_log AFTER INSERT ON wm.deleted_accounts FOR EACH ROW EXECUTE FUNCTION wm.pack_log_forget()',
+    'trigger de la suppression';
   assert not has_table_privilege('authenticated', 'wm.pack_log', 'select') and not has_table_privilege('anon', 'wm.pack_log', 'select')
     and not has_function_privilege('authenticated', 'wm.last_pack(uuid)', 'execute')
     and has_function_privilege('service_role', 'wm.last_pack(uuid)', 'execute'), 'droits';
@@ -139,6 +148,25 @@ do $$ declare u uuid := tests.make_user('Snipe1'); s jsonb; begin
   update wm.config set value = '{"window_s": 30, "extend_s": 120}' where key = 'antisnipe';
   assert wm.shop_state(u) #> '{rules,antisnipe}' = '{"window_s": 30, "extend_s": 120}'::jsonb, 'config relue';
   update wm.config set value = '{"window_s": 10, "extend_s": 60}' where key = 'antisnipe';
+end $$;
+
+-- Suppression du compte (G1, M6a) : la pierre tombale garde sa ligne profiles, la cascade ne joue pas ; le dernier paquet est effacé avec les
+-- données propres (trigger sur wm.deleted_accounts), et check_invariants signale une pierre tombale qui le garderait (deleted_account,
+-- pack_log). Export : le dernier paquet tel que stocké (last_pack ; null sans paquet).
+do $$ declare u uuid := pg_temp.player('Extra4'); v uuid := pg_temp.player('Extra5'); r jsonb; x jsonb; begin
+  assert wm.account_export(v) -> 'last_pack' = 'null', 'export sans paquet';
+  r := wm.open_pack(u, 'Europe/Paris');
+  x := wm.account_export(u);
+  assert x -> 'last_pack' = (select to_jsonb(l) from wm.pack_log l where l.user_id = u) and x #> '{last_pack,cards}' = pg_temp.logged(r -> 'cards'),
+    'export : ' || (x -> 'last_pack')::text;
+  perform wm.account_delete(u, 'Extra4');
+  assert not exists (select from wm.pack_log where user_id = u), 'dernier paquet gardé par la pierre tombale';
+  assert wm.last_pack(u) = '{"opened_at": null, "cards": []}'::jsonb, 'last_pack après la suppression';
+  perform pg_temp.inv('après la suppression');
+  insert into wm.pack_log (user_id, opened_at, cards) values (u, now(), '[]');
+  assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', u, 'problem', 'pack_log')),
+    'pierre tombale avec un dernier paquet : ' || wm.check_invariants()::text;
+  delete from wm.pack_log where user_id = u;
 end $$;
 
 select pg_temp.inv('fin de 43');
