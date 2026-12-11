@@ -118,7 +118,7 @@ where sender_id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: uids.join
     await bp.goto('/pulls')
     await expect(badge(bp)).toHaveText('1')
 
-    // 7. A : avatar I dans /settings (E11), puis Z à l'emplacement 1 de la vitrine de /profile.
+    // 7. A : avatar I dans /settings (E11), puis Z à l'emplacement 1 de la vitrine, par la modale « Ma vitrine » de /profile.
     await ap.goto('/settings')
     await press(region(ap, 'Profil').getByRole('button', { name: 'Changer l\'avatar', exact: true }))
     const avatars = ap.getByRole('dialog', { name: 'Choisir ton avatar' })
@@ -127,11 +127,15 @@ where sender_id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: uids.join
     await expect(avatars).toHaveCount(0)
     await ap.goto('/profile')
     await ready(ap)
-    await press(ap.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1', exact: true }))
-    const cards = ap.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+    await press(ap.getByRole('button', { name: 'Modifier la vitrine', exact: true }))
+    const cards = ap.getByRole('dialog', { name: 'Ma vitrine' })
+    // Premier emplacement libre choisi d'emblée.
+    await expect(cards.getByRole('button', { name: 'Emplacement 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await press(cards.getByRole('button', { name: Z, exact: true }))
     await expect(toasts(ap)).toContainText('Vitrine mise à jour.')
+    await press(cards.getByRole('button', { name: 'Fermer la vitrine', exact: true }))
     await expect(cards).toHaveCount(0)
+    await expect(region(ap, 'Vitrine (1/4)').getByText(Z, { exact: true })).toBeVisible()
 
     // 8. B voit l'avatar et la vitrine de A, et ses actions d'ami.
     await bp.goto(profileOf(a.username))

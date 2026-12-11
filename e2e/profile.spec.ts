@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { Page, Request } from '@playwright/test'
-import { formatMonthYear } from '../lib/format.ts'
+import type { Locator, Page, Request } from '@playwright/test'
+import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
   befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
 } from './fixtures'
@@ -52,13 +52,13 @@ const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
 const LIMIT = 'Limite quotidienne de défis atteinte'
 // Cible de 44 px à 0,01 près : la mise en page tombe parfois juste sous le pixel (43,99999 px vu une fois sur trois runs).
 
-test('soi : h1 = son pseudo, « Membre depuis <mois année> », « Modifier mon profil » vers /profile, ni « Ajouter en ami » ni « Signaler »', async ({ page, login }) => {
+test('soi : h1 = son pseudo, « Membre depuis <mois année> », « Modifier mon profil » vers la section « Profil » de /settings (E11), ni « Ajouter en ami » ni « Signaler »', async ({ page, login }) => {
   const me = await viewer(login)
   const since = sql(`select to_json(created_at) #>> '{}' from public.profiles where id = :'uid'`, { uid: me.uid })
   await open(page, me.username)
   await expect(h1(page)).toHaveText(me.username)
   await expect(page.getByText(`Membre depuis ${formatMonthYear(since)}`, { exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Modifier mon profil' })).toHaveAttribute('href', '/profile')
+  await expect(page.getByRole('link', { name: 'Modifier mon profil' })).toHaveAttribute('href', '/settings#settings-profile')
   await expect(tabs(page)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ajouter en ami' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Signaler' })).toHaveCount(0)
@@ -622,80 +622,161 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-// /profile : la vitrine de son profil (Task 12). Avatar, bio et visibilité s'éditent dans /settings (E11, Task 16a du M6c) : leurs tests
-// y sont passés (e2e/settings.spec.ts, section « Profil »).
+// /profile : la vue de son profil (E11, J16, Task 16b du M6c) : héros (avatar, pseudo, PRO, rang), vitrine sur l'aura, statistiques de
+// la collection, succès récents ; la vitrine s'édite dans la modale « Ma vitrine ». Avatar, bio et visibilité : /settings (Task 16a).
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
-// data-ready : la vitrine lue, ou en échec.
+// data-ready : toutes les lectures de la page faites, ou en échec.
 async function edit(page: Page) {
   await page.goto('/profile')
   await page.locator('main [data-ready]').waitFor()
 }
 const region = (page: Page, name: string | RegExp) => page.getByRole('region', { name, exact: true })
-const slot = (page: Page, position: number) => page.locator(`main [data-slot="${position}"]`)
 const slots = (u: User) =>
   sql(`select coalesce(string_agg(position || ':' || user_card_id, ',' order by position), '') from public.showcase where user_id = :'uid'`, { uid: u.uid })
-const addAt = (page: Page, n: number) => page.getByRole('button', { name: `Ajouter une carte à l'emplacement ${n}`, exact: true })
+const modify = (page: Page) => page.getByRole('button', { name: 'Modifier la vitrine' })
+const myShowcase = (page: Page) => page.getByRole('dialog', { name: 'Ma vitrine' })
+// Bouton d'un emplacement de la modale (bascule : aria-pressed), et la croix qui le vide.
+const slotIn = (page: Page, n: number) => myShowcase(page).getByRole('button', { name: `Emplacement ${n}`, exact: true })
+const removeIn = (page: Page, title: string, n: number) => myShowcase(page).getByRole('button', { name: `Retirer ${title} de l'emplacement ${n}`, exact: true })
+async function openShowcase(page: Page) {
+  await modify(page).click()
+  await expect(myShowcase(page)).toBeVisible()
+  return myShowcase(page)
+}
+const LEADERBOARD = (u: URL) => u.pathname === '/api/leaderboard'
 
-test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autres » vers /profile/<pseudo hérité encodé>, « Modifier le profil » vers /settings, la vitrine seule', async ({ page, login }) => {
-  const me = await viewer(login)
+test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autres » et « Modifier le profil » ; héros : pseudo en h2, PRO, « Membre depuis », « Pas encore de bio. », « Profil public », pas encore classé', async ({ page, login }) => {
+  const me = await login({ pro: true })
+  trash.push(me.uid)
   const name = `x?y#z %b ${randomUUID().slice(-6)}`
   sql(`update public.profiles set username = :'name' where id = :'uid'`, { name, uid: me.uid })
+  const since = sql(`select to_json(created_at) #>> '{}' from public.profiles where id = :'uid'`, { uid: me.uid })
+  // Le rang : classement des victoires de la semaine, celui que « Voir le classement » ouvre (sa vue par défaut).
+  const rank = page.waitForRequest((r) => LEADERBOARD(new URL(r.url())))
   await edit(page)
+  expect(new URL((await rank).url()).search).toBe('?board=battles&period=week')
   await expect(h1(page)).toHaveText('Profil')
   await expect(page).toHaveTitle(/^Profil — /)
   await expect(page.getByRole('link', { name: 'Voir comme les autres' })).toHaveAttribute('href', at(name))
   await expect(page.getByRole('link', { name: 'Modifier le profil' })).toHaveAttribute('href', '/settings#settings-profile')
-  await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
+  const hero = region(page, name)
+  await expect(hero.getByRole('heading', { level: 2 })).toHaveText(name)
+  await expect(hero.getByText('PRO', { exact: true })).toBeVisible()
+  await expect(hero.getByText(`Membre depuis ${formatMonthYear(since)}`, { exact: true })).toBeVisible()
+  await expect(hero.getByText('Pas encore de bio.', { exact: true })).toBeVisible()
+  await expect(hero.getByRole('link', { name: 'Profil public' })).toHaveAttribute('href', '/settings#settings-prefs')
+  await expect(hero.getByText('Tu n\'es pas encore classé.', { exact: true })).toBeVisible()
+  await expect(hero.getByRole('link', { name: 'Voir le classement' })).toHaveAttribute('href', '/leaderboard')
+  await expect(modify(page)).toBeVisible()
   for (const title of ['Avatar', 'À propos', 'Visibilité']) await expect(region(page, title)).toHaveCount(0)
   await expect(page.locator('main').getByText('Cette section arrive bientôt.')).toHaveCount(0)
 })
 
-test('/profile, vitrine au clavier : ajout → « Vitrine mise à jour. », « Vitrine (1/4) », le focus sur « Changer » ; « Retirer » → le focus sur l\'ajout ; copie déjà à l\'emplacement 2 → l\'alerte dans la modale', async ({ page, login }) => {
+test('/profile, héros : avatar d\'une carte (main .card-frame > img), bio, profil privé « Réservé à tes amis », sans PRO ; rang lu → « 1 284e » au classement des joueurs', async ({ page, login }) => {
+  const me = await viewer(login)
+  const copy = imageCopy(me)
+  const src = sql(`select k.image_url from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy'`, { copy })
+  sql(`update public.profiles p set avatar_user_card_id = :'copy', avatar_url = :'src', bio = 'Ma bio\nsur deux lignes', is_public = false
+where p.id = :'uid'`, { uid: me.uid, copy, src })
+  await routeOnce(page, LEADERBOARD, (r) => r.fulfill({ json: { entries: [], me: { rank: 1284, value: 5 } } }))
+  await edit(page)
+  const hero = region(page, me.username)
+  await expect(page.locator('main .card-frame > img')).toHaveAttribute('src', src)
+  await expect(hero.getByText('Ma bio sur deux lignes')).toBeVisible()
+  await expect(hero.getByRole('link', { name: 'Réservé à tes amis' })).toHaveAttribute('href', '/settings#settings-prefs')
+  await expect(hero.getByText('PRO', { exact: true })).toHaveCount(0)
+  await expect(hero.getByText(ordinal(1284), { exact: true })).toBeVisible()
+  await expect(hero.getByText('au classement des joueurs', { exact: true })).toBeVisible()
+})
+
+test('/profile, vitrine : deux emplacements posés sur l\'aura « vedette » de leur rareté, deux « Emplacement libre » ; statistiques de la collection', async ({ page, login }) => {
+  const me = await viewer(login)
+  const r = imageCopy(me)
+  const [c] = giveCopies(me, 'C', 2)
+  // Quatre exemplaires de la première C : 6 copies pour 3 cartes différentes.
+  sql(`update public.user_cards set count = 4 where id = :'c'`, { c })
+  showcase(me, r, 0)
+  showcase(me, c, 2)
+  await edit(page)
+  const vitrine = region(page, 'Vitrine (2/4)')
+  await expect(vitrine.locator('div[class*="glow-"]')).toHaveCount(2)
+  await expect(vitrine.locator('.aura[data-variant="vedette"]')).toHaveCount(2)
+  await expect(vitrine.locator('[data-slot="0"] .aura')).toHaveAttribute('data-rarete', 'r')
+  await expect(vitrine.locator('[data-slot="2"] .aura')).toHaveAttribute('data-rarete', 'c')
+  await expect(vitrine.getByText('Emplacement libre', { exact: true })).toHaveCount(2)
+  // Statistiques lues de la collection (copies, cartes différentes, différentes par rareté) ; « Voir ma collection ».
+  const stats = region(page, 'Statistiques')
+  await expect(stats.getByText('6', { exact: true })).toBeVisible()
+  await expect(stats.getByText('3', { exact: true })).toBeVisible()
+  await expect(stats.getByRole('list', { name: 'Cartes différentes par rareté' }).getByRole('listitem')).toHaveText([/^L\s*0/, /^UR\s*0/, /^SR\s*0/, /^R\s*1/, /^PC\s*0/, /^C\s*2/])
+  await expect(stats.getByRole('link', { name: 'Voir ma collection' })).toHaveAttribute('href', '/collection')
+})
+
+test('« Ma vitrine » au clavier : le premier emplacement libre choisi, un autre au clavier, la carte posée → « Vitrine mise à jour. », la modale reste ; la croix vide l\'emplacement, le focus sur lui ; copie déjà posée → l\'alerte ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   const title = titleOf(copy)
   await edit(page)
-  for (const n of [1, 2, 3, 4]) await expect(addAt(page, n)).toBeVisible()
-  await addAt(page, 1).focus()
+  await modify(page).focus()
   await page.keyboard.press('Enter')
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
-  await dialog.getByRole('button', { name: title, exact: true }).focus()
+  const dialog = myShowcase(page)
+  for (const n of [1, 2, 3, 4]) await expect(slotIn(page, n)).toBeVisible()
+  await expect(slotIn(page, 1)).toHaveAttribute('aria-pressed', 'true')
+  await slotIn(page, 3).focus()
+  await page.keyboard.press('Enter')
+  await expect(slotIn(page, 3)).toHaveAttribute('aria-pressed', 'true')
+  await expect(slotIn(page, 1)).toHaveAttribute('aria-pressed', 'false')
+  const card = dialog.getByRole('button', { name: title, exact: true })
+  await card.focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('Vitrine mise à jour.')
-  await expect(dialog).toHaveCount(0)
-  await expect(region(page, 'Vitrine (1/4)')).toBeVisible()
-  const change = slot(page, 0).getByRole('button', { name: 'Changer', exact: true })
-  const remove = slot(page, 0).getByRole('button', { name: 'Retirer', exact: true })
-  await expect(change).toBeFocused()
-  await expect(change).toHaveAccessibleDescription(title)
-  await expect(remove).toHaveAccessibleDescription(title)
-  await expect(slot(page, 0).locator('div[class*="glow-"]')).toHaveCount(1)
-  expect(slots(me)).toBe(`0:${copy}`)
+  await expect(dialog).toBeVisible()
+  expect(slots(me)).toBe(`2:${copy}`)
+  await expect(slotIn(page, 3)).toHaveAccessibleDescription(title)
+  await expect(card).toBeFocused()
+  // La copie posée porte l'étiquette de son emplacement.
+  await expect(dialog.getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) })).toContainText('Emplacement 3')
 
-  await remove.focus()
+  await removeIn(page, title, 3).focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('Carte retirée de la vitrine.')
-  await expect(addAt(page, 1)).toBeFocused()
-  await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
+  await expect(slotIn(page, 3)).toBeFocused()
+  await expect(removeIn(page, title, 3)).toHaveCount(0)
   expect(slots(me)).toBe('')
 
   // Même copie posée ailleurs, sans relecture : le serveur refuse, la modale reste ouverte.
   showcase(me, copy, 1)
-  await addAt(page, 1).click()
-  await dialog.getByRole('button', { name: title, exact: true }).click()
+  await slotIn(page, 1).click()
+  await card.click()
   await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
   await expect(dialog).toBeVisible()
   expect(slots(me)).toBe(`1:${copy}`)
+  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(modify(page)).toBeFocused()
 })
 
-test('/profile, sélecteur : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, « Annuler » rend le focus', async ({ page, login }) => {
+test('« Ma vitrine » : posée puis fermée, la vitrine de la page suit sans relecture (« Vitrine (1/4) », la carte sur l\'aura) ; Échap ferme', async ({ page, login }) => {
+  const me = await viewer(login)
+  const copy = imageCopy(me)
+  await edit(page)
+  const dialog = await openShowcase(page)
+  await dialog.getByRole('button', { name: titleOf(copy), exact: true }).click()
+  await expect(toasts(page)).toContainText('Vitrine mise à jour.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(modify(page)).toBeFocused()
+  const vitrine = region(page, 'Vitrine (1/4)')
+  await expect(vitrine.locator('[data-slot="0"] div[class*="glow-"]')).toHaveCount(1)
+  await expect(vitrine.locator('[data-slot="0"] .aura')).toHaveAttribute('data-rarete', 'r')
+})
+
+test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, sans placeholder ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   giveCopies(me, 'C', 50)
   await edit(page)
-  const add = addAt(page, 1)
-  await add.click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+  const dialog = await openShowcase(page)
   const cards = dialog.locator('div[class*="glow-"]')
   await expect(cards).toHaveCount(50)
   // Vitrine : toutes les copies se choisissent, image ou non.
@@ -706,8 +787,9 @@ test('/profile, sélecteur : 50 copies par page, « Charger la suite », « Filt
   await more.click()
   await expect(dialog.getByRole('alert')).toHaveText(LOAD_FAILED)
   await expect(cards).toHaveCount(50)
-  // Filtre appliqué puis retiré : l'alerte de la suite en échec ne survit pas à la relecture.
+  // Filtre appliqué puis retiré : l'alerte de la suite en échec ne survit pas à la relecture. Aucun placeholder (règle 9).
   const filter = dialog.getByRole('searchbox', { name: 'Filtrer mes cartes' })
+  await expect(filter).not.toHaveAttribute('placeholder')
   await filter.fill('Zz image e2e')
   await filter.press('Enter')
   await expect(cards).toHaveCount(1)
@@ -726,18 +808,17 @@ test('/profile, sélecteur : 50 copies par page, « Charger la suite », « Filt
   await filter.press('Enter')
   await expect(cards).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: titleOf(copy), exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Annuler' }).click()
+  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(add).toBeFocused()
+  await expect(modify(page)).toBeFocused()
 })
 
-test('/profile, sélecteur : la lecture filtrée en échec, « Réessayer » relit sous le même filtre', async ({ page, login }) => {
+test('« Ma vitrine » : la lecture filtrée en échec, « Réessayer » relit sous le même filtre', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   giveCopies(me, 'C')
   await edit(page)
-  await addAt(page, 1).click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+  const dialog = await openShowcase(page)
   const cards = dialog.locator('div[class*="glow-"]')
   await expect(cards).toHaveCount(2)
   await routeOnce(page, (u) => u.pathname === '/api/my-collection' && u.searchParams.has('q'), (r) => r.fulfill({ status: 500 }))
@@ -752,27 +833,28 @@ test('/profile, sélecteur : la lecture filtrée en échec, « Réessayer » rel
 })
 
 // Corps JSON d'un 2xx sans sa clé (jamais rendu par nos routes) : une issue incertaine, jamais une page qui plante. La bio : /settings.
-test('/profile, écriture à 2xx sans sa clé ({}) : vitrine (cartes en aria-disabled pendant le choix) → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
+test('« Ma vitrine », écriture à 2xx sans sa clé ({}) : cartes et emplacements en aria-disabled pendant le choix → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   await edit(page)
-  // Réponse retenue : pendant le choix, les cartes sont en aria-disabled.
+  // Réponse retenue : pendant le choix, les cartes et les emplacements sont en aria-disabled.
   let release = () => {}
   const held = new Promise<void>((r) => { release = r })
   await routeOnce(page, '**/api/showcase', async (r) => {
     await held
     await r.fulfill({ json: {} })
   }, (r) => r.request().method() === 'PUT')
-  await addAt(page, 1).click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+  const dialog = await openShowcase(page)
   const pick = dialog.getByRole('button', { name: titleOf(copy), exact: true })
   await expect(pick).not.toHaveAttribute('aria-disabled')
   await pick.click()
   await expect(pick).toHaveAttribute('aria-disabled', 'true')
+  await expect(slotIn(page, 2)).toHaveAttribute('aria-disabled', 'true')
   release()
   await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
   await expect(pick).not.toHaveAttribute('aria-disabled')
-  await dialog.getByRole('button', { name: 'Annuler' }).click()
+  await expect(slotIn(page, 2)).not.toHaveAttribute('aria-disabled')
+  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
   await expect(h1(page)).toHaveText('Profil')
@@ -800,48 +882,109 @@ test('/profile, réaffichage par Activity : copie en vitrine défaussée (wm.dis
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
 })
 
-for (const [label, reply] of FAILS) {
-  test(`/profile, lecture de la vitrine en échec (${label}) : l'alerte et « Réessayer » dans « Vitrine », data-ready ; « Réessayer » → les emplacements, le focus sur le titre`, async ({ page, login }) => {
-    await viewer(login)
-    await routeOnce(page, '**/api/showcase', (r) => r.fulfill(reply), (r) => r.request().method() === 'GET')
-    await edit(page)
-    const vitrine = region(page, /^Vitrine/)
-    await expect(vitrine.getByRole('alert')).toBeVisible()
-    await vitrine.getByRole('button', { name: 'Réessayer' }).click()
-    await expect(addAt(page, 1)).toBeVisible()
-    await expect(vitrine.getByRole('heading', { name: 'Vitrine (0/4)' })).toBeFocused()
-  })
+test('/profile, succès récents : « Débutant » atteint en tête avec « Réclamer », puis les réclamés du plus récent ; réclamé → le toast, la ligne focalisée, « 3 / 51 réclamés », le compteur Succès de la coquille tombe', async ({ page, login }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const me = await viewer(login)
+  // « Première commune » réclamé avant-hier, « Curieux » hier ; avec 50 cartes, « Débutant » est atteint (check de la page ou de la coquille).
+  sql(`insert into public.user_achievements (user_id, achievement_id, claimed_at) values
+  (:'u', md5('wm-ach:first_c')::uuid, now() - interval '2 days'), (:'u', md5('wm-ach:distinct_25')::uuid, now() - interval '1 day')`, { u: me.uid })
+  giveCopies(me, 'C', 50)
+  await edit(page)
+  const recent = region(page, 'Succès récents')
+  await expect(recent.getByRole('heading', { level: 3 })).toHaveText(['Débutant', 'Curieux', 'Première commune'])
+  await expect(recent).toContainText('2 / 51 réclamés')
+  await expect(recent.getByRole('link', { name: 'Tous les succès' })).toHaveAttribute('href', '/achievements')
+  const badge = page.locator('nav.hidden a[href="/achievements"] + span[aria-hidden="true"]')
+  await expect(badge).toHaveText('1')
+  await recent.getByRole('button', { name: 'Réclamer' }).click()
+  await expect(toasts(page)).toContainText('Débutant')
+  await expect(recent.getByRole('heading', { name: 'Débutant' })).toBeFocused()
+  await expect(recent.getByRole('button', { name: 'Réclamer' })).toHaveCount(0)
+  await expect(recent).toContainText('3 / 51 réclamés')
+  await expect(badge).toHaveCount(0)
+})
 
-  test(`/profile, lecture du sélecteur en échec (${label}) : l'alerte et « Réessayer » dans la modale ; « Réessayer » → les copies, le focus sur le titre`, async ({ page, login }) => {
+test('/profile, « Réclamer » refusé (409 forcé) : l\'alerte sur la ligne, avec le texte du serveur', async ({ page, login }) => {
+  const me = await viewer(login)
+  sql(`insert into public.user_achievements (user_id, achievement_id) values (:'u', md5('wm-ach:first_c')::uuid)`, { u: me.uid })
+  await edit(page)
+  await routeOnce(page, '**/api/achievements/claim', (r) => r.fulfill({ status: 409, json: { error: 'Ce succès a déjà été réclamé', message: 'Ce succès a déjà été réclamé' } }))
+  const recent = region(page, 'Succès récents')
+  await recent.getByRole('button', { name: 'Réclamer' }).click()
+  await expect(recent.getByRole('alert')).toHaveText('Ce succès a déjà été réclamé')
+  await expect(recent.getByRole('button', { name: 'Réclamer' })).toBeVisible()
+})
+
+// Chaque lecture de la page (règle 12) : 500 et 2xx illisible → l'alerte et « Réessayer » dans son bloc, data-ready ; « Réessayer » → le
+// contenu, le focus sur le titre du bloc (le h1 pour le héros), jamais body.
+const READS: { what: string; url: (u: URL) => boolean; scope: (page: Page, me: User) => Locator; done: (page: Page, me: User) => Locator; focus: (page: Page, me: User) => Locator }[] = [
+  { what: 'du profil', url: (u) => u.pathname === '/rest/v1/profiles', scope: (page) => page.locator('main'),
+    done: (page, me) => region(page, me.username).getByRole('heading', { level: 2 }), focus: (page) => h1(page) },
+  { what: 'du rang', url: LEADERBOARD, scope: (page, me) => region(page, me.username),
+    done: (page, me) => region(page, me.username).getByText('Tu n\'es pas encore classé.'), focus: (page) => h1(page) },
+  { what: 'de la vitrine', url: (u) => u.pathname === '/api/showcase', scope: (page) => region(page, /^Vitrine/),
+    done: (page) => region(page, 'Vitrine (0/4)').getByText('Emplacement libre').first(), focus: (page) => page.getByRole('heading', { name: 'Vitrine (0/4)' }) },
+  { what: 'des statistiques', url: (u) => u.pathname === '/api/my-collection/progress', scope: (page) => region(page, 'Statistiques'),
+    done: (page) => region(page, 'Statistiques').getByRole('link', { name: 'Voir ma collection' }), focus: (page) => page.getByRole('heading', { name: 'Statistiques' }) },
+  { what: 'des raretés', url: (u) => u.pathname.endsWith('/collection') && u.searchParams.get('stats') === '1', scope: (page) => region(page, 'Statistiques'),
+    done: (page) => region(page, 'Statistiques').getByRole('link', { name: 'Voir ma collection' }), focus: (page) => page.getByRole('heading', { name: 'Statistiques' }) },
+  { what: 'des succès', url: (u) => u.pathname === '/rest/v1/user_achievements', scope: (page) => region(page, 'Succès récents'),
+    done: (page) => region(page, 'Succès récents').getByRole('link', { name: 'Tous les succès' }), focus: (page) => page.getByRole('heading', { name: 'Succès récents' }) },
+]
+
+for (const [label, reply] of FAILS) {
+  for (const read of READS) {
+    test(`/profile, lecture ${read.what} en échec (${label}) : l'alerte et « Réessayer » dans son bloc, data-ready ; « Réessayer » → le contenu, le focus sur son titre`, async ({ page, login }) => {
+      const me = await viewer(login)
+      await routeOnce(page, read.url, (r) => r.fulfill(reply), (r) => r.request().method() === 'GET')
+      await edit(page)
+      const scope = read.scope(page, me)
+      await expect(scope.getByRole('alert')).toHaveText(LOAD_FAILED)
+      await expect(page.locator('main').getByRole('alert')).toHaveCount(1)
+      await scope.getByRole('button', { name: 'Réessayer' }).click()
+      await expect(read.done(page, me)).toBeVisible()
+      await expect(read.focus(page, me)).toBeFocused()
+    })
+  }
+
+  test(`« Ma vitrine », lecture des copies en échec (${label}) : l'alerte et « Réessayer » dans la modale ; « Réessayer » → les copies, le focus sur le titre`, async ({ page, login }) => {
     const me = await viewer(login)
     const copy = imageCopy(me)
     await edit(page)
     await routeOnce(page, (u) => u.pathname === '/api/my-collection', (r) => r.fulfill(reply))
-    await addAt(page, 1).click()
-    const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+    const dialog = await openShowcase(page)
     await expect(dialog.getByRole('alert')).toHaveText(LOAD_FAILED)
     await dialog.getByRole('button', { name: 'Réessayer' }).click()
     await expect(dialog.getByRole('button', { name: titleOf(copy), exact: true })).toBeVisible()
-    await expect(dialog.getByRole('heading', { name: 'Choisir une carte pour la vitrine' })).toBeFocused()
+    await expect(dialog.getByRole('heading', { name: 'Ma vitrine' })).toBeFocused()
   })
 }
 
-test('/profile à 360 px, un emplacement posé : aucun défilement horizontal, ni dans le sélecteur ; emplacements et boutons d\'au moins 44 px', async ({ page, login }) => {
+test('/profile à 360 px, un emplacement posé, une bio d\'un seul mot de 280 caractères : aucun défilement horizontal, ni dans « Ma vitrine » ; cibles d\'au moins 44 px', async ({ page, login }) => {
   const me = await viewer(login)
-  showcase(me, imageCopy(me))
+  const copy = imageCopy(me)
+  showcase(me, copy)
+  sql(`update public.profiles set bio = :'bio' where id = :'uid'`, { bio: 'b'.repeat(280), uid: me.uid })
+  // Un seul succès à réclamer : « Rare » (la copie à image) déjà réclamé, le check n'en ajoute aucun.
+  sql(`insert into public.user_achievements (user_id, achievement_id, claimed_at) values (:'u', md5('wm-ach:first_c')::uuid, null),
+  (:'u', md5('wm-ach:first_r')::uuid, now())`, { u: me.uid })
   await page.setViewportSize({ width: 360, height: 800 })
   await edit(page)
   await noSideScroll(page)
-  const main = page.locator('main')
-  const targets = main.getByRole('button').or(main.getByRole('link', { name: /^(Voir comme les autres|Modifier le profil)$/ }))
-  // Voir comme les autres, Modifier le profil, Changer, Retirer, trois emplacements vides.
-  await expect(targets).toHaveCount(7)
+  // La page, sans le pied (mentions et liens légaux) : Voir comme les autres, Modifier le profil, Profil public, Voir le classement,
+  // Modifier la vitrine, Voir ma collection, Réclamer, Tous les succès.
+  const view = page.locator('main [data-ready]')
+  const targets = view.getByRole('button').or(view.getByRole('link'))
+  await expect(targets).toHaveCount(8)
   for (const target of await targets.all()) {
+    const box = (await target.boundingBox())!
+    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
+  }
+  const dialog = await openShowcase(page)
+  await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
+  for (const target of [slotIn(page, 1), slotIn(page, 2), removeIn(page, titleOf(copy), 1), dialog.getByRole('button', { name: 'Fermer la vitrine' })]) {
     const box = (await target.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   }
-  await addAt(page, 2).click()
-  const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
-  await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
-  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
 })

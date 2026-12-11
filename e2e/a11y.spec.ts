@@ -499,16 +499,23 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
   }
 })
 
-test('axe /profile : deux emplacements remplis ; /settings : le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
+test('axe /profile : deux emplacements remplis, un succès à réclamer ; la modale « Ma vitrine » ouverte ; /settings : le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
   const me = await login()
   try {
     for (const position of ['0', '1']) {
       sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', :'p'::int, :'copy')`, { uid: me.uid, p: position, copy: imageCopy(me) })
     }
     giveCopies(me, 'C')
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'u', md5('wm-ach:first_c')::uuid)`, { u: me.uid })
     await page.goto('/profile')
     await page.locator(READY['/profile']).waitFor()
     await expect(page.getByRole('region', { name: 'Vitrine (2/4)' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Succès récents' }).getByRole('button', { name: 'Réclamer' }).first()).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.getByRole('button', { name: 'Modifier la vitrine' }).click()
+    const showcase = page.getByRole('dialog', { name: 'Ma vitrine' })
+    await expect(showcase.getByRole('button', { name: 'Emplacement 3', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(showcase.locator('div[class*="glow-"]')).toHaveCount(3)
     await expectNoSeriousViolations(page)
     // L'avatar se choisit dans /settings (E11).
     await page.goto('/settings')

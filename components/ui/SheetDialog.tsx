@@ -7,8 +7,9 @@ import { Modal } from '@/components/ui/Modal'
 
 // Boîte « jeu » (M .dlg.modal) : 680 px centrée au bureau, feuille du bas au téléphone ; en-tête (icône, titre, sous-titre, croix),
 // corps qui défile seul, pied d'actions. L'aide (HelpDialog), le défi et le défi reçu de /battle ; l'analyse du marché et la carte en
-// grand de l'enchère, sans pied (et la carte sans icône, comme M .ench-dlg). narrow : 460 px au bureau (M .dlg-retirer, retrait d'un ami).
-export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, titleRef, body, footer, narrow, children }: {
+// grand de l'enchère, sans pied (et la carte sans icône, comme M .ench-dlg). narrow : 460 px au bureau (M .dlg-retirer, retrait d'un ami) ;
+// wide : 940 px (M .dlg-vitrine, « Ma vitrine » de /profile).
+export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, titleRef, body, footer, narrow, wide, children }: {
   onClose: () => void
   icon?: LucideIcon
   title: string
@@ -21,6 +22,7 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
   body: string
   footer?: ReactNode
   narrow?: boolean
+  wide?: boolean
   children: ReactNode
 }) {
   const id = useId()
@@ -29,7 +31,7 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
       onClose={onClose}
       labelledBy={id}
       placement="sheet"
-      className={`card-frame relative flex w-full ${narrow ? 'max-w-[460px]' : 'max-w-[680px]'} max-h-[calc(100dvh-48px)] flex-col overflow-hidden animate-fade-in-up`}
+      className={`card-frame relative flex w-full ${narrow ? 'max-w-[460px]' : wide ? 'max-w-[940px]' : 'max-w-[680px]'} max-h-[calc(100dvh-48px)] flex-col overflow-hidden animate-fade-in-up`}
     >
       <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] py-3 pr-2.5 pl-5 max-md:pt-1.5 max-md:pr-2 max-md:pb-2.5 max-md:pl-[18px]">
         <h2 ref={titleRef} id={id} tabIndex={-1} className="inline-flex min-w-0 flex-1 items-center gap-2 text-xl font-bold outline-none wrap-anywhere">

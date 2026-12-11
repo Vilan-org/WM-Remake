@@ -17,6 +17,7 @@ import { RarityChips } from '@/components/ui/RarityChips'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { carteWord, formatInt } from '@/lib/format'
+import { ownRarityCounts, type RarityCounts } from '@/lib/reads'
 import { RARITY, type RarityCode } from '@/lib/rarity'
 import { saveWished, WISH_FAILED } from '@/lib/wishlist'
 
@@ -30,14 +31,6 @@ type CardsPage = {
   wishlistCardIds?: string[]
 }
 type Query = { q?: string; rarity?: RarityCode[]; wishlist?: boolean; missing?: boolean }
-type Counts = Partial<Record<RarityCode, number>>
-
-// « n à toi » : cartes différentes possédées par rareté (rarityCounts de ma collection, 1300) ; un 2xx sans nombres est un échec (règle 12).
-const readMine = (username: string): Promise<Counts | null> =>
-  api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`).then((r) => {
-    const c = r?.rarityCounts
-    return c && typeof c === 'object' && Object.values(c).every((n) => typeof n === 'number') ? c as Counts : null
-  }, () => null)
 
 // Catalogue complet (R§2.2, M toutes-les-cartes) : bandeau des totaux avec « n à toi », recherche serveur, raretés, liste de souhaits,
 // « Pas encore à moi », signet par carte, 50 cartes par page.
@@ -66,7 +59,7 @@ export function GlobalClient() {
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [open, setOpen] = useState<CatalogCard | null>(null)
   // undefined : lecture en cours ; null : en échec, aucun « à toi » (jamais un 0 inventé).
-  const [mine, setMine] = useState<Counts | null | undefined>(undefined)
+  const [mine, setMine] = useState<RarityCounts | null | undefined>(undefined)
   // Signets en cours d'écriture : aria-disabled et garde (règle 10).
   const [saving, setSaving] = useState<string[]>([])
   // La modale a changé la liste de souhaits affichée : relecture à sa fermeture.
@@ -109,7 +102,7 @@ export function GlobalClient() {
   useEffect(() => {
     if (!me || !counted) return
     let live = true
-    void readMine(me).then((c) => { if (live) setMine(c) })
+    void ownRarityCounts(me).then((c) => { if (live) setMine(c) })
     return () => { live = false }
   }, [me, counted])
 

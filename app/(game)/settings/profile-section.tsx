@@ -18,10 +18,10 @@ import { toast } from '@/components/ui/toast'
 import { api, ApiError, userMessage } from '@/lib/api'
 import { usernameProblem } from '@/lib/auth'
 import { formatInt } from '@/lib/format'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownRow } from '@/lib/reads'
 import { ok, save } from './form'
 
-// Sa ligne profiles, lue en direct sous RLS (modèle de /profile, Task 12).
+// Sa ligne profiles, lue en direct sous RLS (ownRow, comme le héros de /profile).
 type Row = { id: string; username: string; bio: string | null; avatar_url: string | null }
 type Part = 'avatar' | 'bio'
 const FIELD = { avatar: 'avatar_url', bio: 'bio' } as const satisfies Record<Part, keyof Row>
@@ -46,23 +46,19 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
   // Ligne absente ou en erreur : une lecture en échec. Relue avec une ligne affichée, l'échec la laisse telle quelle.
   const readRow = () => {
     const g = { avatar: w.bump('avatar'), bio: w.bump('bio') }
-    const sb = createBrowserSupabase()
-    return sb.auth.getSession()
-      .then(({ data: auth }) => sb.from('profiles').select('id, username, bio, avatar_url').eq('id', auth.session?.user.id ?? '').maybeSingle())
-      .then(({ data, error }) => (error || !data ? null : (data as Row)), () => null)
-      .then((r) => {
-        const fresh = { avatar: g.avatar === w.gen('avatar'), bio: g.bio === w.gen('bio') }
-        if (!fresh.avatar && !fresh.bio) return
-        if (r) {
-          (['avatar', 'bio'] as const).forEach((p) => { if (fresh[p]) w.forget(p) })
-          onName(r.username)
-        }
-        setRow((old) => (!r ? old || false : !old ? r : {
-          ...r,
-          avatar_url: fresh.avatar ? r.avatar_url : old.avatar_url,
-          bio: fresh.bio ? r.bio : old.bio,
-        }))
-      })
+    return ownRow<Row>('id, username, bio, avatar_url').then((r) => {
+      const fresh = { avatar: g.avatar === w.gen('avatar'), bio: g.bio === w.gen('bio') }
+      if (!fresh.avatar && !fresh.bio) return
+      if (r) {
+        (['avatar', 'bio'] as const).forEach((p) => { if (fresh[p]) w.forget(p) })
+        onName(r.username)
+      }
+      setRow((old) => (!r ? old || false : !old ? r : {
+        ...r,
+        avatar_url: fresh.avatar ? r.avatar_url : old.avatar_url,
+        bio: fresh.bio ? r.bio : old.bio,
+      }))
+    })
   }
   const onShow = useEffectEvent(() => void readRow())
   useEffect(() => onShow(), [])

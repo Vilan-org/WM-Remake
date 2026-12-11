@@ -21,8 +21,8 @@ import { rule, RuleList } from '@/components/ui/RuleList'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
-import { api } from '@/lib/api'
 import { formatInt, ordinal, plural } from '@/lib/format'
+import { readBoard, type PlayerBoard } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/leaderboard')
@@ -34,9 +34,6 @@ const PERIODS = [['week', 'Cette semaine'], ['all', 'Depuis toujours']] as const
 type Board = (typeof BOARDS)[number][0]
 type Period = (typeof PERIODS)[number][0]
 
-type Row = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number }
-type PlayerData = { entries: Row[]; me: { rank: number; value: number } | null }
-const readable = (r: PlayerData | null): PlayerData | null => (Array.isArray(r?.entries) && r && 'me' in r ? r : null)
 const profile = (u: string) => `/profile/${encodeURIComponent(u)}`
 
 // /leaderboard : joueurs (critère × période, relus à chaque critère ; `me` est exact, les entrées peuvent être en cache) et guildes.
@@ -48,7 +45,7 @@ export function LeaderboardClient() {
   const [tab, setTab] = useState<Tab>('players')
   const [board, setBoard] = useState<Board>('battles')
   const [period, setPeriod] = useState<Period>('week')
-  const [data, setData] = useState<PlayerData | null>(null)
+  const [data, setData] = useState<PlayerBoard | null>(null)
   const [failed, setFailed] = useState(false)
   const [meId, setMeId] = useState<string | null>(null)
   // Saison des guildes, lue par GuildBoard : sa pastille va dans l'en-tête de la page (M).
@@ -62,7 +59,7 @@ export function LeaderboardClient() {
 
   const read = (b: Board, p: Period) => {
     const g = ++gen.current
-    return api<PlayerData | null>(`/api/leaderboard?board=${b}&period=${p}`).then(readable, () => null).then((r) => {
+    return readBoard(b, p).then((r) => {
       if (g !== gen.current) return
       setData(r)
       setFailed(!r)

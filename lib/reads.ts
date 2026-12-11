@@ -1,0 +1,28 @@
+import { api } from '@/lib/api'
+import type { RarityCode } from '@/lib/rarity'
+import { createBrowserSupabase } from '@/lib/supabase/browser'
+
+// Lectures du navigateur partagées par plusieurs écrans. Chacune rend null sur un échec, une ligne absente ou un 2xx illisible (règle 12).
+
+// Sa ligne profiles, lue en direct sous RLS (`columns` : la liste du select) : section « Profil » de /settings, héros de /profile.
+export const ownRow = <T>(columns: string): Promise<T | null> => {
+  const sb = createBrowserSupabase()
+  return sb.auth.getSession()
+    .then(({ data: auth }) => sb.from('profiles').select(columns).eq('id', auth.session?.user.id ?? '').maybeSingle())
+    .then(({ data, error }) => (error || !data ? null : (data as T)), () => null)
+}
+
+// Cartes différentes possédées par rareté (rarityCounts de sa collection, 1300) : « n à toi » de /global-collection, statistiques de /profile.
+export type RarityCounts = Partial<Record<RarityCode, number>>
+export const ownRarityCounts = (username: string): Promise<RarityCounts | null> =>
+  api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`).then((r) => {
+    const c = r?.rarityCounts
+    return c && typeof c === 'object' && Object.values(c).every((n) => typeof n === 'number') ? c as RarityCounts : null
+  }, () => null)
+
+// Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
+export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number }
+export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: number } | null }
+export const readBoard = (board: string, period: string): Promise<PlayerBoard | null> =>
+  api<PlayerBoard | null>(`/api/leaderboard?board=${board}&period=${period}`)
+    .then((r) => (Array.isArray(r?.entries) && r && 'me' in r ? r : null), () => null)

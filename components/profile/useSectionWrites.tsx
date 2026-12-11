@@ -7,10 +7,10 @@ import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 type Fail = { text: string; at: string }
 
 // Écritures par section d'un éditeur de son profil (M4b-24, Task 12) : la section « Profil » de /settings (avatar, bio) et la vitrine de
-// /profile. Une écriture par section à la fois (busy : aria-disabled et garde, jamais disabled) ; une clé apiOnce par intention ; des
-// générations par section : une lecture les avance toutes (bump), une écriture la sienne à son départ et à son arrivée, et une lecture
-// n'applique que les sections dont la génération n'a pas bougé depuis son départ (gen) ; l'alerte d'un échec, attachée à l'état affiché
-// au départ ; la cible du focus quand le contrôle focalisé disparaît (refocusTo).
+// /profile (modale « Ma vitrine »). Une écriture par section à la fois (busy : aria-disabled et garde, jamais disabled) ; une clé apiOnce
+// par intention ; des générations par section : une lecture les avance toutes (bump), une écriture la sienne à son départ et à son
+// arrivée, et une lecture n'applique que les sections dont la génération n'a pas bougé depuis son départ (gen) ; l'alerte d'un échec,
+// attachée à l'état affiché au départ ; la cible du focus quand le contrôle focalisé disparaît (refocusTo).
 export function useSectionWrites<P extends string>() {
   const [fails, setFails] = useState<Partial<Record<P, Fail>>>({})
   const [busy, setBusy] = useState<Partial<Record<P, boolean>>>({})
@@ -19,14 +19,15 @@ export function useSectionWrites<P extends string>() {
   const keys = useRef(new Map<P, Map<string, string>>())
   const writing = useRef(new Set<P>())
   const gens = useRef(new Map<P, number>())
-  // Prise après le rendu, si le focus est tombé sur body (« Retirer », emplacement rempli).
+  // Prise après le rendu, si le focus est tombé sur body ou sur la modale qui l'a repris (Modal) : croix d'un emplacement de « Ma vitrine ».
   const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null)
 
   useEffect(() => {
     const el = refocus.current?.()
     if (!el) return
     refocus.current = null
-    if (document.activeElement === document.body) el.focus()
+    const a = document.activeElement
+    if (a === document.body || a?.matches('[role="dialog"]')) el.focus()
   })
 
   const keysOf = (p: P) => keys.current.get(p) ?? keys.current.set(p, new Map()).get(p)!

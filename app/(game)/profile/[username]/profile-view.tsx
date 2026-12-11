@@ -7,6 +7,7 @@ import { Card } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
 import { ReportModal } from '@/components/profile/ReportModal'
 import { copyFace, type CopyFace, type ProfileView as View, type ShowcaseItem } from '@/components/profile/types'
+import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
@@ -201,7 +202,7 @@ export function ProfileView() {
             {/* Le premier contrôle est celui de l'amitié : la cible du focus après une action. */}
             <div ref={actions} className="flex flex-wrap gap-3">
               {view.isOwn ? (
-                <Link href="/profile" className={ghost}>Modifier mon profil</Link>
+                <Link href={`/settings#${SECTIONS.profile.id}`} className={ghost}>Modifier mon profil</Link>
               ) : (
                 <>
                   {view.isFriend ? (
