@@ -4,6 +4,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatInt, wikibidous } from '@/lib/format'
+import { isPro } from '@/lib/shop'
 
 const LOOK = {
   head: 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-sm sm:px-3 font-semibold tabular-nums transition-colors hover:bg-[var(--color-surface-light)]',
@@ -36,7 +37,7 @@ export function Balance({ variant = 'head', pro = true }: { variant?: 'head' | '
           </>
         )}
       </button>
-      {pro && !failed && (state?.me.is_pro || state?.me.is_vip) && (
+      {pro && !failed && state && isPro(state.me) && (
         <span className="hidden sm:inline-flex">
           <ProBadge />
         </span>

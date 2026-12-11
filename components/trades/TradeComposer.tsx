@@ -17,7 +17,7 @@ import { ghost, iconBtn, link, playAgain } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput, wUnit } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
-import { LoadError } from '@/components/ui/LoadError'
+import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
 import { Pagination } from '@/components/ui/Pagination'
@@ -39,7 +39,6 @@ const entry = navEntry('/trades')
 const fieldLabel = 'text-[13px] font-semibold text-[var(--color-foreground)]/80'
 // 12 cartes par page (M PAR_PAGE, E15) : quatre rangées de trois au bureau.
 const PAGE = 12
-const LOAD_FAILED = 'Impossible de charger cette page.'
 // Réponse perdue, 5xx ou corps illisible : l'échange a pu être créé ; relancé avec le même corps, il garde sa clé (apiOnce) et le serveur
 // rejoue sa réponse.
 const UNSURE = 'L\'envoi n\'a pas été confirmé\u00a0: l\'échange a peut-être été proposé. Réessaie, il ne sera pas créé deux fois.'

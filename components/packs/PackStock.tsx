@@ -9,6 +9,7 @@ import { line, play, playOff } from '@/components/ui/button'
 import { pic } from '@/components/ui/panel'
 import { serverNow, subscribeClock } from '@/lib/clock'
 import { cartes, every, formatCountdown, formatInt } from '@/lib/format'
+import { isPro } from '@/lib/shop'
 
 // period : écart entre deux paquets (next − last), plafond de l'affichage du compte à rebours.
 export type Stock = { remaining: number; cap: number; nextAt: number | null; period: number | null }
@@ -77,7 +78,7 @@ export function PackStock({ remaining, cap, nextAt, period, busy, onOpen, onElap
   const notice = empty && !busy
   // Les WB n'achètent pas de paquets (G7) : seul l'abonnement relance le stock, donc rien pour un Pro ni pour un VIP.
   const { state, openShop } = useShop()
-  const upsell = notice && state && !state.me.is_pro && !state.me.is_vip ? state.rules.pack_period_s.pro : null
+  const upsell = notice && state && !isPro(state.me) ? state.rules.pack_period_s.pro : null
   // Part déjà régénérée du prochain paquet, dans le segment qui suit les pleins.
   const charge = nextAt !== null && period ? 1 - ms / period : null
 

@@ -708,7 +708,9 @@ test('/profile, vitrine : deux emplacements posés sur l\'aura « vedette » de 
   const stats = region(page, 'Statistiques')
   await expect(stats.getByText('6', { exact: true })).toBeVisible()
   await expect(stats.getByText('3', { exact: true })).toBeVisible()
-  await expect(stats.getByRole('list', { name: 'Cartes différentes par rareté' }).getByRole('listitem')).toHaveText([/^L\s*0/, /^UR\s*0/, /^SR\s*0/, /^R\s*1/, /^PC\s*0/, /^C\s*2/])
+  // Pastille partagée avec le récapitulatif d'un paquet (RarityCount) : code visible, nom accordé pour les lecteurs d'écran.
+  await expect(stats.getByRole('list', { name: 'Cartes différentes par rareté' }).getByRole('listitem'))
+    .toHaveText(['L0 légendaire', 'UR0 ultra rare', 'SR0 super rare', 'R1 rare', 'PC0 peu commune', 'C2 communes'])
   await expect(stats.getByRole('link', { name: 'Voir ma collection' })).toHaveAttribute('href', '/collection')
 })
 
@@ -754,6 +756,34 @@ test('« Ma vitrine » au clavier : le premier emplacement libre choisi, un autr
   await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(modify(page)).toBeFocused()
+})
+
+// Revue 0 de la Task 16b : choix et croix partagent l'alerte de la vitrine ; jamais deux à la fois, ni une alerte périmée.
+test('« Ma vitrine » : choix refusé puis croix en échec → une seule alerte, celle de la croix ; croix réussie → plus d\'alerte ; refus, fermeture et réouverture → plus d\'alerte', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = imageCopy(me)
+  const [b] = giveCopies(me, 'C')
+  showcase(me, a, 0)
+  await edit(page)
+  const dialog = await openShowcase(page)
+  // La copie b posée ailleurs, sans relecture : le serveur refuse le choix.
+  showcase(me, b, 3)
+  const pickB = dialog.getByRole('button', { name: titleOf(b), exact: true })
+  await pickB.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
+  await routeOnce(page, '**/api/showcase', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'DELETE')
+  await removeIn(page, titleOf(a), 1).click()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  await removeIn(page, titleOf(a), 1).click()
+  await expect(toasts(page)).toContainText('Carte retirée de la vitrine.')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await pickB.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
+  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
+  await expect(dialog).toHaveCount(0)
+  await openShowcase(page)
+  await expect(pickB).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
 })
 
 test('« Ma vitrine » : posée puis fermée, la vitrine de la page suit sans relecture (« Vitrine (1/4) », la carte sur l\'aura) ; Échap ferme', async ({ page, login }) => {
@@ -850,10 +880,14 @@ test('« Ma vitrine », écriture à 2xx sans sa clé ({}) : cartes et emplaceme
   await pick.click()
   await expect(pick).toHaveAttribute('aria-disabled', 'true')
   await expect(slotIn(page, 2)).toHaveAttribute('aria-disabled', 'true')
+  // La fermeture attend la réponse (garde) et l'annonce (règle 10).
+  const closeBtn = dialog.getByRole('button', { name: 'Fermer la vitrine' })
+  await expect(closeBtn).toHaveAttribute('aria-disabled', 'true')
   release()
   await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
   await expect(pick).not.toHaveAttribute('aria-disabled')
   await expect(slotIn(page, 2)).not.toHaveAttribute('aria-disabled')
+  await expect(closeBtn).not.toHaveAttribute('aria-disabled')
   await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
@@ -902,6 +936,21 @@ test('/profile, succès récents : « Débutant » atteint en tête avec « Réc
   await expect(recent.getByRole('button', { name: 'Réclamer' })).toHaveCount(0)
   await expect(recent).toContainText('3 / 51 réclamés')
   await expect(badge).toHaveCount(0)
+})
+
+// Revue 0 de la Task 16b : la ligne réclamée sort des quatre récents quand quatre autres restent à réclamer ; le focus va au titre du bloc.
+test('/profile, succès récents : cinq succès à réclamer, le premier réclamé quitte la liste → le focus sur « Succès récents », jamais body', async ({ page, login }) => {
+  const me = await viewer(login)
+  sql(`insert into public.user_achievements (user_id, achievement_id)
+select :'u', md5('wm-ach:' || c)::uuid from unnest(array['first_c', 'first_pc', 'first_r', 'first_sr', 'first_ur']) c`, { u: me.uid })
+  await edit(page)
+  const recent = region(page, 'Succès récents')
+  await expect(recent.getByRole('heading', { level: 3 })).toHaveText(['Première commune', 'Première peu commune', 'Première rare', 'Super rare'])
+  await recent.getByRole('button', { name: 'Réclamer' }).first().click()
+  await expect(toasts(page)).toContainText('Première commune')
+  await expect(recent.getByRole('heading', { level: 3 })).toHaveText(['Première peu commune', 'Première rare', 'Super rare', 'Ultra rare'])
+  await expect(page.getByRole('heading', { name: 'Succès récents' })).toBeFocused()
+  await expect(recent).toContainText('1 / 51 réclamés')
 })
 
 test('/profile, « Réclamer » refusé (409 forcé) : l\'alerte sur la ligne, avec le texte du serveur', async ({ page, login }) => {

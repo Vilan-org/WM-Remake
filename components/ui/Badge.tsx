@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { formatInt } from '@/lib/format'
+import { formatInt, plural } from '@/lib/format'
 import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 
 // Teintes de M .badge, couples mesurés dans lib/contrast.test.ts : accent (En tête, Accepté), plein (M .badge.new : « 3 nouvelles »,
@@ -48,7 +48,7 @@ export function Gain({ n, onDanger }: { n: number; onDanger?: boolean }) {
   return <span aria-hidden="true" className={`rounded-full px-1.5 text-xs font-bold ${onDanger ? 'bg-black/25' : TONES.gold}`}>+{formatInt(n)}{'\u202f'}W</span>
 }
 
-// Code de rareté en pastille (M .rar, .chip .code) : l'encre du badge de la carte (R§6.4) sur la teinte du palier. Aide et récapitulatif.
+// Code de rareté en pastille (M .rar, .chip .code) : l'encre du badge de la carte (R§6.4) sur la teinte du palier. Aide, RarityCount.
 export function RarityTag({ code }: { code: RarityCode }) {
   return (
     <span
@@ -57,5 +57,24 @@ export function RarityTag({ code }: { code: RarityCode }) {
     >
       {code}
     </span>
+  )
+}
+
+// Compte d'une rareté en pastille de liste (M .chip.r-x) : liseré et fond de la teinte du palier, le code (muet), le nombre, puis le nom
+// accordé pour les lecteurs d'écran (« 1 rare », « 2 communes »). Bilan du récapitulatif d'un paquet, statistiques de /profile.
+export function RarityCount({ code, n }: { code: RarityCode; n: number }) {
+  const r = rarityOf(code)
+  return (
+    <li
+      className="inline-flex h-[34px] items-center gap-[7px] rounded-full border pr-[13px] pl-2 text-[13px] font-semibold text-[var(--color-foreground)]/80 tabular-nums"
+      style={{
+        borderColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 38%, transparent)`,
+        backgroundColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 9%, transparent)`,
+      }}
+    >
+      <span aria-hidden="true"><RarityTag code={code} /></span>
+      {formatInt(n)}
+      <span className="sr-only">{` ${plural(n, r.label.toLowerCase())}`}</span>
+    </li>
   )
 }

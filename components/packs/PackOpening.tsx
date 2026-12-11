@@ -7,7 +7,7 @@ import { Card, type CardFace } from '@/components/card/Card'
 import { CardBack } from '@/components/card/CardBack'
 import { Aura } from '@/components/fx/Aura'
 import { StockLine, type Stock } from '@/components/packs/PackStock'
-import { Badge, RarityTag } from '@/components/ui/Badge'
+import { Badge, RarityCount } from '@/components/ui/Badge'
 import { ghostSm, line, play, playAgain } from '@/components/ui/button'
 import { NIV, TIMING, ceremonyClass } from '@/lib/aura'
 import { cartes, formatInt } from '@/lib/format'
@@ -329,18 +329,7 @@ function Recap({ cards, name, stock, onElapsed, onOpenAnother, onDone, reduced }
         </p>
         <ul aria-label="Cartes par rareté" className="flex flex-wrap justify-center gap-2">
           {RARITY.map((r) => ({ ...r, n: cards.filter((c) => c.rarity === r.code).length })).filter((r) => r.n > 0).map((r) => (
-            <li
-              key={r.code}
-              className="inline-flex h-[34px] items-center gap-[7px] rounded-full border pr-[13px] pl-2 text-[13px] font-semibold text-[var(--color-foreground)]/80 tabular-nums"
-              style={{
-                borderColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 38%, transparent)`,
-                backgroundColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 9%, transparent)`,
-              }}
-            >
-              <span aria-hidden="true"><RarityTag code={r.code} /></span>
-              {formatInt(r.n)}
-              <span className="sr-only">{` ${r.label.toLowerCase()}${r.n > 1 ? 's' : ''}`}</span>
-            </li>
+            <RarityCount key={r.code} code={r.code} n={r.n} />
           ))}
         </ul>
         <span aria-hidden="true" className="sep" />

@@ -12,6 +12,14 @@ export const ownRow = <T>(columns: string): Promise<T | null> => {
     .then(({ data, error }) => (error || !data ? null : (data as T)), () => null)
 }
 
+// GET /api/my-collection/progress (wm.collection_progress, 2410) : copies, cartes différentes, les six succès de collection les plus proches.
+// Bandeau de la Collection, statistiques de /profile.
+export type ProgressNext = { achievement_id: string; title: string; metric: string; rarity: RarityCode | null; value: number; threshold: number }
+export type Progress = { cards: number; distinct: number; next: ProgressNext[] }
+export const readProgress = (): Promise<Progress | null> =>
+  api<Progress | null>('/api/my-collection/progress')
+    .then((p) => (typeof p?.cards === 'number' && typeof p.distinct === 'number' && Array.isArray(p.next) ? p : null), () => null)
+
 // Cartes différentes possédées par rareté (rarityCounts de sa collection, 1300) : « n à toi » de /global-collection, statistiques de /profile.
 export type RarityCounts = Partial<Record<RarityCode, number>>
 export const ownRarityCounts = (username: string): Promise<RarityCounts | null> =>

@@ -59,3 +59,6 @@ export type ShopState = {
     counts: { battle: number; trades: number; achievements: number; friends: number; dms: number; collection: number }
   }
 }
+
+// Avantages Pro : abonné ou accordés par l'équipe (VIP). Badge PRO de la coquille et du profil, offre Pro de la barre des paquets.
+export const isPro = (me: ShopState['me']): boolean => me.is_pro || me.is_vip

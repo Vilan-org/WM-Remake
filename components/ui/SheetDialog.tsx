@@ -9,13 +9,15 @@ import { Modal } from '@/components/ui/Modal'
 // corps qui défile seul, pied d'actions. L'aide (HelpDialog), le défi et le défi reçu de /battle ; l'analyse du marché et la carte en
 // grand de l'enchère, sans pied (et la carte sans icône, comme M .ench-dlg). narrow : 460 px au bureau (M .dlg-retirer, retrait d'un ami) ;
 // wide : 940 px (M .dlg-vitrine, « Ma vitrine » de /profile).
-export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, titleRef, body, footer, narrow, wide, children }: {
+export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, closeOff, titleRef, body, footer, narrow, wide, children }: {
   onClose: () => void
   icon?: LucideIcon
   title: string
   sub?: ReactNode
   // Jamais « Fermer » seul : c'est le sélecteur d'extension du bouton de la modale de carte (R§6.8).
   closeLabel: string
+  // Croix inactive (aria-disabled) pendant une requête que la fermeture attend : l'appelant garde onClose.
+  closeOff?: boolean
   // Le titre, focalisable (tabIndex -1) : la page y pose le focus quand le contrôle focalisé disparaît.
   titleRef?: Ref<HTMLHeadingElement>
   // Classes du contenu, dans le corps qui défile.
@@ -39,7 +41,7 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
           {title}
         </h2>
         {sub && <span className="text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/60">{sub}</span>}
-        <button type="button" aria-label={closeLabel} onClick={onClose} className={`${iconBtn} shrink-0 transition-colors`}>
+        <button type="button" aria-label={closeLabel} aria-disabled={closeOff || undefined} onClick={onClose} className={`${iconBtn} shrink-0 transition-colors aria-disabled:cursor-progress`}>
           <X className="size-6" />
         </button>
       </div>

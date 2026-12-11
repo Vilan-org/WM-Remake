@@ -5,6 +5,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { iconBtn, stretched } from '@/components/ui/button'
 import { ProBadge } from '@/components/ui/ProBadge'
+import { isPro } from '@/lib/shop'
 import { Balance } from './Balance'
 import { NavLink } from './NavLink'
 
@@ -30,7 +31,7 @@ export function SideFoot() {
                   <User className="size-3.5 shrink-0" />
                   Profil
                 </NavLink>
-                {me && (me.me.is_pro || me.me.is_vip) && <ProBadge />}
+                {me && isPro(me.me) && <ProBadge />}
               </div>
             </div>
           </div>

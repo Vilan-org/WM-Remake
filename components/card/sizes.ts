@@ -1,5 +1,6 @@
 // Dimensions de la carte par taille (lg et grid : contrat D§8.5 ; vedette et mini : M6c). Module sans 'use client' : le dos de carte
-// le lit aussi depuis un composant serveur. root sert encore à un emplacement vide de la taille d'une carte (vitrine de /profile).
+// le lit aussi depuis un composant serveur. root sert encore à un emplacement vide de la taille d'une carte : grid (emplacement libre de
+// /marketplace), mini (emplacements de « Ma vitrine », de l'échange et du deck de bataille, vignette de « Comment ça marche ? »).
 const grid = {
   root: 'w-[clamp(8.4rem,43vw,10rem)] h-[clamp(11.8rem,60vw,14rem)]',
   h3: 'text-xs', p: 'text-[9px] line-clamp-3', stats: 'text-[10px]', icon: 'size-3', star: 'size-[1.375rem]',

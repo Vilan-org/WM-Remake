@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { OwnedItem } from '@/components/card/CardModal'
+import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { api } from '@/lib/api'
 
 const PAGE = 50
@@ -32,7 +33,7 @@ export function useOwnedCards(initial: Record<string, string>, focus: Focus) {
       .then((r) => {
         if (g !== gen.current) return
         setLoading(false)
-        if (!r && page) return setError('Impossible de charger cette page.')
+        if (!r && page) return setError(LOAD_FAILED)
         setFailed(!r)
         if (r) setList((l) => ({ page, total: r.total, items: page && l ? [...l.items, ...r.collection.filter((c) => !l.items.some((x) => x.id === c.id))] : r.collection }))
       })

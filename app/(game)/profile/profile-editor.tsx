@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } fr
 import { AchievementRow, useAchievements } from '@/components/achievements/achievements'
 import { Card } from '@/components/card/Card'
 import type { OwnedItem } from '@/components/card/CardModal'
+import { SIZES } from '@/components/card/sizes'
 import { Aura } from '@/components/fx/Aura'
 import { CardPicker } from '@/components/profile/CardPicker'
 import { copyFace, type ShowcaseItem } from '@/components/profile/types'
@@ -15,8 +16,9 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
-import { Badge, RarityTag } from '@/components/ui/Badge'
+import { Badge, RarityCount } from '@/components/ui/Badge'
 import { line, lineSm, link } from '@/components/ui/button'
+import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { subTitle, split } from '@/components/ui/panel'
 import { Stat } from '@/components/ui/Podium'
@@ -26,10 +28,10 @@ import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { carteWord, formatInt, formatMonthYear, ordinal, plural } from '@/lib/format'
 import { RARITY, rarityOf } from '@/lib/rarity'
-import { ownRarityCounts, ownRow, readBoard, type PlayerBoard, type RarityCounts } from '@/lib/reads'
+import { ownRarityCounts, ownRow, readBoard, readProgress, type PlayerBoard, type RarityCounts } from '@/lib/reads'
+import { isPro } from '@/lib/shop'
 
 const entry = navEntry('/profile')
-const LOAD_FAILED = 'Impossible de charger cette page.'
 type Mine = { showcase: ShowcaseItem[] }
 // Sa ligne profiles (ownRow) : le héros.
 type Row = { username: string; bio: string | null; avatar_url: string | null; is_public: boolean; created_at: string }
@@ -40,8 +42,7 @@ const keep = <T,>(set: (f: (old: Read<T>) => Read<T>) => void) => (v: T | null) 
 
 // Copies et cartes différentes (wm.collection_progress) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
 const readStats = (username: string): Promise<Stats | null> =>
-  Promise.all([api<{ cards?: unknown; distinct?: unknown } | null>('/api/my-collection/progress'), ownRarityCounts(username)]).then(([p, counts]) =>
-    (typeof p?.cards === 'number' && typeof p.distinct === 'number' && counts ? { cards: p.cards, distinct: p.distinct, counts } : null), () => null)
+  Promise.all([readProgress(), ownRarityCounts(username)]).then(([p, counts]) => (p && counts ? { cards: p.cards, distinct: p.distinct, counts } : null))
 
 // /profile : la vue de son profil (M profil.html, E11, J16) : héros (avatar, pseudo, PRO, ligne de méta, bio, rang et « Voir le
 // classement »), vitrine sur l'aura « vedette » (J15), statistiques de la collection, succès récents avec « Réclamer ». L'édition :
@@ -53,7 +54,7 @@ export function ProfileEditor() {
   // Pseudo de la coquille (wm.nav_state), relu à chaque navigation : le lien vers sa page publique ; PRO de wm.shop_state.
   const { state, failed } = useShop()
   const name = !failed && state?.nav ? state.nav.username : null
-  const pro = !failed && !!state && (state.me.is_pro || state.me.is_vip)
+  const pro = !failed && !!state && isPro(state.me)
   const [row, setRow] = useState<Read<Row>>(null)
   const [rank, setRank] = useState<Read<PlayerBoard>>(null)
   const [stats, setStats] = useState<Read<Stats>>(null)
@@ -109,8 +110,9 @@ export function ProfileEditor() {
   // État affiché, auquel s'attache l'alerte d'une écriture de la vitrine.
   const shown = () => (slots || []).map((s) => `${s.position}:${s.user_card_id}`).join()
   const write = (intent: string, init: RequestInit) => w.send<Mine>('showcase', intent, '/api/showcase', init, (r) => Array.isArray(r.showcase))
-  // Depuis la modale : son échec y reste affiché (onPick lève) ; la modale reste ouverte, le focus sur la carte choisie.
-  const putSlot = (position: number, userCardId: string) => w.guard('showcase', async () => {
+  // Depuis la modale, qui reste ouverte, le focus sur la carte choisie. Choix et croix ont la même alerte (w.alert, sous les
+  // emplacements) : la suivante remplace la précédente, jamais deux à la fois.
+  const putSlot = (position: number, userCardId: string) => w.act('showcase', shown(), async () => {
     const r = await write(`showcase:${position}:${userCardId}`, { method: 'PUT', body: JSON.stringify({ position, user_card_id: userCardId }) })
     setSlots(r.showcase)
     toast('Vitrine mise à jour.')
@@ -126,6 +128,8 @@ export function ProfileEditor() {
   const at = (position: number) => (slots || []).find((x) => x.position === position)
   // Ouverte sur le premier emplacement libre (M : « Choisis un emplacement, puis la carte »).
   const openPicker = () => {
+    // L'échec d'une écriture de la modale fermée ne la suit pas à la réouverture.
+    w.fail('showcase', null)
     setSel([0, 1, 2, 3].find((p) => !at(p)) ?? 0)
     setPicking(true)
   }
@@ -268,19 +272,9 @@ export function ProfileEditor() {
                     <Layers aria-hidden="true" className="size-3.5 shrink-0 text-[var(--color-accent)]" />
                     Cartes différentes par rareté
                   </p>
-                  {/* Pastilles de M (.chip.r-x) : liseré de la rareté ; trois par ligne au téléphone. */}
+                  {/* Pastilles de M (.chip.r-x) ; trois par ligne au téléphone. */}
                   <ul aria-labelledby={`${id}-rar`} className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-3">
-                    {RARITY.map((r) => (
-                      <li
-                        key={r.code}
-                        className="inline-flex h-[34px] items-center gap-2 rounded-full border pr-3 pl-1.5"
-                        style={{ borderColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 45%, transparent)` }}
-                      >
-                        <RarityTag code={r.code} />{' '}
-                        <b className="font-[family-name:var(--font-heading)] text-[13px] font-bold tabular-nums">{formatInt(stats.counts[r.code] ?? 0)}</b>
-                        <span className="sr-only">{` ${r.label}s`}</span>
-                      </li>
-                    ))}
+                    {RARITY.map((r) => <RarityCount key={r.code} code={r.code} n={stats.counts[r.code] ?? 0} />)}
                   </ul>
                   <Link href="/collection" className={`${link} gap-1 justify-self-start`}>
                     Voir ma collection
@@ -354,7 +348,7 @@ export function ProfileEditor() {
                           {s ? (
                             <Card card={copyFace(s.user_card)} size="mini" />
                           ) : (
-                            <span className="grid h-[78px] w-14 place-items-center rounded-[9px] border-[1.5px] border-dashed border-[var(--color-foreground)]/40 text-[var(--color-foreground)]/70">
+                            <span className={`grid ${SIZES.mini.root} place-items-center border-[1.5px] border-dashed border-[var(--color-foreground)]/40 text-[var(--color-foreground)]/70`}>
                               <Plus className="size-5" />
                             </span>
                           )}

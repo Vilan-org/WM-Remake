@@ -34,7 +34,7 @@ export const iconOf = (a: Ach) => ICONS[a.category] ?? Trophy
 
 // Catalogue (data) et mes succès lus sous RLS, check discret, réclamation une fois : /achievements et les succès récents de /profile.
 // Relu à chaque affichage (Activity compris). Focus après le rendu qui suit : `head` (« Réessayer » disparu) ou la cible
-// [data-claimed="<id>"] de la ligne réclamée, dans `root`, quand il est tombé sur body.
+// [data-claimed="<id>"] de la ligne réclamée, dans `root` (`head` si elle n'y est plus), quand il est tombé sur body.
 export function useAchievements({ root, head }: { root: RefObject<HTMLElement | null>; head: RefObject<HTMLElement | null> }) {
   const { reload } = useShop()
   const [list, setList] = useState<Ach[] | null>(null)
@@ -92,7 +92,8 @@ export function useAchievements({ root, head }: { root: RefObject<HTMLElement | 
   useEffect(() => {
     const t = focusTo.current
     if (!t || document.activeElement !== document.body && document.activeElement !== null) return
-    const el = t === 'head' ? head.current : root.current?.querySelector<HTMLElement>(`[data-claimed="${t.claimed}"]`)
+    // La ligne réclamée peut quitter la liste (succès récents : quatre à réclamer restent devant elle) : le titre du bloc.
+    const el = (t !== 'head' && root.current?.querySelector<HTMLElement>(`[data-claimed="${t.claimed}"]`)) || head.current
     if (!el) return
     focusTo.current = null
     el.focus()
@@ -174,6 +175,10 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
 }) {
   const due = state === null
   const done = !!state
+  // Au téléphone, l'état passe sous le texte ; la ligne compacte (M .succ.compact) le garde à droite.
+  const side = compact ? '' : due
+    ? 'max-md:col-[2/-1] max-md:mt-1 max-md:justify-items-stretch'
+    : 'max-sm:col-[2/-1] max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2.5'
   return (
     <li
       className={`card-frame grid ${compact ? 'grid-cols-[40px_minmax(0,1fr)_auto] gap-x-3 gap-y-0.5' : 'grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3.5 gap-y-1'} items-center border-0 ${due
@@ -195,11 +200,7 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
           {compact && done && <span className="sr-only"> · réclamé</span>}
         </p>
       </div>
-      {/* Au téléphone, l'état passe sous le texte ; la ligne compacte (M .succ.compact) le garde à droite. */}
-      <div className={`grid justify-items-end gap-1 ${compact ? '' : due
-        ? 'max-md:col-[2/-1] max-md:mt-1 max-md:justify-items-stretch'
-        : 'max-sm:col-[2/-1] max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2.5'}`}
-      >
+      <div className={`grid justify-items-end gap-1 ${side}`}>
         {state === undefined ? (
           <>
             <Badge tone="muted">Pas encore atteint</Badge>

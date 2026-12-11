@@ -19,7 +19,8 @@ export const field = 'min-h-11 w-full rounded-xl border border-[var(--color-fore
 // utilisable (M4b-6) reste visible, sans clic, légendée « Sans image ». Vitrine : la modale « Ma vitrine » de /profile (M profil--vitrine,
 // SheetDialog de 940 px), toute copie se choisit (C17) ; `head` (les emplacements) passe au-dessus de la recherche, `mark` étiquette une
 // copie déjà posée. onPick reçoit aussi la copie, et lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste
-// ouverte. L'avatar choisi ferme la modale (l'appelant) ; la vitrine reste ouverte, un emplacement après l'autre.
+// ouverte (la vitrine montre le sien dans `head`, avec celui des croix). L'avatar choisi ferme la modale (l'appelant) ; la vitrine reste
+// ouverte, un emplacement après l'autre.
 export function CardPicker({ mode, onPick, onClose, head, mark }: {
   mode: 'avatar' | 'showcase'
   onPick: (userCardId: string, item: OwnedItem) => Promise<void>
@@ -109,7 +110,7 @@ export function CardPicker({ mode, onPick, onClose, head, mark }: {
   )
 
   return mode === 'showcase' ? (
-    <SheetDialog onClose={close} icon={Sparkles} title="Ma vitrine" sub="4 emplacements" closeLabel="Fermer la vitrine" titleRef={title} body="space-y-4" wide>
+    <SheetDialog onClose={close} icon={Sparkles} title="Ma vitrine" sub="4 emplacements" closeLabel="Fermer la vitrine" closeOff={busy} titleRef={title} body="space-y-4" wide>
       {body}
     </SheetDialog>
   ) : (

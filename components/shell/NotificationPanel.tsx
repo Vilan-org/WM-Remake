@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import { Card } from '@/components/card/Card'
 import { TONES } from '@/components/ui/Badge'
 import { ghost, ghostSm, iconBtn } from '@/components/ui/button'
+import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { toastFailure } from '@/components/ui/toast'
@@ -103,7 +104,7 @@ export function NotificationPanel({ onClose, anchor }: { onClose: () => void; an
       </div>
       {failed ? (
         <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
-          <p role="alert" className="text-sm">Impossible de charger cette page.</p>
+          <p role="alert" className="text-sm">{LOAD_FAILED}</p>
           <button
             type="button"
             // « Réessayer » disparaît pendant la relecture : le focus passe au titre, jamais sur body.

@@ -8,11 +8,9 @@ import { bandeau } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
 import { carteWord, formatAgo, formatInt, frenchSpaces } from '@/lib/format'
-import { rarityOf, type RarityCode } from '@/lib/rarity'
+import { rarityOf } from '@/lib/rarity'
+import { readProgress, type Progress, type ProgressNext } from '@/lib/reads'
 
-// GET /api/my-collection/progress (wm.collection_progress, 2410) : copies, cartes différentes, les six succès de collection les plus proches.
-type Next = { achievement_id: string; title: string; metric: string; rarity: RarityCode | null; value: number; threshold: number }
-type Progress = { cards: number; distinct: number; next: Next[] }
 type Read = { progress: Progress; last: OwnedItem[] }
 
 // Icône d'un succès sans rareté (métriques de wm.achievement_rules, 2050) ; le trophée pour une métrique inconnue.
@@ -42,11 +40,11 @@ export function CollectionProgress({ version, since }: Props) {
 
   useEffect(() => {
     let live = true
-    Promise.all([api<Progress | null>('/api/my-collection/progress'), api<{ collection?: OwnedItem[] } | null>('/api/my-collection?sort=obtained_at&limit=5&page=0')])
+    Promise.all([readProgress(), api<{ collection?: OwnedItem[] } | null>('/api/my-collection?sort=obtained_at&limit=5&page=0')])
       .then(([p, l]) => {
         if (!live) return
         // Chaque copie avec sa date d'obtention : « Dernières obtenues · il y a … » la met en forme.
-        const ok = typeof p?.cards === 'number' && typeof p.distinct === 'number' && Array.isArray(p.next) && Array.isArray(l?.collection)
+        const ok = !!p && Array.isArray(l?.collection)
           && l.collection.every((c) => !Number.isNaN(Date.parse(c.obtained_at ?? '')))
         if (ok) setData({ progress: p, last: l.collection! })
         setFailed(!ok)
@@ -131,7 +129,7 @@ export function CollectionProgress({ version, since }: Props) {
 }
 
 // Un anneau : la teinte de la rareté pour un succès de rareté (son code au centre), l'accent sinon (une icône) ; le nom au survol et lu.
-function Ring({ a }: { a: Next }) {
+function Ring({ a }: { a: ProgressNext }) {
   const name = frenchSpaces(a.title)
   const Icon = ICONS[a.metric] ?? Trophy
   const style = { '--p': a.value / a.threshold, '--rc': a.rarity ? `var(--color-rarity-${rarityOf(a.rarity).css})` : 'var(--color-accent)' } as CSSProperties
