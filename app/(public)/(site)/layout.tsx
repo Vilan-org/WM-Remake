@@ -23,7 +23,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
   return (
     <div className="pub-shell flex min-h-dvh flex-col">
       <SkipLink />
-      <header className="sticky top-0 z-50 border-b border-[var(--color-border)] bg-[rgb(13_13_13/0.84)] backdrop-blur-[10px]">
+      <header className="sticky top-0 z-50 border-b border-[var(--color-border)] bg-[var(--color-background)]/84 backdrop-blur-[10px]">
         <div className={`${pubIn} flex h-[72px] items-center justify-between gap-4 max-md:h-14 max-md:gap-2`}>
           <Logo as="span" />
           <PublicNav />

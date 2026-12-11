@@ -1,7 +1,8 @@
 import { Mail, type LucideIcon } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 import { EmptyIcon } from '@/components/ui/Empty'
-import { picAccent, pubIn } from '@/components/ui/panel'
+import { pubIn } from '@/components/ui/panel'
+import { RuleList, type Rule } from '@/components/ui/RuleList'
 
 // Grille des pages d'accès (M .auth) : la carte à gauche, l'aparté à droite, 480 px chacune, alignées en haut ; une colonne au téléphone,
 // carte sans cadre. socle : l'aparté passe au-dessus de la carte au téléphone, en petit (M .avec-socle, connexion et première étape de
@@ -62,29 +63,16 @@ export function AddressChip({ email }: { email: string }) {
   )
 }
 
-export type Fact = [icon: LucideIcon, lead: string, rest: string]
-
-// Aparté illustré (M .stage .auth-aside) : une scène décorative (socle et paquet, cartes en éventail ou dos), un titre et des faits.
-// Au téléphone, il est caché, sauf au-dessus d'une carte « avec socle » où seule la scène reste, en petit (texte aux lecteurs d'écran).
-export function AuthAside({ title, facts, scene }: { title: string; facts: Fact[]; scene: ReactNode }) {
+// Aparté illustré (M .stage .auth-aside) : une scène décorative (socle et paquet, cartes en éventail ou dos), un titre et des faits
+// (M .facts : RuleList en 36 px, ton soft). Au téléphone, il est caché, sauf au-dessus d'une carte « avec socle » où seule la scène
+// reste, en petit (texte aux lecteurs d'écran).
+export function AuthAside({ title, facts, scene }: { title: string; facts: Rule[]; scene: ReactNode }) {
   return (
     <aside className="auth-aside pack-stage justify-start rounded-2xl px-8 pt-9 pb-[30px]">
       {scene}
       <div className="aside-t mt-[26px] grid w-full max-w-[400px] gap-3.5">
         <h2 className="text-center text-[22px] leading-tight font-extrabold text-balance">{title}</h2>
-        <ul className="grid gap-2.5">
-          {facts.map(([Icon, lead, rest]) => (
-            <li key={lead} className="flex items-start gap-3 text-sm leading-snug text-[var(--color-foreground)]/80">
-              <span aria-hidden="true" className={`${picAccent} size-9 rounded-[11px]`}>
-                <Icon className="size-[18px]" />
-              </span>
-              <span className="pt-[7px]">
-                <b className="font-semibold text-[var(--color-foreground)]">{lead}</b>
-                {rest}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <RuleList rules={facts} size={36} className="gap-2.5 text-sm leading-snug text-[var(--color-foreground)]/80" />
       </div>
     </aside>
   )

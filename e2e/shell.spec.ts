@@ -245,7 +245,10 @@ test('accueil et connexion, sans session', async ({ page }) => {
 test('accueil : tapis et pause, échelle des raretés, sections, appel final ; barre collante au téléphone', async ({ page }) => {
   await page.goto('/')
   await page.locator('main [data-ready]').waitFor()
-  await expect(page.locator('main .wm-belt-card').first()).toBeAttached()
+  // De vraies cartes du catalogue (div[class*="glow-"] h3, R§6.8), pas les dos du chargement ni ceux d'une lecture en échec : dans le
+  // tapis, sur chaque marche de l'échelle, et la L du héros avec ses vues.
+  await expect(page.locator('main .wm-belt-card div[class*="glow-"] h3').first()).toBeAttached()
+  await expect(page.getByText(/consultée [\d\u202f]+ fois le mois dernier/)).toBeVisible()
   const pause = page.getByRole('button', { name: 'Mettre en pause le défilement' })
   await expect(pause).toHaveAttribute('aria-pressed', 'false')
   await pause.click()
@@ -254,6 +257,7 @@ test('accueil : tapis et pause, échelle des raretés, sections, appel final ; b
   expect(await page.locator('main .belt-track').first().evaluate((el) => el.getAnimations().map((a) => a.playState))).toEqual(['paused'])
   const ladder = page.getByRole('list', { name: 'Les six raretés, de la plus commune à la plus rare' })
   await expect(ladder.getByRole('listitem')).toHaveCount(6)
+  await expect(ladder.locator('div[class*="glow-"] h3')).toHaveCount(6)
   await expect(ladder).toContainText(`moins de ${formatInt(50)} vues`)
   await expect(ladder).toContainText(`dès ${formatInt(20000)} vues`)
   for (const name of ['Sa fréquentation fixe sa rareté', 'Défie tes amis en bataille-quiz', 'Rejoins une guilde', 'Succès et classements']) {

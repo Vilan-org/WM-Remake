@@ -80,7 +80,7 @@ describe('showcaseCards', () => {
   })
 
   it.each([
-    ['2xx illisible (cards absent)', { data: { total: 1 }, error: null }],
+    ['2xx illisible (cards absent, rarityCounts lisible)', { data: { total: 1, rarityCounts: { L: 1 } }, error: null }],
     ['rarityCounts illisible', { data: { cards: [], rarityCounts: { L: 'x' } }, error: null }],
     ['P0001 rendu', { data: null, error: pgError('P0001') }],
   ])('%s → null', async (_label, reply) => {

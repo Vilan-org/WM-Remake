@@ -88,7 +88,7 @@ export function ForgotForm() {
           <Field id="email" label="Adresse courriel" type="email" autoComplete="email" />
           {captcha.widget}
           {error && <FormError>{error}</FormError>}
-          <Submit off={off}>Envoyer le lien</Submit>
+          <Submit off={off} busy={pending}>Envoyer le lien</Submit>
         </form>
       )}
       <BackToLogin />

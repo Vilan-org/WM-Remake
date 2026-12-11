@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react'
 import { authErrorMessage } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { line, quiet } from '@/components/ui/button'
+import { controlFrame } from '@/components/ui/field'
 import { Field, FormError } from './Field'
 import { Submit } from './Submit'
 import { useCaptcha } from './Turnstile'
@@ -58,8 +59,8 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
         autoComplete="one-time-code"
         pattern="\d{6,12}"
         maxLength={12}
-        // Cadre de control (components/ui/field.ts) en gros chiffres : écrit en entier, ses tailles et marges différant de toutes.
-        className="h-[60px] min-w-0 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] pl-[0.3em] text-center font-[family-name:var(--font-heading)] text-[26px] font-bold tracking-[0.3em] tabular-nums"
+        // Cadre de control en gros chiffres ; w-full : la largeur propre d'un champ en 26 px (20 caractères) dépasserait un écran de 360 px.
+        className={`${controlFrame} h-[60px] w-full min-w-0 pl-[0.3em] text-center font-[family-name:var(--font-heading)] text-[26px] font-bold tracking-[0.3em] tabular-nums`}
       />
       {error && <FormError>{error}</FormError>}
       <Submit off={pending}>Valider le code</Submit>

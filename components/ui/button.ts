@@ -36,7 +36,10 @@ export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accent
 export const playSm = raised(sm, accentRelief)
 // play sur toute la largeur d'une carte d'accès (M .auth-card .btn-play : 56 px, 20 px, sans largeur minimale) : envoi des formulaires de
 // connexion, d'inscription et de mot de passe (Submit), « Demander un nouveau lien ». Avant l'hydratation, disabled natif à 45 %.
-export const playBlock = `${raised('min-h-14 w-full text-xl max-md:text-[19px]', accentRelief)} disabled:opacity-45`
+// playBlockOff : hors service en aria-disabled quand rien n'est en cours (vérification humaine attendue, pseudo refusé), comme playAgain.
+const block = 'min-h-14 w-full text-xl max-md:text-[19px]'
+export const playBlock = `${raised(block, accentRelief)} disabled:opacity-45`
+export const playBlockOff = `${raised(block, accentRelief, offAria)} disabled:opacity-45`
 // playSm hors service en aria-disabled, comme playAgain (« Envoyer le défi » quand le quota du jour est atteint : rien n'est en cours).
 export const playSmOff = raised(sm, accentRelief, offAria)
 // Un état, pas un bouton, à la face de playSm hors service, sans appui : « Demande envoyée » du profil d'un autre (texte focalisable).

@@ -3,12 +3,13 @@ import {
   Tag, Timer, Trophy, type LucideIcon,
 } from 'lucide-react'
 import Link from 'next/link'
-import { Suspense, type ComponentType, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, type CSSProperties, type ReactNode } from 'react'
 import { DURATIONS } from '@/components/market/types'
 import { MAX_CARDS, MAX_WB } from '@/components/trades/types'
 import { RarityTag } from '@/components/ui/Badge'
 import { link, play, quiet } from '@/components/ui/button'
-import { picAccent, pubIn } from '@/components/ui/panel'
+import { pubIn } from '@/components/ui/panel'
+import { rule, RuleList, type Rule } from '@/components/ui/RuleList'
 import { WCoin } from '@/components/ui/WCoin'
 import type { Showcase } from '@/lib/catalog-cache'
 import { formatInt, formatW } from '@/lib/format'
@@ -51,34 +52,15 @@ function SecHead({ icon: Icon, eyebrow, title, center, children }: { icon: Lucid
   )
 }
 
-// Liste des fonctions d'une section (M .feat-li) : pastille d'icône, mot clé en gras, suite.
-type Item = [ComponentType<{ className?: string }>, string, string]
-function Features({ items }: { items: Item[] }) {
-  return (
-    <ul className="grid gap-3.5">
-      {items.map(([Icon, lead, rest]) => (
-        <li key={lead} className="flex items-start gap-3 text-[15px] leading-[1.45] text-[var(--color-foreground)]/70 max-md:text-[14.5px]">
-          <span aria-hidden="true" className={`${picAccent} size-[38px]`}>
-            <Icon className="size-[19px]" />
-          </span>
-          <span className="pt-2">
-            <b className="font-semibold text-[var(--color-foreground)]">{lead}</b>
-            {rest}
-          </span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-// Section « fonction » (M .feat) : le texte d'un côté, la démonstration de l'autre ; inv : le texte à droite au bureau.
-function Feature({ inv, head, items, demo }: { inv?: boolean; head: ReactNode; items: Item[]; demo: ReactNode }) {
+// Section « fonction » (M .feat) : le texte d'un côté, la démonstration de l'autre ; inv : le texte à droite au bureau. Ses fonctions
+// (M .feat-li) : RuleList en 38 px, ton soft.
+function Feature({ inv, head, items, demo }: { inv?: boolean; head: ReactNode; items: Rule[]; demo: ReactNode }) {
   return (
     <section className="py-16 max-md:py-10">
       <div className={`${pubIn} grid items-center gap-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] max-lg:gap-6`}>
         <div className={inv ? 'lg:order-2' : ''}>
           {head}
-          <Features items={items} />
+          <RuleList rules={items} size={38} className="gap-3.5 text-[15px] leading-[1.45] text-[var(--color-foreground)]/70 max-md:text-[14.5px]" />
         </div>
         {demo}
       </div>
@@ -86,12 +68,15 @@ function Feature({ inv, head, items, demo }: { inv?: boolean; head: ReactNode; i
   )
 }
 
-// Les six raretés de C à L (M .ladder) : une marche par palier, son seuil (MIN_VIEWS), une vraie carte et ses vues du mois.
+// Les six raretés de C à L (M .ladder) : une marche par palier, son seuil (MIN_VIEWS), une vraie carte et ses vues du mois. Au téléphone,
+// les marches défilent en largeur : la liste est focalisable (tabIndex 0, son nom par aria-label) pour défiler au clavier (WCAG 2.1.1),
+// anneau de focus en dedans (main coupe ce qui dépasse en largeur).
 function Ladder({ s }: { s: Showcase | null }) {
   return (
     <ol
       aria-label="Les six raretés, de la plus commune à la plus rare"
-      className="grid grid-cols-6 items-end gap-3.5 rounded-t-3xl border-b-2 border-[var(--color-border)] bg-[radial-gradient(70%_90%_at_85%_100%,rgb(255_225_68/0.07),transparent_70%)] px-6 pt-7 max-md:-mx-4 max-md:auto-cols-[136px] max-md:grid-flow-col max-md:grid-cols-none max-md:gap-2.5 max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto max-md:rounded-none max-md:px-4 max-md:pt-3.5 max-md:[scrollbar-width:none]"
+      tabIndex={0}
+      className="focus-visible:-outline-offset-2 grid grid-cols-6 items-end gap-3.5 rounded-t-3xl border-b-2 border-[var(--color-border)] bg-[radial-gradient(70%_90%_at_85%_100%,rgb(255_225_68/0.07),transparent_70%)] px-6 pt-7 max-md:-mx-4 max-md:auto-cols-[136px] max-md:grid-flow-col max-md:grid-cols-none max-md:gap-2.5 max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto max-md:rounded-none max-md:px-4 max-md:pt-3.5 max-md:[scrollbar-width:none]"
     >
       {[...RARITY].reverse().map((r, i) => {
         const card = s?.byRarity[r.code][0]
@@ -211,32 +196,25 @@ export default function HomePage() {
               Commune à la Légendaire.
             </SecHead>
             <WithCards view={(s) => <Ladder s={s} />} />
-            <ul className="mt-6 grid gap-3.5 md:grid-cols-3 max-md:mt-[18px] max-md:gap-2.5">
-              {([
-                [Swords, 'text-red-400 bg-red-400/10', 'Sa longueur fixe son attaque.', ' Plus l\'article est long, plus la carte frappe fort.'],
-                [Shield, 'text-blue-400 bg-blue-400/10', 'Sa qualité fixe sa défense.', ' Un article soigné donne une carte solide.'],
-                [RotateCcw, 'text-[var(--color-accent-light)] bg-[var(--color-accent)]/10', 'Les vues sont recomptées', '\u00a0: une carte peut changer de rareté. Ton exemplaire garde celle qu\'il avait en sortant du paquet.'],
-              ] as const).map(([Icon, tone, lead, rest]) => (
-                <li key={lead} className="flex gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 text-sm leading-[1.45] text-[var(--color-foreground)]/70">
-                  <span aria-hidden="true" className={`grid size-[38px] shrink-0 place-items-center rounded-xl ${tone}`}>
-                    <Icon className="size-[19px]" />
-                  </span>
-                  <span>
-                    <b className="font-semibold text-[var(--color-foreground)]">{lead}</b>
-                    {rest}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {/* Notes de l'échelle (M .ld-notes) : RuleList en 38 px, chaque règle dans son cadre (variante * de Tailwind). */}
+            <RuleList
+              size={38}
+              className="mt-6 gap-3.5 text-sm leading-[1.45] text-[var(--color-foreground)]/70 md:grid-cols-3 max-md:mt-[18px] max-md:gap-2.5 *:rounded-2xl *:border *:border-[var(--color-border)] *:bg-[var(--color-surface)] *:px-4 *:py-3.5"
+              rules={[
+                [Swords, 'atk', rule('Sa longueur fixe son attaque.', 'Plus l\'article est long, plus la carte frappe fort.')],
+                [Shield, 'def', rule('Sa qualité fixe sa défense.', 'Un article soigné donne une carte solide.')],
+                [RotateCcw, 'soft', rule('Les vues sont recomptées', '\u00a0: une carte peut changer de rareté. Ton exemplaire garde celle qu\'il avait en sortant du paquet.')],
+              ]}
+            />
           </div>
         </section>
 
         <Feature
           head={<SecHead icon={BookOpen} eyebrow="Collection" title={'Étiquettes et favoris\u00a0: range à ta façon'}>Des milliers de cartes, et chacune se retrouve en un instant.</SecHead>}
           items={[
-            [Tag, 'Des étiquettes de couleur', ' sur tes exemplaires\u00a0: Sciences, Histoire, À échanger…'],
-            [Star, 'Tes favoris', ' d\'un geste, sur chaque carte.'],
-            [Bookmark, 'Une liste de souhaits', '\u00a0: tu es prévenu quand une carte voulue est mise en vente.'],
+            [Tag, 'soft', rule('Des étiquettes de couleur', 'sur tes exemplaires\u00a0: Sciences, Histoire, À échanger…')],
+            [Star, 'soft', rule('Tes favoris', 'd\'un geste, sur chaque carte.')],
+            [Bookmark, 'soft', rule('Une liste de souhaits', '\u00a0: tu es prévenu quand une carte voulue est mise en vente.')],
           ]}
           demo={<WithCards view={(s) => <CollectionDemo cards={s?.byRarity ?? null} />} />}
         />
@@ -244,18 +222,18 @@ export default function HomePage() {
           inv
           head={<SecHead icon={Handshake} eyebrow="Troc" title="Échange avec tes amis">Propose un échange à un ami, avec des cartes et des wikibidous de chaque côté. Il accepte, refuse, ou te répond par message.</SecHead>}
           items={[
-            [Handshake, 'Entre amis', `, jusqu'à ${formatInt(MAX_CARDS)}\u00a0cartes et ${formatW(MAX_WB)} de chaque côté.`],
-            [Gavel, 'Au Marché', `, mets une carte aux enchères, de ${DURATIONS[0][1]} à ${DURATIONS[DURATIONS.length - 1][1]}.`],
-            [WCoin, 'Un doublon de trop\u202f?', ' Défausse-le contre 1 wikibidou.'],
+            [Handshake, 'soft', rule('Entre amis', `, jusqu'à ${formatInt(MAX_CARDS)}\u00a0cartes et ${formatW(MAX_WB)} de chaque côté.`)],
+            [Gavel, 'soft', rule('Au Marché', `, mets une carte aux enchères, de ${DURATIONS[0][1]} à ${DURATIONS[DURATIONS.length - 1][1]}.`)],
+            [WCoin, 'soft', rule('Un doublon de trop\u202f?', 'Défausse-le contre 1 wikibidou.')],
           ]}
           demo={<WithCards view={(s) => <TradeDemo cards={s?.byRarity ?? null} />} />}
         />
         <Feature
           head={<SecHead icon={Swords} eyebrow="Bataille" title="Défie tes amis en bataille-quiz">Tes cartes se battent avec leurs statistiques, et toi avec ce que tu sais de leurs articles.</SecHead>}
           items={[
-            [Layers, '3 cartes chacun.', ' Tes PV sont la somme de leurs DEF.'],
-            [BookOpen, 'Un QCM sur l\'article', ' de la carte qui t\'attaque. Dégâts\u00a0: ATK × mauvaises réponses ÷ nombre de questions.'],
-            [Timer, 'Des défis chaque jour', ', à lancer contre un ami.'],
+            [Layers, 'soft', rule('3 cartes chacun.', 'Tes PV sont la somme de leurs DEF.')],
+            [BookOpen, 'soft', rule('Un QCM sur l\'article', 'de la carte qui t\'attaque. Dégâts\u00a0: ATK × mauvaises réponses ÷ nombre de questions.')],
+            [Timer, 'soft', rule('Des défis chaque jour', ', à lancer contre un ami.')],
           ]}
           demo={<WithCards view={(s) => <BattleDemo cards={s?.byRarity ?? null} />} />}
         />
@@ -263,8 +241,8 @@ export default function HomePage() {
           inv
           head={<SecHead icon={Castle} eyebrow="Guildes" title="Rejoins une guilde">Un chat, de l&apos;entraide entre membres et un classement des guildes qui repart chaque lundi.</SecHead>}
           items={[
-            [Gift, 'L\'entraide', '\u00a0: demande une carte, un membre te la donne.'],
-            [Medal, 'Le classement de la semaine', '\u00a0: tes batailles gagnées font monter ta guilde.'],
+            [Gift, 'soft', rule('L\'entraide', '\u00a0: demande une carte, un membre te la donne.')],
+            [Medal, 'soft', rule('Le classement de la semaine', '\u00a0: tes batailles gagnées font monter ta guilde.')],
           ]}
           demo={<WithCards view={(s) => <GuildDemo cards={s?.byRarity ?? null} />} />}
         />
@@ -303,7 +281,7 @@ export default function HomePage() {
         </section>
       </main>
       {/* Téléphone : l'appel reste à portée du pouce (M .acc-bbar) ; le gabarit réserve sa hauteur sous la page (app/globals.css). */}
-      <div className="acc-bbar fixed inset-x-0 bottom-0 z-[60] border-t border-[var(--color-border)] bg-[rgb(21_25_23/0.96)] px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] backdrop-blur-[10px] md:hidden">
+      <div className="acc-bbar fixed inset-x-0 bottom-0 z-[60] border-t border-[var(--color-border)] bg-[var(--color-surface)]/96 px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] backdrop-blur-[10px] md:hidden">
         <Link href="/signup" className={`${play} w-full`}>Créer un compte</Link>
       </div>
     </>

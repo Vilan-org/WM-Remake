@@ -8,6 +8,7 @@ import { Empty, EmptyIcon } from './Empty'
 import { GuildCrest } from './GuildCrest'
 import { HelpDialog } from './HelpDialog'
 import { Modal } from './Modal'
+import { rule } from './RuleList'
 import { TabLinks, Tabs } from './Tabs'
 import { keyIndex } from './tabs'
 
@@ -106,6 +107,13 @@ test('Amount : pièce, nombre à la française, « wikibidou » au singulier, «
   expect(renderToStaticMarkup(<Amount n={2} />)).toMatch(/<svg [^>]*aria-hidden="true"/)
   // Unité en un seul nœud de texte (pas de commentaire de séparation au rendu serveur) : lue d'un bloc, comme le solde.
   expect(renderToStaticMarkup(<Amount n={1} />)).toContain('<span class="sr-only"> wikibidou</span>')
+})
+
+test('rule : le titre puis la phrase après une espace ; une virgule ou une ponctuation à espace insécable s\'y colle', () => {
+  const t = (title: string, rest: string) => text(renderToStaticMarkup(<>{rule(title, rest)}</>))
+  expect(t('Contre-offre.', 'C\'est une nouvelle offre.')).toBe('Contre-offre. C\'est une nouvelle offre.')
+  expect(t('Entre amis', ', jusqu\'à 5 cartes.')).toBe('Entre amis, jusqu\'à 5 cartes.')
+  expect(t('L\'entraide', '\u00a0: demande une carte.')).toBe('L\'entraide\u00a0: demande une carte.')
 })
 
 test('Empty : titre dans un p focalisable (tabindex=-1), texte et action', () => {

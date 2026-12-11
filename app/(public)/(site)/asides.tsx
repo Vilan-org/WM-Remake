@@ -1,5 +1,6 @@
 import { Eye, Handshake, Puzzle, Timer } from 'lucide-react'
 import { AuthAside } from '@/components/auth/AuthLayout'
+import { rule } from '@/components/ui/RuleList'
 import { formatInt } from '@/lib/format'
 import { BackScene, FanScene, showcase } from './scenes'
 import type { Showcase } from '@/lib/catalog-cache'
@@ -13,11 +14,11 @@ export function FanAsideView({ s }: { s: Showcase | null }) {
       title="Chaque article de Wikipédia est une carte"
       scene={<FanScene cards={s && [s.byRarity.R[0], s.byRarity.SR[0], l]} />}
       facts={[
-        [Eye, 'Sa rareté vient de ses vues.', l?.pageviews != null
-          ? ` Consultée ${formatInt(l.pageviews)} fois le mois dernier, ${l.wikipedia_title} est Légendaire.`
-          : ' Plus un article est lu, plus sa carte est rare.'],
-        [Puzzle, 'Un paquet gratuit se recharge régulièrement', ', même quand tu n\'es pas là.'],
-        [Handshake, 'Échange avec tes amis', ' et défie-les en bataille-quiz.'],
+        [Eye, 'soft', rule('Sa rareté vient de ses vues.', l?.pageviews != null
+          ? `Consultée ${formatInt(l.pageviews)} fois le mois dernier, ${l.wikipedia_title} est Légendaire.`
+          : 'Plus un article est lu, plus sa carte est rare.')],
+        [Puzzle, 'soft', rule('Un paquet gratuit se recharge régulièrement', ', même quand tu n\'es pas là.')],
+        [Handshake, 'soft', rule('Échange avec tes amis', 'et défie-les en bataille-quiz.')],
       ]}
     />
   )
@@ -33,7 +34,7 @@ export function BackAside() {
     <AuthAside
       title={'Ta collection t\'attend'}
       scene={<BackScene />}
-      facts={[[Timer, 'Tes paquets se rechargent', ' pendant ce temps\u00a0: ta réserve les garde jusqu\'à ton retour.']]}
+      facts={[[Timer, 'soft', rule('Tes paquets se rechargent', 'pendant ce temps\u00a0: ta réserve les garde jusqu\'à ton retour.')]]}
     />
   )
 }

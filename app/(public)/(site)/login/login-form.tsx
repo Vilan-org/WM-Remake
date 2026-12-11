@@ -9,6 +9,7 @@ import { Field } from '@/components/auth/Field'
 import { Submit } from '@/components/auth/Submit'
 import { useCaptcha } from '@/components/auth/Turnstile'
 import { link } from '@/components/ui/button'
+import { fieldHint } from '@/components/ui/field'
 import { Notice } from '@/components/ui/Notice'
 import { VERIFY_EMAIL_KEY, authErrorMessage } from '@/lib/auth'
 import { safeNext } from '@/lib/gate'
@@ -56,6 +57,8 @@ export function LoginForm() {
             <Notice kind="sale">{error.text}</Notice>
           </div>
         )}
+        {/* Aide de M (connexion--erreur), hors de l'alerte : son texte reste le seul message. */}
+        {error?.credentials && <p className={`-mt-2 ${fieldHint}`}>Vérifie tes informations, ou choisis un nouveau mot de passe.</p>}
         <Field id="email" label="Adresse courriel" type="email" autoComplete="email" {...bad} />
         <Field
           id="password"
@@ -67,7 +70,7 @@ export function LoginForm() {
           {...bad}
         />
         {captcha.widget}
-        <Submit off={off}>Se connecter</Submit>
+        <Submit off={off} busy={pending}>Se connecter</Submit>
       </form>
       <AuthAlt>
         {'Pas encore de compte\u202f?'}

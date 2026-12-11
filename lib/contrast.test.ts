@@ -554,5 +554,9 @@ describe('pages publiques', () => {
     ...RARITIES.map((r) => [`marche ${r}, seuil sur sa teinte à 20 %`, '--color-foreground', over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
     ...RARITIES.map((r) => [`marche ${r}, nom dans sa teinte, sur sa teinte à 20 %`, `--color-rarity-${r}`, over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
     ...RARITIES.map((r) => [`marche ${r}, vues /70 sur sa teinte à 20 %`, over(resolve('--color-foreground'), 0.7, over(resolve(`--color-rarity-${r}`), 0.2, bg)), over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
+    // Étiquettes des démonstrations (home-demos.tsx, Tag) : color-mix(in oklab, teinte 62 %, white), calculé par Chromium (canvas), sur la
+    // teinte à 13 % (26 % quand elle est choisie) posée sur le panneau. « Chaque erreur te coûte des PV » (red-300 sur le panneau) : FormError.
+    ...([['Sciences', '#60a5fa', '#9ec8fe'], ['Histoire', '#fbbf24', '#fdd98e'], ['À échanger', '#34d399', '#95e5bf']] as const).flatMap(([name, hue, ink]) =>
+      [0.13, 0.26].map((a) => [`étiquette « ${name} » de la démonstration, sur sa teinte à ${a * 100} % du panneau`, ink, over(hue, a, resolve('--color-surface'))] as const)),
   ] as const)('%s ≥ 4,5:1', (_label, c, on) => expect(contrast(resolve(c), resolve(on))).toBeGreaterThanOrEqual(4.5))
 })

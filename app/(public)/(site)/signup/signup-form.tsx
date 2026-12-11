@@ -54,7 +54,8 @@ export function SignupForm() {
   const [usernameError, setUsernameError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » les rend au formulaire (changed : le pseudo reste réservé).
+  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » rend l'adresse au formulaire, pas le pseudo, réservé par
+  // l'inscription en attente (changed : l'avis demande d'en choisir un autre).
   const [sent, setSent] = useState<{ username: string; email: string } | null>(null)
   const [step, setStep] = useState<1 | 2>(1)
   const [changed, setChanged] = useState(false)
@@ -157,7 +158,6 @@ export function SignupForm() {
           minLength={3}
           maxLength={24}
           hint={'3 à 24 caractères. C\'est le nom que voient les autres joueurs.'}
-          defaultValue={sent?.username}
           error={usernameError}
           onBlur={checkUsername}
           onChange={() => setUsernameError(null)}
@@ -179,7 +179,7 @@ export function SignupForm() {
         </div>
         {captcha.widget}
         {error && <Notice kind="sale">{error}</Notice>}
-        <Submit off={off}>Créer mon compte</Submit>
+        <Submit off={off} busy={pending}>Créer mon compte</Submit>
       </form>
       {back}
     </>

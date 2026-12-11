@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Layers, Timer } from 'lucide-react'
 import { Suspense } from 'react'
 import { AuthAside, AuthHead, AuthPage } from '@/components/auth/AuthLayout'
+import { rule } from '@/components/ui/RuleList'
 import { PackScene } from '../scenes'
 import { CallbackError, LoginForm } from './login-form'
 
@@ -19,8 +20,8 @@ export default function LoginPage() {
           title={'Tes paquets t\'attendent'}
           scene={<PackScene />}
           facts={[
-            [Timer, 'Un paquet gratuit se recharge régulièrement', ', même quand tu n\'es pas là.'],
-            [Layers, 'Ta réserve les garde', ' jusqu\'à ce que tu viennes les ouvrir.'],
+            [Timer, 'soft', rule('Un paquet gratuit se recharge régulièrement', ', même quand tu n\'es pas là.')],
+            [Layers, 'soft', rule('Ta réserve les garde', 'jusqu\'à ce que tu viennes les ouvrir.')],
           ]}
         />
       }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makeStaff, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makeStaff, noSideScroll, sql, test } from './fixtures'
 import { stubPush } from './push-stub'
 
 type Known = { rule: string; selector: string }
@@ -66,16 +66,34 @@ const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnim
   .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
   .map((a) => a.finished.catch(() => null))))
 
-for (const path of ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits',
-  'http://127.0.0.1:3101/gate', '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
+const PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits',
+  'http://127.0.0.1:3101/gate']
+
+// Page publique ouverte sans session, prête (READY) ; /verify-email lit l'adresse posée par /login (compte non confirmé) dans
+// sessionStorage, jamais dans l'URL.
+async function openPublic(page: Page, path: string) {
+  if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
+  await page.goto(path)
+  if (READY[path]) await page.locator(READY[path]).waitFor()
+}
+
+for (const path of [...PUBLIC, '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
   test(`axe ${path}`, async ({ page, login }) => {
-    if (['/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard'].includes(path)) await login()
-    // Adresse posée par /login (compte non confirmé) dans sessionStorage, jamais dans l'URL.
-    if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
-    await page.goto(path)
-    if (READY[path]) await page.locator(READY[path]).waitFor()
+    if (!PUBLIC.includes(path)) await login()
+    await openPublic(page, path)
     await settled(page)
     await expectNoSeriousViolations(page)
+  })
+}
+
+// Pages publiques et 404 au téléphone (Task 17, règle 13) : axe à 360 px, où l'échelle des raretés de l'accueil défile (région
+// joignable au clavier), et aucun défilement horizontal.
+for (const path of [...PUBLIC, '/page-introuvable']) {
+  test(`axe ${path} à 360 px, sans défilement horizontal`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await openPublic(page, path)
+    await expectNoSeriousViolations(page)
+    await noSideScroll(page)
   })
 }
 

@@ -122,6 +122,8 @@ test('inscription : étapes, aide du pseudo, focus sur l\'étape du code, « Cha
   await expect(steps.locator('[aria-current="step"]')).toContainText('Ton compte')
   await expect(form.locator('#email')).toHaveValue(a.email)
   await expect(form.locator('#email')).toBeFocused()
+  // Pseudo réservé par l'inscription en attente : le champ revient vide, l'avis demande d'en choisir un autre.
+  await expect(form.locator('#username')).toHaveValue('')
 })
 
 test('connexion : œil « Afficher le mot de passe », champs signalés quand l\'accès est refusé', async ({ page }) => {
@@ -138,6 +140,8 @@ test('connexion : œil « Afficher le mot de passe », champs signalés quand l\
   await logIn(page, 'personne@test.local', 'mauvais-mot-de-passe')
   const alert = page.getByRole('main').getByRole('alert')
   await expect(alert).toHaveText('Adresse courriel ou mot de passe incorrect.')
+  // Aide de M (connexion--erreur), au « tu », hors de l'alerte (son texte reste exact).
+  await expect(page.getByRole('main').getByText('Vérifie tes informations, ou choisis un nouveau mot de passe.')).toBeVisible()
   for (const id of ['#email', '#password']) {
     await expect(page.locator(id)).toHaveAttribute('aria-invalid', 'true')
     const by = (await page.locator(id).getAttribute('aria-describedby'))!
