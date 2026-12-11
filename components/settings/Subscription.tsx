@@ -5,13 +5,14 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { SECTIONS } from '@/components/settings/sections'
 import { PortalButton, ProPerks, ProPrice } from '@/components/shop/ShopOffers'
 import { useShop } from '@/components/shop/ShopProvider'
+import { useStripeRedirect } from '@/components/shop/useStripeRedirect'
 import { proLine } from '@/components/ui/button'
 import { proPanel } from '@/components/ui/panel'
 import { Loading } from '@/components/ui/Loading'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
-import { api, userMessage } from '@/lib/api'
-import { liveSubscription, PORTAL_FAILED, stripeUrl, type ShopState } from '@/lib/shop'
+import { api } from '@/lib/api'
+import { liveSubscription, type ShopState } from '@/lib/shop'
 
 type Me = ShopState['me']
 
@@ -50,10 +51,7 @@ export function Subscription() {
   const { openShop, state } = useShop()
   // null : en lecture ; false : lecture en échec.
   const [me, setMe] = useState<Me | null | false>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // Garde synchrone : deux clics dans le même tour de rendu ne partent pas deux fois.
-  const sending = useRef(false)
+  const { busy, error, portal } = useStripeRedirect()
   // Une réponse partie avant une lecture plus récente est périmée.
   const gen = useRef(0)
 
@@ -71,12 +69,7 @@ export function Subscription() {
   useEffect(() => {
     onShow(false)
     const visible = () => { if (document.visibilityState === 'visible') onShow(true) }
-    const back = (e: PageTransitionEvent) => {
-      if (!e.persisted) return
-      sending.current = false
-      setBusy(false)
-      onShow(true)
-    }
+    const back = (e: PageTransitionEvent) => { if (e.persisted) onShow(true) }
     document.addEventListener('visibilitychange', visible)
     window.addEventListener('pageshow', back)
     return () => {
@@ -90,22 +83,6 @@ export function Subscription() {
     document.getElementById(SECTIONS.subscription.id)?.focus()
     setMe(null)
     read(false)
-  }
-
-  async function portal() {
-    if (sending.current) return
-    sending.current = true
-    setBusy(true)
-    setError(null)
-    try {
-      const url = stripeUrl(await api<{ url?: unknown } | null>('/api/stripe/portal', { method: 'POST' }))
-      if (!url) throw new Error('url')
-      window.location.assign(url)
-    } catch (e) {
-      sending.current = false
-      setBusy(false)
-      setError(userMessage(e, PORTAL_FAILED))
-    }
   }
 
   // Rien à gérer ni d'avantages de l'équipe : l'offre de la boutique.
@@ -132,7 +109,7 @@ export function Subscription() {
                   Voir l&apos;abonnement
                 </button>
               )}
-              {me.has_customer && <PortalButton off={busy} onClick={() => void portal()} />}
+              {me.has_customer && <PortalButton off={busy !== null} onClick={() => void portal()} />}
               <p className="flex-[1_1_260px] text-[13px] text-[var(--color-foreground)]/70">
                 {me.has_customer ? 'Factures, moyen de paiement et résiliation\u00a0: sur la page sécurisée de Stripe.' : 'Paiement par carte, via Stripe.'}
               </p>

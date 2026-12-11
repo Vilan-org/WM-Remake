@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { credit, expect, routeOnce, sql, test } from './fixtures'
+import { credit, expect, MIN_TARGET, routeOnce, sql, test, toasts } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (achats, grand livre et notifications suivent en cascade).
 const trash: string[] = []
@@ -8,7 +8,6 @@ test.afterEach(() => void sql(`delete from auth.users where id = any(string_to_a
 
 const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const shop = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const hex = () => randomUUID().replaceAll('-', '')
 const PRO_409 = 'Tu as déjà un abonnement Pro : gère-le depuis les paramètres.'
 const MAINTENANCE = 'Maintenance en cours, reviens dans quelques minutes.'
@@ -191,6 +190,21 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
   })
 }
 
+// Relecture en échec boîte ouverte (retour au premier plan) : ShopProvider garde l'état lu, la boîte ne montre plus son solde (jamais périmé).
+test('relecture en échec, boutique ouverte : plus de solde à côté du titre, « Réessayer » le rend', async ({ page, login }) => {
+  trash.push((await login({ balance: 1240 })).uid)
+  await page.goto('/pulls')
+  await balance(page).click()
+  const amount = shop(page).getByText('1 240 wikibidous', { exact: true })
+  await expect(amount).toBeVisible()
+  await routeOnce(page, '**/api/shop*', (r) => r.fulfill({ status: 500 }))
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(shop(page).getByRole('alert')).toBeVisible()
+  await expect(amount).toHaveCount(0)
+  await shop(page).getByRole('button', { name: 'Réessayer' }).click()
+  await expect(amount).toBeVisible()
+})
+
 test('« Chargement de la boutique… » pendant une lecture retenue', async ({ page, login }) => {
   trash.push((await login({ balance: 120 })).uid)
   let release!: () => void
@@ -311,8 +325,8 @@ test('360 px : en-tête sans défilement horizontal (solde à 5 chiffres et PRO)
   await expect.poll(async () => { const b = (await shop(page).boundingBox())!; return Math.round(b.y + b.height) }).toBe(640)
   for (const c of await shop(page).locator('button, a').all()) {
     const r = (await c.boundingBox())!
-    expect(r.height, await c.textContent() ?? '').toBeGreaterThanOrEqual(44 - 0.01)
-    expect(r.width, await c.textContent() ?? '').toBeGreaterThanOrEqual(44 - 0.01)
+    expect(r.height, await c.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
+    expect(r.width, await c.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
   }
   // Défilement interne : le dernier achat s'atteint.
   await shop(page).getByRole('button', { name: /^Acheter/ }).scrollIntoViewIfNeeded()

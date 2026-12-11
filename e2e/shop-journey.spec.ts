@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { checkoutCompleted, signedPost, subscriptionEvent } from '../contract/stripe-events.ts'
-import { cookieFor, expect, makePlayer, sql, test } from './fixtures'
+import { cookieFor, expect, makePlayer, sql, test, toasts } from './fixtures'
 
 const hex = () => randomUUID().replaceAll('-', '')
 const now = () => Math.floor(Date.now() / 1000)
 const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const shop = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const pro = (page: Page) => page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })
 const daily = (page: Page) => page.getByRole('region', { name: 'Paquet PRO du jour' })
 const subscription = (page: Page) => page.getByRole('region', { name: 'Abonnement', exact: true })
