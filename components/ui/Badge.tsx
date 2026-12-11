@@ -60,13 +60,17 @@ export function RarityTag({ code }: { code: RarityCode }) {
   )
 }
 
+// Coque d'une pastille de liste (M .chip) : 34 px en rond, liseré, 13 px semi-gras à /80, chiffres alignés ; teinte et marges chez
+// l'appelant. RarityCount (la teinte du palier), le total « n différentes » du profil d'un autre (softTone).
+export const chip = 'inline-flex h-[34px] items-center rounded-full border text-[13px] font-semibold text-[var(--color-foreground)]/80 tabular-nums'
+
 // Compte d'une rareté en pastille de liste (M .chip.r-x) : liseré et fond de la teinte du palier, le code (muet), le nombre, puis le nom
 // accordé pour les lecteurs d'écran (« 1 rare », « 2 communes »). Bilan du récapitulatif d'un paquet, statistiques de /profile.
 export function RarityCount({ code, n }: { code: RarityCode; n: number }) {
   const r = rarityOf(code)
   return (
     <li
-      className="inline-flex h-[34px] items-center gap-[7px] rounded-full border pr-[13px] pl-2 text-[13px] font-semibold text-[var(--color-foreground)]/80 tabular-nums"
+      className={`${chip} gap-[7px] pr-[13px] pl-2`}
       style={{
         borderColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 38%, transparent)`,
         backgroundColor: `color-mix(in oklab, var(--color-rarity-${r.css}) 9%, transparent)`,

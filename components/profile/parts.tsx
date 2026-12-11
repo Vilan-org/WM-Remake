@@ -26,7 +26,9 @@ export function MetaItem({ icon: Icon, children }: { icon: LucideIcon; children:
   )
 }
 
-const NAME = 'min-w-0 font-[family-name:var(--font-heading)] text-2xl leading-[1.1] font-extrabold wrap-anywhere md:text-[30px]'
+// Pseudo du héros : text-2xl md:text-3xl du h1 de PageHeader (R§6.3 ; leading-[1.1] passe devant la hauteur de ligne de text-*), en
+// extra-gras de M (et non font-bold).
+const NAME = 'min-w-0 font-[family-name:var(--font-heading)] text-2xl leading-[1.1] font-extrabold wrap-anywhere md:text-3xl'
 
 // En-tête du joueur (M .p-hero) : avatar (img, enfant direct du cadre : main .card-frame > img, R§6.8), pseudo (titre qui nomme le bloc)
 // et ses pastilles, ligne de méta (« Membre depuis » si `since`, puis `meta`), bio ou « Pas encore de bio. » (aucune ligne si bio est

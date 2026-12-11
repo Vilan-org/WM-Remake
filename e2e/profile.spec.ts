@@ -551,9 +551,10 @@ test('Review Focus, pseudo hérité : renommé Élise Ü, a%b puis x?y#z (sql) �
   }
 })
 
-test('/profile/<pseudo inconnu> → « Joueur introuvable », le pseudo cherché, « Chercher un joueur » vers /friends', async ({ page, login }) => {
+test('/profile/<pseudo inconnu> → « Joueur introuvable », le pseudo cherché (décodé de l\'adresse), « Chercher un joueur » vers /friends', async ({ page, login }) => {
   await viewer(login)
-  const name = `x_${randomUUID().slice(-12)}`
+  // Accents, espaces et % : l'adresse les porte encodés, la phrase les rend tels que tapés.
+  const name = `Élise Ü a%b ${randomUUID().slice(-6)}`
   await open(page, name)
   await expect(h1(page)).toHaveText('Joueur introuvable')
   await expect(page.getByText(`Aucun joueur ne s'appelle « ${name} ». Vérifie l'orthographe : il a peut-être changé de pseudo.`, { exact: true })).toBeVisible()
@@ -568,6 +569,16 @@ test('lecture en échec puis « Réessayer » sur un pseudo inconnu : le focus s
   await page.getByRole('button', { name: 'Réessayer' }).click()
   await expect(h1(page)).toHaveText('Joueur introuvable')
   await expect(h1(page)).toBeFocused()
+})
+
+test('raretés d\'un 2xx dont une valeur n\'est pas un nombre : la lecture est en échec (l\'alerte dans « Vitrine »), jamais une somme illisible', async ({ page, login }) => {
+  await viewer(login)
+  const owner = player()
+  await routeOnce(page, (u: URL) => u.pathname.endsWith('/collection') && u.searchParams.get('stats') === '1',
+    (r) => r.fulfill({ json: { collection: [], total: 0, rarityCounts: { C: 'x' } } }))
+  await open(page, owner.username)
+  await expect(panel(page).getByRole('alert')).toHaveText(LOAD_FAILED)
+  await expect(page.getByRole('list', { name: 'Cartes par rareté' })).toHaveCount(0)
 })
 
 for (const [label, reply] of FAILS) {
@@ -659,7 +670,33 @@ test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 
   const dialog = dialogFor(page, long)
   await expect(dialog.getByRole('group', { name: 'Motif' })).toBeVisible()
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
+  // Pied de la boîte : « Annuler » et l'envoi, côte à côte, à 44 px au moins.
+  for (const name of ['Annuler', 'Envoyer le signalement']) {
+    const box = (await dialog.getByRole('button', { name, exact: true }).boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  }
 })
+
+// Les autres états du héros à 360 px (pseudo de 24 caractères) : aucun défilement horizontal, chaque commande à 44 px au moins.
+for (const [state, setup, names] of [
+  ['demande reçue', (me: User) => { const u = player({ username: longUsername() }); ask(u, me); return u.username }, ['Accepter sa demande', 'Refuser', 'Signaler']],
+  ['demande envoyée', (me: User) => { const u = player({ username: longUsername() }); ask(me, u); return u.username }, ['Annuler la demande', 'Signaler']],
+  ['profil privé', () => { const u = player({ username: longUsername() }); hide(u); return u.username }, ['Ajouter en ami', 'Signaler']],
+  ['pseudo inconnu', () => longUsername(), ['Chercher un joueur']],
+] as const) {
+  test(`360 px, ${state}, pseudo de 24 caractères : aucun défilement horizontal ; ${names.join(', ')} ≥ 44 px`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const name = setup(me)
+    await page.setViewportSize({ width: 360, height: 800 })
+    await open(page, name)
+    await noSideScroll(page)
+    const main = page.locator('main')
+    for (const n of names) {
+      const box = (await main.getByRole('button', { name: n, exact: true }).or(main.getByRole('link', { name: n, exact: true })).boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+    }
+  })
+}
 
 // PF17 : la page gardée par Activity relit son profil à chaque affichage.
 test('réaffichage par Activity : retour sur le profil → un nouveau GET /api/profile/<pseudo>, la bio changée entre-temps affichée', async ({ page, login }) => {

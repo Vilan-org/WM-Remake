@@ -12,8 +12,8 @@ import { copyFace, type CopyFace, type ProfileView as View, type ShowcaseItem } 
 import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { Badge } from '@/components/ui/Badge'
-import { line, playSm, quiet } from '@/components/ui/button'
+import { Badge, chip } from '@/components/ui/Badge'
+import { line, playSm, playSmIdle, quiet, softTone } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
@@ -26,7 +26,7 @@ import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatInt, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS } from '@/lib/friends'
-import type { RarityCounts } from '@/lib/reads'
+import { rarityCountsOf, type RarityCounts } from '@/lib/reads'
 
 const entry = navEntry('/profile')
 type Tab = 'showcase' | 'collection'
@@ -35,11 +35,11 @@ const LIMIT = 50
 const grid = 'flex flex-wrap justify-center gap-3 sm:gap-[22px] md:gap-[26px]'
 const icon = 'size-[18px] shrink-0'
 // Actions d'un ami (M .p-acts .btn-line) : l'une sous l'autre ; au téléphone, trois colonnes, l'icône au-dessus du libellé.
-const heroLine = `${line} max-md:h-14 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-center max-md:text-[12.5px] max-md:leading-tight`
+const heroLine = `${line} max-md:min-h-14 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-center max-md:text-[12.5px] max-md:leading-tight`
 // Note sous les actions (M .p-acts .hint), centrée.
 const hint = `${fieldHint} text-center leading-[1.4] md:max-w-[236px] md:justify-self-center`
 
-type CollectionPage = { collection: CopyFace[]; total: number; rarityCounts?: RarityCounts }
+type CollectionPage = { collection: CopyFace[]; total: number; rarityCounts?: unknown }
 // Vitrine et raretés d'une vue permise : lues, refusées (403 : le profil est passé privé depuis sa lecture) ou en échec.
 type Extra = { showcase: ShowcaseItem[]; counts: RarityCounts } | 'private' | 'failed'
 
@@ -89,9 +89,10 @@ export function ProfileView() {
     follow<CollectionPage>(`/api/profile/${username}/collection?page=0&stats=1`),
   ]).then(([s, c]) => {
     if (g !== gen.current) return
-    // Emplacements déjà triés par position (B2, wm.showcase_json).
-    setExtra(s === 'private' || c === 'private' ? 'private'
-      : Array.isArray(s?.showcase) && c?.rarityCounts ? { showcase: s.showcase, counts: c.rarityCounts } : 'failed')
+    if (s === 'private' || c === 'private') return setExtra('private')
+    // Emplacements déjà triés par position (B2, wm.showcase_json) ; raretés gardées comme celles de soi (un objet de nombres).
+    const counts = rarityCountsOf(c?.rarityCounts)
+    setExtra(Array.isArray(s?.showcase) && counts ? { showcase: s.showcase, counts } : 'failed')
   })
 
   const read = () => {
@@ -297,11 +298,11 @@ export function ProfileView() {
                   ) : (
                     <>
                       {/* Texte focalisable, jamais un bouton disabled : la cible du focus après « Ajouter en ami » (M : le bouton de jeu éteint). */}
-                      <p tabIndex={-1} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[var(--color-surface-light)] px-6 font-[family-name:var(--font-heading)] text-base font-extrabold text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)] outline-none">
+                      <p tabIndex={-1} className={`${playSmIdle} outline-none`}>
                         <Hourglass aria-hidden="true" className="size-5 shrink-0" />
                         {RELATION_STATUS.sent}
                       </p>
-                      <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendRemove(f.id, 'Demande retirée.'))} className={`${quiet} justify-center`}>
+                      <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendRemove(f.id))} className={`${quiet} justify-center`}>
                         <X aria-hidden="true" className={icon} />
                         Annuler la demande
                       </button>
@@ -455,7 +456,7 @@ function Collection({ username, counts, onOpen, onRetry, onPrivate }: {
         {counts && (
           <>
             {/* M .chip.all : le total des cartes différentes, à côté des raretés. */}
-            <p className="inline-flex h-[34px] items-center rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-[13px] text-[13px] font-semibold whitespace-nowrap text-[var(--color-foreground)]/80 tabular-nums">
+            <p className={`${chip} ${softTone} px-[13px] whitespace-nowrap`}>
               {`${formatInt(distinct)} ${plural(distinct, 'différente')}`}
             </p>
             <RarityList counts={counts} />

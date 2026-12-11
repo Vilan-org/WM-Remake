@@ -242,7 +242,7 @@ export function FriendsClient() {
   // Accepter ou refuser : les demandes reçues changent, la boutique est relue (compteur Amis de la coquille, J12).
   const answer = (f: Friendship, action: 'accept' | 'decline', name: string, focus: Focus) =>
     void act(...friendAnswer(f.id, action, name), focus).then(reload)
-  const remove = (f: Friendship, part: Part, i: number, done: string, name: string) =>
+  const remove = (f: Friendship, part: Part, i: number, name: string, done?: string) =>
     act(...friendRemove(f.id, done), { part, row: i, name })
 
   // « Défier » du menu (lobby, profil) : l'arène si la page est encore affichée et le toast ; un refus (quota, 429) ou une issue inconnue
@@ -397,7 +397,7 @@ export function FriendsClient() {
                     <>
                       <Who p={other(f)} desc={desc}>{`Envoyée ${formatAgo(f.created_at)} · en attente de sa réponse`}</Who>
                       <div className={ACTS}>
-                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void remove(f, 'sent', i, 'Demande retirée.', 'Retirer')} className={quiet}>
+                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void remove(f, 'sent', i, 'Retirer')} className={quiet}>
                           <Undo2 aria-hidden="true" className="size-[18px] shrink-0" />
                           Retirer
                         </button>
@@ -507,7 +507,7 @@ export function FriendsClient() {
                 // Rang relu à la confirmation : une relecture a pu décaler les lignes depuis l'ouverture.
                 onClick={() => {
                   const i = s.friends.findIndex((f) => f.id === confirm.f.id)
-                  void remove(confirm.f, 'friends', i < 0 ? confirm.i : i, `${other(confirm.f).username} a été retiré de tes amis.`, 'more')
+                  void remove(confirm.f, 'friends', i < 0 ? confirm.i : i, 'more', `${other(confirm.f).username} a été retiré de tes amis.`)
                 }}
                 className={dangerLine}
               >

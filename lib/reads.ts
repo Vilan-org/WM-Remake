@@ -20,13 +20,14 @@ export const readProgress = (): Promise<Progress | null> =>
   api<Progress | null>('/api/my-collection/progress')
     .then((p) => (typeof p?.cards === 'number' && typeof p.distinct === 'number' && Array.isArray(p.next) ? p : null), () => null)
 
-// Cartes différentes possédées par rareté (rarityCounts de sa collection, 1300) : « n à toi » de /global-collection, statistiques de /profile.
+// Cartes différentes possédées par rareté (rarityCounts d'une collection, 1300) : « n à toi » de /global-collection, statistiques de /profile
+// et du profil d'un autre. rarityCountsOf : un objet de nombres, sinon null (corps illisible).
 export type RarityCounts = Partial<Record<RarityCode, number>>
+export const rarityCountsOf = (c: unknown): RarityCounts | null =>
+  c && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every((n) => typeof n === 'number') ? c as RarityCounts : null
 export const ownRarityCounts = (username: string): Promise<RarityCounts | null> =>
-  api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`).then((r) => {
-    const c = r?.rarityCounts
-    return c && typeof c === 'object' && Object.values(c).every((n) => typeof n === 'number') ? c as RarityCounts : null
-  }, () => null)
+  api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`)
+    .then((r) => rarityCountsOf(r?.rarityCounts), () => null)
 
 // Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
 export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number }

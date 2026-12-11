@@ -498,3 +498,19 @@ describe('guilde', () => {
     ['ligne du lecteur 1re : rang en pièce', '--color-coin', own],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// Profil d'un autre (Task 16c) : motifs de la boîte de signalement (tuile en surface claire ; cochée, l'accent à 8 % remplace son fond,
+// sur le panneau de la boîte), « Demande envoyée » (la face de playSmIdle), total « n différentes » (softTone) sur le panneau et, au
+// téléphone (onglet « Collection » sans cadre), sur le fond de page.
+describe('profil d\'un autre', () => {
+  const checked = over(resolve('--color-accent'), 0.08, resolve('--color-surface'))
+  const total = (bg: string) => over(resolve('--color-accent'), 0.1, resolve(bg))
+  it.each([
+    ['motif : description, /70 sur surface claire', fg(0.7, '--color-surface-light'), '--color-surface-light'],
+    ['motif coché : libellé', '--color-foreground', checked],
+    ['motif coché : description, /70', over(resolve('--color-foreground'), 0.7, checked), checked],
+    ['« Demande envoyée », /60 sur surface claire', fg(0.6, '--color-surface-light'), '--color-surface-light'],
+    ['total « n différentes », /80 sur l\'accent à 10 % sur le panneau', over(resolve('--color-foreground'), 0.8, total('--color-surface')), total('--color-surface')],
+    ['total « n différentes », /80 sur l\'accent à 10 % sur le fond de page', over(resolve('--color-foreground'), 0.8, total('--color-background')), total('--color-background')],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
+})

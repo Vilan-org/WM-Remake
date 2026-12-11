@@ -17,22 +17,29 @@ export const link = 'inline-flex min-h-11 items-center text-sm font-medium text-
 // Bouton destructif (rouge) ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
 export const danger = 'inline-flex min-h-11 items-center rounded-xl bg-red-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-800 aria-disabled:cursor-progress aria-disabled:opacity-80'
 
-// Interface « jeu » (M6c, E10). Bouton de jeu (M .btn-play), une fois par écran, en Rubik comme les titres : relief de 5 px qui
-// s'enfonce de 3 px à l'appui ; inactif en aria-disabled pendant sa requête. Les classes restent écrites en entier : Tailwind ne génère que ce qu'il lit.
-const raised = (size: string, look: string, off = 'aria-disabled:cursor-progress aria-disabled:opacity-80') => `inline-flex ${size} items-center justify-center gap-2 rounded-2xl ${look} px-6 font-[family-name:var(--font-heading)] font-extrabold transition-transform active:translate-y-[3px] ${off} motion-reduce:transition-none`
+// Interface « jeu » (M6c, E10). Bouton de jeu (M .btn-play), une fois par écran, en Rubik comme les titres : sa face (taille, teinte), un
+// relief de 5 px qui s'enfonce de 3 px à l'appui ; inactif en aria-disabled pendant sa requête. Les classes restent écrites en entier : Tailwind
+// ne génère que ce qu'il lit.
+const face = (size: string, look: string) => `inline-flex ${size} items-center justify-center gap-2 rounded-2xl ${look} px-6 font-[family-name:var(--font-heading)] font-extrabold`
+const raised = (size: string, look: string, off = 'aria-disabled:cursor-progress aria-disabled:opacity-80') => `${face(size, look)} transition-transform active:translate-y-[3px] ${off} motion-reduce:transition-none`
+const sm = 'min-h-12 min-w-0 text-base'
 const accentRelief = 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-[0_5px_0_var(--color-accent-edge)] active:shadow-[0_2px_0_var(--color-accent-edge)]'
 export const play = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief)
-// play hors service, à stock vide (M .btn-play:disabled) : surface grise cerclée, sans relief. À ajouter à play quand le bouton passe
+// play hors service, à stock vide (M .btn-play:disabled) : surface grise cerclée, texte /60, sans relief. À ajouter à play quand le bouton passe
 // en disabled (« Ouvrir » : aria-disabled y reste « en cours ») ; playAgain le porte en aria-disabled (« Ouvrir un autre paquet »,
-// jamais en cours : la vue de repos reprend l'envoi).
+// jamais en cours : la vue de repos reprend l'envoi). Le même look s'écrit trois fois, sans préfixe (idle), en disabled: (playOff) et en
+// aria-disabled: (offAria) : Tailwind ne lit que des classes entières.
+const idle = 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/60 shadow-[inset_0_0_0_1px_var(--color-border)]'
 export const playOff = 'disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60 disabled:shadow-[inset_0_0_0_1px_var(--color-border)]'
 const offAria = `${offFill} aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0`
 export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief, offAria)
-export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
+export const playSm = raised(sm, accentRelief)
 // playSm hors service en aria-disabled, comme playAgain (« Envoyer le défi » quand le quota du jour est atteint : rien n'est en cours).
-export const playSmOff = raised('min-h-12 min-w-0 text-base', accentRelief, offAria)
+export const playSmOff = raised(sm, accentRelief, offAria)
+// Un état, pas un bouton, à la face de playSm hors service, sans appui : « Demande envoyée » du profil d'un autre (texte focalisable).
+export const playSmIdle = face(sm, idle)
 // « Passer Pro » : playSm en violet (#1a1033 sur #a78bfa, lib/contrast.test.ts).
-export const proCta = raised('min-h-12 min-w-0 text-base', 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
+export const proCta = raised(sm, 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
 // Bouton à icône et libellé qui devient une icône seule de 44 px au téléphone (libellé en max-md:sr-only chez l'appelant) : lineSm,
@@ -49,8 +56,10 @@ export const dangerLine = outlined('justify-center gap-2 px-4 text-sm font-semib
 export const proLine = outlined('justify-center gap-2 px-4 text-sm font-semibold', 'border-violet-400/55 text-violet-300 hover:bg-violet-500/15')
 // ghost en petit texte, toujours 44 px de haut.
 export const ghostSm = outlined('px-3 text-xs font-medium')
-// Accent doux de 44 px, en 13 px : contour à 40 %, fond à 10 %, 20 % au survol. Partagé par claim et pill.
-const soft = (inner: string) => `inline-flex min-h-11 items-center gap-1.5 border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 ${inner} text-[13px] whitespace-nowrap transition-colors hover:bg-[var(--color-accent)]/20`
+// Teinte de l'accent doux : contour à 40 %, fond à 10 %. soft, et le total « n différentes » du profil d'un autre (une pastille, sans survol).
+export const softTone = 'border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10'
+// Accent doux de 44 px, en 13 px : softTone, 20 % au survol. Partagé par claim et pill.
+const soft = (inner: string) => `inline-flex min-h-11 items-center gap-1.5 border ${softTone} ${inner} text-[13px] whitespace-nowrap transition-colors hover:bg-[var(--color-accent)]/20`
 // « Réclamer » : accent doux ; inactif en aria-disabled pendant sa requête.
 export const claim = soft('rounded-xl px-3 font-[family-name:var(--font-heading)] font-bold text-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80')
 // Bouton d'icône seule, 44 × 44 : aria-label obligatoire.
