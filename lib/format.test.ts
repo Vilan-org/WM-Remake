@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
+import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -105,4 +105,14 @@ test('frenchSpaces (V11) : espace normale devant ; ! ? → U+202F, devant : → 
 test('cartes : singulier pour 0 et 1, milliers en espace fine', () => {
   expect([0, 1, 5, 1500].map(cartes)).toEqual(['0 carte', '1 carte', '5 cartes', `1\u202f500 cartes`])
   expect([0, 1, 2].map(carteWord)).toEqual(['carte', 'carte', 'cartes'])
+})
+
+test('antisnipe (Task 18) : fenêtre et prolongation lues des règles, au singulier ou en minutes ; sans règle lisible, la phrase sans chiffre', () => {
+  expect(antisnipe({ window_s: 10, extend_s: 60 })).toBe('Une mise dans les 10 dernières secondes repousse la fin d\'une minute.')
+  expect(antisnipe({ window_s: 30, extend_s: 120 })).toBe('Une mise dans les 30 dernières secondes repousse la fin de 2 minutes.')
+  expect(antisnipe({ window_s: 1, extend_s: 1 })).toBe('Une mise dans la dernière seconde repousse la fin d\'une seconde.')
+  expect(antisnipe({ window_s: 15, extend_s: 90 })).toBe('Une mise dans les 15 dernières secondes repousse la fin de 90 secondes.')
+  for (const a of [undefined, null, { window_s: '10', extend_s: 60 }, {}] as const) {
+    expect(antisnipe(a as never)).toBe('Une mise dans les dernières secondes repousse la fin.')
+  }
 })

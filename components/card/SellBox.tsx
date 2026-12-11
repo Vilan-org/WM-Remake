@@ -4,12 +4,13 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
 import type { Summary } from '@/components/market/MarketPanel'
+import { useShop } from '@/components/shop/ShopProvider'
 import { DURATIONS, type Mine } from '@/components/market/types'
 import { Bar } from '@/components/ui/Bar'
 import { ghost, primary } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatTime, wikibidous } from '@/lib/format'
+import { antisnipe, formatInt, formatTime, wikibidous } from '@/lib/format'
 import { rarityOf } from '@/lib/rarity'
 import { faceOf, type OwnedItem } from './CardModal'
 
@@ -36,6 +37,7 @@ type Props = {
 // Boîte de vente de la modale (M3-24) : un formulaire, donc Entrée envoie ; vérification anti-bot comme /pulls (pulls-client.tsx:103-142).
 export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
   const router = useRouter()
+  const rules = useShop().state?.rules
   const face = faceOf(copy)
   const label = rarityOf(face.rarity).label
   const [base, setBase] = useState('10')
@@ -154,9 +156,9 @@ export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
             </button>
           ))}
         </div>
-        {/* Heure de fin à l'ouverture de la boîte, d'où « vers » ; durée de l'anti-snipe chiffrée à la Task 18 (O3). */}
+        {/* Heure de fin à l'ouverture de la boîte, d'où « vers » ; anti-snipe chiffré des règles de la boutique (Task 18, O3). */}
         <p className="mt-2 text-xs text-[var(--color-foreground)]/70">
-          Fin prévue vers {formatTime(new Date(openedAt + duration * 60_000).toISOString())}. Une mise dans les dernières secondes repousse la fin.
+          Fin prévue vers {formatTime(new Date(openedAt + duration * 60_000).toISOString())}. {antisnipe(rules?.antisnipe)}
         </p>
       </fieldset>
       {market && <p className="rounded-xl bg-[var(--color-surface-light)] px-3 py-2 text-sm font-medium">{market}</p>}

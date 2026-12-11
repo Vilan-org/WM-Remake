@@ -4,17 +4,19 @@ import { ArrowRight, ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
+import { MINI_FILL } from '@/components/card/sizes'
 import { CardBack } from '@/components/card/CardBack'
 import { Aura } from '@/components/fx/Aura'
 import { StockLine, type Stock } from '@/components/packs/PackStock'
 import { Badge, RarityCount } from '@/components/ui/Badge'
 import { ghostSm, line, play, playAgain } from '@/components/ui/button'
 import { NIV, TIMING, ceremonyClass } from '@/lib/aura'
-import { cartes, formatInt } from '@/lib/format'
-import { RARITY, rarityOf, threshold, type RarityCode } from '@/lib/rarity'
+import { cartes, formatInt, plural } from '@/lib/format'
+import { rarityOf, rarityTally, threshold, type RarityCode } from '@/lib/rarity'
 import { playFlip, playLegendary } from '@/lib/sounds'
 
-// Carte d'un paquet (wm.draw_cards) : rarity, titre et stats sont déjà ceux du snapshot de la copie.
+// Carte d'un paquet (wm.draw_cards) : rarity, titre et stats sont déjà ceux du snapshot de la copie. pageviews (vues de la carte) et
+// owned_copies (exemplaires après le paquet) : 2420 (Task 18), absents d'une réponse d'avant elle.
 export type CardInPack = CardFace & {
   id: string
   card_id: string
@@ -23,6 +25,8 @@ export type CardInPack = CardFace & {
   is_shiny: boolean
   is_new: boolean
   wikipedia_url: string
+  pageviews?: number
+  owned_copies?: number
 }
 
 const SWIPE_PX = 80 // seuil du balayage (D§8.5)
@@ -198,8 +202,16 @@ function Reveal(props: Props) {
           </>
         )}
       </p>
-      {/* Seuil de la rareté (M SEUIL) ; les vues de la carte s'y ajoutent à la Task 18. */}
-      <p className="cer-views">{`une ${code} ${seuil.below ? 'sous' : 'dès'} ${formatInt(seuil.views)}`}</p>
+      {/* Vues de la carte (M aura.js:80), puis le seuil de sa rareté (M SEUIL) ; sans la donnée, le seuil seul. */}
+      <p className="cer-views">
+        {typeof card.pageviews === 'number' && (
+          <>
+            <b>{formatInt(card.pageviews)}</b>
+            {` ${plural(card.pageviews, 'vue')} en 30\u00a0jours · `}
+          </>
+        )}
+        {`une ${code} ${seuil.below ? 'sous' : 'dès'} ${formatInt(seuil.views)}`}
+      </p>
       {/* Gestes sur ce cadre fixe, pas sur la carte : pendant son pivot, la carte vue de profil n'offre aucune prise au pointeur. */}
       <div
         className="cer-stage relative inline-flex max-w-[min(100vw-2rem,28rem)] justify-center touch-none"
@@ -244,7 +256,7 @@ function Reveal(props: Props) {
             <li key={k} className={k === index ? 'cur' : k < seen ? 'seen' : undefined}>
               {/* Vignette à côté du bouton, pas dedans : son texte visible, absent du nom figé « Aller à la carte N », ferait lever
                   label-content-name-mismatch (WCAG 2.5.3) ; le bouton, vide, la couvre. Elle prend la largeur de la case (60 px, 44 au téléphone). */}
-              <div aria-hidden="true" className="*:w-full *:h-auto *:aspect-[56/78]">
+              <div aria-hidden="true" className={MINI_FILL}>
                 {k < seen ? <Card card={c} size="mini" isShiny={c.is_shiny} /> : <CardBack size="mini" />}
               </div>
               <button
@@ -316,7 +328,8 @@ function Recap({ cards, name, stock, onElapsed, onOpenAnother, onDone, reduced }
       <ol aria-label={`Les ${cards.length} cartes du paquet, dans l'ordre de l'ouverture`} className="recap-cards">
         {cards.map((c, k) => (
           <li key={k}>
-            <Card card={c} size="recap" isShiny={c.is_shiny} />
+            {/* « xN » de la maquette : exemplaires possédés après le paquet (owned_copies, 2420), dans le coin de la carte. */}
+            <Card card={c} size="recap" isShiny={c.is_shiny} count={c.owned_copies} />
             {c.is_new && <span className="ribbon">Nouvelle</span>}
             <small>{`Carte ${k + 1}${c.is_new ? '' : ' · doublon'}`}</small>
           </li>
@@ -328,9 +341,7 @@ function Recap({ cards, name, stock, onElapsed, onOpenAnother, onDone, reduced }
           Bilan
         </p>
         <ul aria-label="Cartes par rareté" className="flex flex-wrap justify-center gap-2">
-          {RARITY.map((r) => ({ ...r, n: cards.filter((c) => c.rarity === r.code).length })).filter((r) => r.n > 0).map((r) => (
-            <RarityCount key={r.code} code={r.code} n={r.n} />
-          ))}
+          {rarityTally(cards.map((c) => c.rarity)).map((r) => <RarityCount key={r.code} code={r.code} n={r.n} />)}
         </ul>
         <span aria-hidden="true" className="sep" />
         <p>

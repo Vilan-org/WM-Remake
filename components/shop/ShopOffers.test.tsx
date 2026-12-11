@@ -5,10 +5,10 @@ import { formatInt } from '@/lib/format'
 import { formatPrice, type ShopItem, type ShopState } from '@/lib/shop'
 import { ShopOffers } from './ShopOffers'
 
-// Règles de wm.config (Task 1) : 600/180 s, 15 cartes, 5/10 ventes, 3/10 défis, 30 jours, 2 500 wikibidous.
+// Règles de wm.config (Task 1) : 600/180 s, 15 cartes, 5/10 ventes, 3/10 défis, 30 jours, 2 500 wikibidous, anti-snipe 10 s / 60 s.
 const rules: ShopState['rules'] = {
   pack_size: 5, pack_period_s: { free: 600, pro: 180 }, pro_daily_size: 15, max_concurrent_auctions: { free: 5, pro: 10 },
-  battle_quota: { free: 3, pro: 10 }, sales_detail_days: 30, wb_2500: 2500,
+  battle_quota: { free: 3, pro: 10 }, sales_detail_days: 30, wb_2500: 2500, antisnipe: { window_s: 10, extend_s: 60 },
 }
 const sub = { status: 'active', current_period_end: '2026-12-02T00:00:00Z', cancel_at_period_end: false, cancel_at: null }
 const state = (me: Partial<ShopState['me']> = {}, maintenance = false): ShopState => ({

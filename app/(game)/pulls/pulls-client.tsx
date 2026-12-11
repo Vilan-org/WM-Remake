@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { HumanCheck } from '@/components/auth/HumanCheck'
 import { BonusPacks } from '@/components/packs/BonusPacks'
+import { LastPack } from '@/components/packs/LastPack'
 import { PackOpening, type CardInPack } from '@/components/packs/PackOpening'
 import { PackScene, PackStock, type Stock } from '@/components/packs/PackStock'
 import { ProDailyBlock } from '@/components/packs/ProDailyBlock'
@@ -215,6 +216,7 @@ export function PullsClient() {
       <div className="flex flex-col gap-[18px]">
         <ProDailyBlock busy={busy === PRO_DAILY} onClaim={() => void claim(PRO_DAILY)} />
         <BonusPacks onCards={show} onRetried={focusIdle} />
+        <LastPack onRetried={focusIdle} />
       </div>
     </div>
   )

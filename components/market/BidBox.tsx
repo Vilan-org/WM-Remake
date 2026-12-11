@@ -11,7 +11,7 @@ import { Notice } from '@/components/ui/Notice'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatW, wikibidous } from '@/lib/format'
+import { antisnipe, formatInt, formatW, wikibidous } from '@/lib/format'
 import type { Auction } from './types'
 
 // Réponse de POST …/bid (M3-15) : la part que l'enchère affichée reprend.
@@ -170,10 +170,10 @@ export function BidBox({ auction, leading, onBid, onSync }: {
             </span>
           </li>
         )}
-        {/* Durées de l'anti-snipe (wm.config antisnipe) pas encore servies : texte sans chiffre jusqu'à la Task 18 (O3). */}
+        {/* Anti-snipe chiffré des règles de la boutique (Task 18, O3) ; boutique pas lue : la phrase sans chiffre. */}
         <li className={note}>
           <Timer aria-hidden="true" className="mt-px size-[17px] shrink-0 text-[var(--color-foreground)]/60" />
-          <span>Une mise dans les dernières secondes repousse la fin.</span>
+          <span>{antisnipe(shop?.rules.antisnipe)}</span>
         </li>
       </ul>
     </div>

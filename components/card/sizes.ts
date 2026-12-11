@@ -29,5 +29,9 @@ export const SIZES = {
   mini: { root: 'w-14 h-[78px] rounded-[9px]' },
 }
 
+// Vignette étirée à la largeur de sa case, aux proportions de 56 × 78 (classes de son parent : `*:` passe après les classes propres de la
+// vignette, docs Tailwind « Styling direct children ») : rangée de la révélation, « Ton dernier paquet ».
+export const MINI_FILL = '*:w-full *:h-auto *:aspect-[56/78]'
+
 // Liseré intérieur à 3 px du bord d'une carte rounded-2xl (16 px), commun à la face (card-line, Card.tsx) et au dos (CardBack.tsx).
 export const LINE = 'inset-[3px] rounded-[13px]'

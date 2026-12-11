@@ -24,8 +24,9 @@ select pg_temp.inv('début de 41');
 -- Rejeu de 2400, deux fois : create or replace seulement ; réglages des trois fonctions.
 \ir ../migrations/2400_wm_nav.sql
 \ir ../migrations/2400_wm_nav.sql
--- Rejeu de 2410 après celui de 2400 (M5b-18) : nav_state retrouve counts.collection.
+-- Rejeu de 2410 après celui de 2400 (M5b-18) : nav_state retrouve counts.collection ; puis 2420 : shop_state retrouve rules.antisnipe.
 \ir ../migrations/2410_wm_collection.sql
+\ir ../migrations/2420_wm_pack_extras.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('packs_now', 'nav_state', 'shop_state'))

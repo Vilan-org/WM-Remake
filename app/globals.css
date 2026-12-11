@@ -574,6 +574,10 @@ body:has([data-selbar]) #wm-toasts {
   .cer-views {
     @apply -mt-5 mb-7 text-[13px] text-[var(--color-foreground)]/80;
   }
+  /* Vues de la carte (Task 18), en clair devant le seuil (M .cer-views b). */
+  .cer-views b {
+    @apply font-semibold text-[var(--color-foreground)];
+  }
   /* Ruban « Nouvelle » sur le bord haut de la carte, hors de l'élément qui tourne. */
   .ribbon {
     position: absolute;

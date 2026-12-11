@@ -43,6 +43,8 @@ export type ShopState = {
     battle_quota: FreePro
     sales_detail_days: number
     wb_2500: number
+    // Anti-snipe (wm.config antisnipe, Task 18) : fenêtre et prolongation, en secondes.
+    antisnipe: { window_s: number; extend_s: number }
   }
   me: {
     balance: number

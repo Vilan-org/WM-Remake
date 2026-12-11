@@ -1,6 +1,6 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, hydrated, imageCopy, makePlayer, proposeTrade, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, hydrated, imageCopy, makePlayer, proposeTrade, rewriteShop, routeOnce, sql, test } from './fixtures'
 
 // 60 copies des cartes n° 0001 à 0060 du catalogue de test (L 1–6, UR 7–30, SR 31–60), la plus récente = le plus grand numéro.
 // Tri par rareté : page 1 = L 6…1, UR 30…7, SR 60…41 ; page 2 = SR 40…31, dont n° 0031 en 3 exemplaires.
@@ -712,6 +712,26 @@ test('défausse confirmée dans la modale : un seul « Défausser » à la fois,
   await expect(balance(page)).toHaveText('100 wikibidous')
   expect(sql(`select count(*) from public.user_cards where user_id = :'uid'`, { uid })).toBe('60')
 })
+
+// Anti-snipe chiffré (Task 18, O3) : fenêtre et prolongation lues des règles de la boutique (antisnipe de wm.config), jamais en dur ;
+// la config partagée n'est pas touchée, une réponse réécrite prouve la lecture.
+for (const [rules, text] of [
+  [null, 'Une mise dans les 10 dernières secondes repousse la fin d\'une minute.'],
+  [{ window_s: 30, extend_s: 120 }, 'Une mise dans les 30 dernières secondes repousse la fin de 2 minutes.'],
+] as const) {
+  test(`boîte de vente : « ${text} » après la fin prévue`, async ({ page, login }) => {
+    const { uid } = await login({ balance: 100 })
+    give60(uid)
+    if (rules) await rewriteShop(page, (b) => { b.rules.antisnipe = rules })
+    await page.goto('/collection')
+    await opener(page, 6).click()
+    const dialog = page.getByRole('dialog', { name: title(6) })
+    await dialog.getByRole('button', { name: 'Mettre aux enchères' }).click()
+    const end = dialog.getByText(/^Fin prévue vers \d\d:\d\d\. /)
+    await expect(end).toContainText(text)
+    await expect(end).not.toContainText('dans les dernières secondes')
+  })
+}
 
 // Page d'erreur de la plateforme (délai de la fonction dépassé) : texte brut, aucun JSON.
 // lib/api.ts UNSURE, recopié : les e2e n'importent pas le code de l'app.

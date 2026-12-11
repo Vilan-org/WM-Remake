@@ -237,6 +237,18 @@ from generate_series(1, 3) i`, { uid })
   }
 })
 
+test('axe /pulls, « Ton dernier paquet » (vignettes, « Nouvelle », bilan, lien) — Task 18', async ({ page, login }) => {
+  const { uid } = await login()
+  try {
+    sql(`select wm.draw_cards(:'uid', 5)`, { uid })
+    await page.goto('/pulls')
+    await page.locator('section[data-ready]').filter({ hasText: 'Ton dernier paquet' }).waitFor()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id = :'uid'`, { uid })
+  }
+})
+
 test('axe /pulls, boutique ouverte (offre Pro et paquet de wikibidous)', async ({ page, login }) => {
   const { uid } = await login({ balance: 120 })
   try {

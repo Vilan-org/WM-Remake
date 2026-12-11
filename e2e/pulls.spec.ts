@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect, hydrated, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { formatInt } from '../lib/format.ts'
+import { expect, hydrated, MIN_TARGET, noSideScroll, rewriteShop, routeOnce, sql, test } from './fixtures'
 
 const RARITY_LABEL = '(Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)'
 
@@ -160,7 +161,8 @@ test('commandes de la maquette (E19) : « Suivante », « Encore N cartes » en 
   await expect(page.getByText('Encore 4 cartes', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Encore/ })).toHaveCount(0)
   await expect(ceremony.locator('p.cer-rarity')).toHaveText(new RegExp(`^${RARITY_LABEL}`))
-  await expect(ceremony.locator('p.cer-views')).toHaveText(/^une (C sous|PC dès|R dès|SR dès|UR dès|L dès) \d/)
+  // Vues de la carte (Task 18), puis le seuil de sa rareté.
+  await expect(ceremony.locator('p.cer-views')).toHaveText(/^\d[\d\s]* vues? en 30\sjours · une (C sous|PC dès|R dès|SR dès|UR dès|L dès) \d/)
   const cardTop = (await page.locator('div.animate-card-flip').boundingBox())!.y
   for (const above of [counter(page, 1), ceremony.locator('p.cer-rarity'), ceremony.locator('p.cer-views')]) {
     expect((await above.boundingBox())!.y).toBeLessThan(cardTop)
@@ -558,16 +560,6 @@ const BANNER = 'Avec Pro, un paquet revient toutes les 3 minutes.'
 const shopDialog = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
 const empty = (uid: string) => sql(`update public.profiles set packs_remaining = 0, packs_last_regen_at = now() where id = :'uid'`, { uid })
 const proBlock = (page: Page) => page.getByRole('region', { name: 'Paquet PRO du jour' })
-
-// Réponse réelle de GET /api/shop, réécrite : la config (wm.config) est globale à la base partagée par les workers, jamais touchée ici.
-async function rewriteShop(page: Page, edit: (body: { rules: Record<string, unknown>; me: Record<string, unknown> }) => void) {
-  await page.route('**/api/shop*', async (route) => {
-    const res = await route.fetch()
-    const body = await res.json()
-    edit(body)
-    await route.fulfill({ response: res, json: body })
-  })
-}
 
 // Révélation de n cartes jusqu'au retour aux paquets.
 async function finishReveal(page: Page, n: number) {
@@ -1045,3 +1037,110 @@ test.describe('récapitulatif au bureau large', () => {
     }))).toBe(true)
   })
 })
+
+// --- M6c Task 18 (O3) : vues de la carte au-dessus d'elle, « ×N » du récapitulatif, « Ton dernier paquet » ---
+
+const SEUIL = '(C sous|PC dès|R dès|SR dès|UR dès|L dès) \\d'
+const lastPack = (page: Page) => page.getByRole('region', { name: 'Ton dernier paquet' })
+const LAST_FAILED = 'Ton dernier paquet n\'a pas pu être lu.'
+const isLast = (u: URL) => u.pathname === '/api/packs/last'
+
+test('vues de la carte en tête de la ligne des seuils (nombre en gras, accord), seuil seul sans la donnée', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  let real = 0
+  await rewriteOpen(page, (body) => {
+    const cards = body.cards as { pageviews?: number }[]
+    real = cards[3].pageviews!
+    cards[0].pageviews = 25610
+    cards[1].pageviews = 1
+    delete cards[2].pageviews
+  })
+  await page.goto('/pulls')
+  await openPack(page)
+  const views = page.locator('section.ceremony p.cer-views')
+  await expect(views).toHaveText(new RegExp(`^25\\s610 vues en 30\\sjours · une ${SEUIL}`))
+  await expect(views.locator('b')).toHaveText('25 610')
+  await page.keyboard.press('ArrowRight')
+  await expect(views).toHaveText(new RegExp(`^1 vue en 30\\sjours · une ${SEUIL}`))
+  await page.keyboard.press('ArrowRight')
+  await expect(views).toHaveText(new RegExp(`^une ${SEUIL}`))
+  await expect(views.locator('b')).toHaveCount(0)
+  // Une vraie valeur, par formatInt (milliers en espace fine).
+  await page.keyboard.press('ArrowRight')
+  await expect(views.locator('b')).toHaveText(formatInt(real))
+})
+
+test('récapitulatif : « xN » sur la carte dont plusieurs exemplaires sont possédés après le paquet, rien sur les autres', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await rewriteOpen(page, (body) => {
+    for (const [k, c] of (body.cards as { owned_copies?: number }[]).entries()) c.owned_copies = k === 3 ? 3 : 1
+  })
+  await page.goto('/pulls')
+  await openPack(page)
+  await toRecap(page)
+  const items = recapOf(page).getByRole('list', { name: 'Les 5 cartes du paquet, dans l\'ordre de l\'ouverture' }).getByRole('listitem')
+  await expect(items.nth(3)).toContainText('x3')
+  await expect(recapOf(page).getByText(/^x\d+$/)).toHaveCount(1)
+})
+
+test('« Ton dernier paquet » : absent avant tout paquet ; après une ouverture, ses cartes dans l\'ordre, « Nouvelle », bilan et lien ; gardé au rechargement', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  const first = page.waitForResponse((r) => isLast(new URL(r.url())))
+  await page.goto('/pulls')
+  expect((await first).status()).toBe(200)
+  await expect(lastPack(page)).toHaveCount(0)
+  const opened = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/packs/open')
+  await openPack(page)
+  const { cards } = await (await opened).json() as { cards: { wikipedia_title: string; rarity: string; is_new: boolean }[] }
+  await toRecap(page)
+  await page.getByRole('button', { name: 'Retour aux paquets' }).click()
+  const labels: Record<string, string> = { L: 'Légendaire', UR: 'Ultra rare', SR: 'Super rare', R: 'Rare', PC: 'Peu commune', C: 'Commune' }
+  const names: Record<string, string> = { L: 'légendaire', UR: 'ultra rare', SR: 'super rare', R: 'rare', PC: 'peu commune', C: 'commune' }
+  const tally = Object.keys(labels).map((code) => [code, cards.filter((c) => c.rarity === code).length] as const).filter(([, n]) => n > 0)
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    const panel = lastPack(page)
+    await expect(panel).toHaveAttribute('data-ready', '')
+    await expect(panel.locator('.panel-h small')).toHaveText(/^(à l'instant|il y a \d+\smin)$/)
+    // Une vignette (role=img, nommée « titre, rareté ») par carte ; l'emblème d'une carte sans image est un img dans la vignette.
+    const items = panel.getByRole('listitem')
+    await expect(items).toHaveCount(5)
+    for (const [k, c] of cards.entries()) await expect(items.nth(k).getByRole('img').first()).toHaveAccessibleName(`${c.wikipedia_title}, ${labels[c.rarity]}`)
+    await expect(panel.getByText('Nouvelle', { exact: true })).toHaveCount(cards.filter((c) => c.is_new).length)
+    await expect(panel.getByText(tally.map(([code, n]) => `${n} ${code}`).join(' · '), { exact: true })).toBeVisible()
+    await expect(panel.getByText(tally.map(([code, n]) => `${n} ${names[code]}${n > 1 ? 's' : ''}`).join(', '), { exact: true })).toBeAttached()
+    await expect(panel.getByRole('link', { name: 'Voir dans la collection' })).toHaveAttribute('href', '/collection')
+  }
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`« Ton dernier paquet » en échec (${label}) : message et « Réessayer », puis le paquet ; le focus ne tombe pas sur body`, async ({ page, login }) => {
+    const { uid } = await login({ humanVerified: true })
+    sql(`select wm.draw_cards(:'uid', 5)`, { uid })
+    await routeOnce(page, (u) => isLast(u), (r) => r.fulfill(reply))
+    await page.goto('/pulls')
+    const panel = lastPack(page)
+    await expect(panel.getByRole('alert')).toHaveText(LAST_FAILED)
+    await expect(panel).toHaveAttribute('data-ready', '')
+    await panel.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(panel.getByRole('listitem')).toHaveCount(5)
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  })
+}
+
+test.describe('« Ton dernier paquet » au téléphone', () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
+  test('paquet de 15 cartes : trois rangées de cinq, aucun défilement en largeur, lien à 44 px', async ({ page, login }) => {
+    const { uid } = await login({ humanVerified: true })
+    sql(`select wm.draw_cards(:'uid', 15)`, { uid })
+    await page.goto('/pulls')
+    const panel = lastPack(page)
+    await expect(panel.getByRole('listitem')).toHaveCount(15)
+    const rows = await panel.getByRole('listitem').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
+    expect(rows).toBe(3)
+    await noSideScroll(page)
+    expect((await panel.getByRole('link', { name: 'Voir dans la collection' }).boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
+  })
+})
+

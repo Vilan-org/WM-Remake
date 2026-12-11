@@ -483,7 +483,8 @@ test('détail : h1, mise préremplie à 10, « Miser » → toast, « Mise actue
   await expect(priceRow(page)).toHaveText(/^Mise de départ\s*10\b/)
   await expect(priceRow(page).locator('xpath=following-sibling::p')).toHaveText('Aucune mise')
   await expect(page.locator('main p').filter({ hasText: /^fin à \d\d:\d\d$/ })).toBeVisible()
-  await expect(page.locator('main').getByText('Une mise dans les dernières secondes repousse la fin.', { exact: true })).toBeVisible()
+  // Durées de l'anti-snipe lues des règles de la boutique (Task 18, O3), valeurs de wm.config.
+  await expect(page.locator('main').getByText('Une mise dans les 10 dernières secondes repousse la fin d\'une minute.', { exact: true })).toBeVisible()
   await expect(page.getByText('Ton solde\u00a0: 100\u202fW. 10\u202fW y seront réservés (il te restera 90\u202fW), puis rendus si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
   await expect(page.getByText('Minimum 10\u202fW\u00a0: la mise de départ.', { exact: true })).toBeVisible()
   // Le montant saisi change la réserve annoncée.

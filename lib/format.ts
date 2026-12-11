@@ -87,6 +87,16 @@ export const cartes = (n: number): string => `${formatInt(n)} ${carteWord(n)}`
 export const every = (s: number): string =>
   s % 60 !== 0 ? `toutes les ${formatInt(s)} secondes` : s === 60 ? 'toutes les minutes' : `toutes les ${formatInt(s / 60)} minutes`
 
+// Anti-snipe (antisnipe de wm.config, rules de la boutique, Task 18) : « Une mise dans les 10 dernières secondes repousse la fin d'une
+// minute. » ; boîte de vente et note de l'enchère. Règle absente ou illisible (boutique pas lue, en échec) : la phrase sans chiffre.
+export function antisnipe(a?: { window_s: number; extend_s: number } | null): string {
+  if (!Number.isInteger(a?.window_s) || !Number.isInteger(a?.extend_s)) return 'Une mise dans les dernières secondes repousse la fin.'
+  const { window_s: w, extend_s: e } = a!
+  const within = w > 1 ? `les ${formatInt(w)} dernières secondes` : 'la dernière seconde'
+  const by = e % 60 ? (e > 1 ? `de ${formatInt(e)} secondes` : 'd\'une seconde') : e === 60 ? 'd\'une minute' : `de ${formatInt(e / 60)} minutes`
+  return `Une mise dans ${within} repousse la fin ${by}.`
+}
+
 // Typographie française (V11) des textes venus du serveur, à l'affichage : l'espace normale juste devant ; ! ? devient une
 // espace fine insécable, celle devant : une insécable ; rien n'est ajouté (« 12:30 », adresses intactes), idempotente.
 // Seul utilitaire de typographie de l'app : jamais sur un texte libre de joueur ni sur le JSON d'une route.

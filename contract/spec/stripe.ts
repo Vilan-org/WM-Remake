@@ -18,7 +18,7 @@ const FreePro = z.strictObject({ free: z.int(), pro: z.int() })
 const ShopState = z.strictObject({
   rules: z.strictObject({
     pack_size: z.int(), pack_period_s: FreePro, pro_daily_size: z.int(), max_concurrent_auctions: FreePro, battle_quota: FreePro,
-    sales_detail_days: z.int(), wb_2500: z.int(),
+    sales_detail_days: z.int(), wb_2500: z.int(), antisnipe: z.strictObject({ window_s: z.int(), extend_s: z.int() }),
   }),
   me: z.strictObject({
     balance: z.int(), is_pro: z.boolean(), is_vip: z.boolean(), pack_cap: z.int(), has_customer: z.boolean(),

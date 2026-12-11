@@ -107,6 +107,17 @@ export async function routeOnce(page: Page, url: Parameters<Page['route']>[0], h
   })
 }
 
+// Réponse réelle de GET /api/shop, réécrite : la config (wm.config) est globale à la base partagée par les workers, jamais touchée ici.
+// Paquets (règles de l'aide, offre Pro), boîte de vente (anti-snipe).
+export async function rewriteShop(page: Page, edit: (body: { rules: Record<string, unknown>; me: Record<string, unknown> }) => void): Promise<void> {
+  await page.route('**/api/shop*', async (route) => {
+    const res = await route.fetch()
+    const body = await res.json()
+    edit(body)
+    await route.fulfill({ response: res, json: body })
+  })
+}
+
 // login() crée un joueur neuf (makeUser) et pose son cookie de session : aucun état partagé entre tests ni workers.
 export const test = base.extend<{ login: (opts?: Parameters<typeof makeUser>[1]) => Promise<User> }>({
   login: async ({ context, baseURL }, provide) => {
