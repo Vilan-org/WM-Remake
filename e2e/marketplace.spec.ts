@@ -145,6 +145,8 @@ test('51 enchères d\'une carte : 50 tuiles du contrat, puis 51 après « Charge
   // Ajoutées au DOM : les 50 premières tuiles sont les mêmes nœuds.
   await expect(page.locator('[data-e2e-first]')).toHaveCount(50)
   await expect(more).toHaveCount(0)
+  // Le bouton parti avec la dernière page : le focus sur la première enchère ajoutée, jamais sur body.
+  await expect(tile(page, ids[0]).locator(':scope > a')).toBeFocused()
   await expect(tiles(page).locator(':scope > a.card-frame.block.p-3[href^="/marketplace/"]')).toHaveCount(51)
   await expect(tiles(page).locator('time[datetime].text-amber-600.tabular-nums')).toHaveCount(51)
   await expect(tiles(page).locator('p.truncate')).toHaveText(Array(51).fill(/^Vendu par zz_/))
@@ -270,7 +272,58 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
   await expect(tile(page, beaten)).toContainText('Surenchéri')
   await expect(tile(page, own)).not.toContainText(/En tête|Surenchéri/)
   await expect(tile(page, other)).not.toContainText('Ta mise')
+
+  // Surenchéri pendant la visite : mes mises relues avec la liste de Parcourir ; ruban, réservés et alerte suivent le prix relu.
+  sql(`select from wm.place_bid(:'rival', :'other', 120) \\g /dev/null`, { rival: rival.uid, other })
+  // Liste en cache jusqu'à 3 s : relue jusqu'à ce que ruban et prix aient suivi tous deux.
+  await rereadUntil(page, () => tile(page, other).innerText(), /Surenchéri[\s\S]*Mise actuelle\s+120/)
+  await expect(tile(page, other)).not.toContainText('En tête')
+  await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 2 où tu es surenchéri' })).toBeVisible()
+  await expect(page.locator('main').getByText('disponibles', { exact: true })).toBeVisible()
 })
+
+// Lecture de la liste en échec (règle 12) : Parcourir, puis un onglet du joueur. data-ready posé en échec ; « Réessayer » de nouveau en échec
+// rend le focus au bouton revenu, puis réussi à la première enchère ou à l'état vide ; un 200 illisible de « ?mine=1 » ne vide pas les
+// compteurs ni le quota.
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`liste en échec (${label}) : message en alerte et « Réessayer », le focus au bouton revenu puis à l'enchère ; « Mes ventes » de même, compteurs gardés`, async ({ page, login }) => {
+    trash.uids.push((await login()).uid)
+    const t = title()
+    const { ids: [id] } = listAuctions(1, t)
+    // Deux échecs de suite sur la recherche du test : le dernier routeOnce posé répond le premier, puis l'autre.
+    let fails = 0
+    const fail = (r: Route) => {
+      fails++
+      return r.fulfill(reply)
+    }
+    const browse = (u: URL) => u.pathname === '/api/marketplace' && u.searchParams.get('q') === t
+    await routeOnce(page, browse, fail)
+    await routeOnce(page, browse, fail)
+    await search(page, t)
+    const list = page.locator('main [data-ready]').filter({ visible: true })
+    await expect(list.getByRole('alert')).toHaveText('Les enchères n\'ont pas pu être chargées.')
+    await expect(tiles(page)).toHaveCount(0)
+    const retry = list.getByRole('button', { name: 'Réessayer' })
+    await retry.click()
+    await expect.poll(() => fails).toBe(2)
+    await expect(list.getByRole('alert')).toHaveText('Les enchères n\'ont pas pu être chargées.')
+    await expect(retry).toBeFocused()
+    await retry.click()
+    await expect(tile(page, id).locator(':scope > a')).toBeFocused()
+    await expect(list.getByRole('alert')).toHaveCount(0)
+
+    await routeOnce(page, (u) => u.pathname === '/api/marketplace' && u.searchParams.has('mine'), fail)
+    const tablist = page.getByRole('tablist', { name: 'Vues du marché' })
+    await tablist.getByRole('tab', { name: 'Mes ventes 0 / 5' }).click()
+    await expect.poll(() => fails).toBe(3)
+    await expect(list.getByRole('alert')).toHaveText('Les enchères n\'ont pas pu être chargées.')
+    await expect(tablist.getByRole('tab', { name: 'Mes ventes 0 / 5' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('region', { name: 'Ventes simultanées' })).toContainText('0 / 5 ventes en cours')
+    await list.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(page.getByText('Tu n\'as aucune vente en cours.', { exact: true })).toBeFocused()
+    await expect(page.locator('body')).not.toBeFocused()
+  })
+}
 
 test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban « Gagnée » ; « Historique » en lignes : « Vendue » et l\'acheteur, « Retirée », « Invendue »', async ({ page, login }) => {
   const me = await login()

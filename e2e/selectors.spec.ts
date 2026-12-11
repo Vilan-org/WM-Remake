@@ -221,6 +221,8 @@ test.describe('R§6.8', () => {
     await expect(tile.locator(':scope > a.card-frame.block.p-3')).toHaveAttribute('href', `/marketplace/${id}`)
     await expect(tile.locator('a time[datetime].text-amber-600.tabular-nums')).toHaveCount(1)
     await expect(tile.locator('a p.truncate')).toHaveText(`Vendu par ${seller.username}`)
+    // Texte rendu, tel que le lit une extension (innerText, sans normalisation des espaces ni des sauts de ligne).
+    expect(await tile.locator('a p.truncate').innerText()).toBe(`Vendu par ${seller.username}`)
   })
 
   test('offres d\'échange : bouton nommé avec time[datetime], flèche, puces de rareté, couleur de chaque statut ; onglet actif', async ({ page, login }) => {

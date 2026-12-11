@@ -5,6 +5,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createTag } from '@/components/card/TagPicker'
 import { Gain } from '@/components/ui/Badge'
 import { danger as dangerBase, ghost as ghostBase } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
@@ -36,7 +37,7 @@ const ghost = `${ghostBase} gap-1.5`
 const primary = 'inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-not-allowed aria-disabled:opacity-80'
 // Étiquettes au téléphone : seconde rangée, moitié de largeur chacune, sans icône (M .selbar .sel-acts).
 const tagAction = 'justify-center max-sm:order-1 max-sm:flex-1 max-sm:px-2'
-const field = 'w-full min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
+const field = `${control} w-full`
 // Irréversible : rouge plein, distinct d'« Annuler » (texte blanc ≥ 4,5:1 au repos, au survol et en cours, lib/contrast.test.ts).
 const danger = `${dangerBase} gap-1.5`
 const tagsError = <p role="alert" className="text-sm text-red-400">Tes étiquettes n&apos;ont pas pu être chargées.</p>

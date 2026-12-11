@@ -14,7 +14,7 @@ import { auctionFace, type Auction } from './types'
 // sur green-400, /80 sur surface claire (le neutre de Badge) ; une enchère perdue est terminée : dans « Mes enchères », elle passe en ligne.
 const STATE = {
   leading: ['En tête', Crown, '', 'border-[var(--color-accent)]/60'],
-  outbid: ['Surenchéri', TriangleAlert, 'bg-red-400 text-[#2b0606]', 'border-red-400/60'],
+  outbid: ['Surenchéri', TriangleAlert, 'bg-red-400 text-[var(--color-alert-foreground)]', 'border-red-400/60'],
   won: ['Gagnée', Check, 'bg-green-400', 'border-green-400/35'],
   lost: ['Perdue', X, 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/80', ''],
 } as const
@@ -30,8 +30,8 @@ function outcome(a: Auction): [string, string?] | null {
 
 // DOM du contrat (R§6.8, M3-24) : div#marketplace-auction-<id> > a.card-frame.block.p-3, rendu dans la seule liste de l'onglet visible (M3-2).
 // Aucun contrôle dans le lien (P30) : ni owned (étoile des favoris), ni onClick sur Card ; *:cursor-pointer! couvre son curseur inline.
-// Dessin « jeu » (M .mk-tile) : ruban d'état, mise et durée (dl), « Ta mise » dans « Mes enchères », vendeur sur deux lignes à côté de son
-// initiale (son avatar : Task 22, O6). Sous sm, la carte touche la tuile : deux tuiles par rangée dès 360 px (carte de 43vw, R§6.4).
+// Dessin « jeu » (M .mk-tile) : ruban d'état, mise et durée (dl), « Ta mise » dans « Mes enchères », vendeur à côté de son initiale (son
+// avatar : Task 22, O6). Sous sm, la carte touche la tuile : deux tuiles par rangée dès 360 px (carte de 43vw, R§6.4).
 export function AuctionTile({ auction: a }: { auction: Auction }) {
   const state = a.my_state && STATE[a.my_state]
   const Icon = state && state[1]
@@ -77,8 +77,9 @@ export function AuctionTile({ auction: a }: { auction: Auction }) {
           )}
           <div className="flex min-h-7 items-center gap-1.5">
             <Avatar url={null} name={a.seller.username} size="xs" />
+            {/* Une seule ligne (la maquette .mk-who2 cède au contrat R§6.8) : innerText, et pas seulement textContent, reste « Vendu par X ». */}
             <p className="truncate min-w-0 flex-1 text-[12.5px] leading-tight font-semibold">
-              <span className={`block text-[11.5px] font-normal ${label}`}>Vendu par </span>
+              <span className={`text-[11.5px] font-normal ${label}`}>Vendu par </span>
               {a.seller.username}
             </p>
           </div>

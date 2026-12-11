@@ -229,7 +229,7 @@ describe('page du marché', () => {
   // panneau), emplacements libres (/70 sur la page).
   it.each([
     ['ruban « En tête », encre sur émeraude', '--color-accent-foreground', '--color-accent'],
-    ['ruban « Surenchéri », encre sur red-400', '#2b0606', '#ff6467'],
+    ['ruban « Surenchéri », encre sur red-400', '--color-alert-foreground', '#ff6467'],
     ['ruban « Gagnée », encre sur green-400', '--color-accent-foreground', '#05df72'],
     ['ruban « Perdue », /80 sur surface claire', fg(0.8, '--color-surface-light'), '--color-surface-light'],
     ['message du quota, /80 sur le panneau', fg(0.8, '--color-surface'), '--color-surface'],
@@ -354,7 +354,7 @@ describe('arène de bataille', () => {
     ['pastille fausse, red-300 sur red-400 à 15 %', '#ffa2a2', tint('#ff6467', 0.15)],
     ['pastille en cours, émeraude clair sur émeraude à 15 %', resolve('--color-accent-light'), tint(resolve('--color-accent'), 0.15)],
     ['lettre juste, encre sur green-400', '#062b1e', '#05df72'],
-    ['lettre fausse, encre sur red-400', '#2b0606', '#ff6467'],
+    ['lettre fausse, encre sur red-400', resolve('--color-alert-foreground'), '#ff6467'],
     ['tuile éteinte et carte libre, /70 sur surface claire à 40 %', over(resolve('--color-foreground'), 0.7, light(0.4)), light(0.4)],
     ['coût d\'une erreur, red-300 sur surface claire à 50 %', '#ffa2a2', light(0.5)],
     ['coût d\'une erreur, red-300 sur la carte cochée (émeraude à 10 %)', '#ffa2a2', tint(resolve('--color-accent'), 0.1)],

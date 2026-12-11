@@ -45,8 +45,10 @@ describe('AuctionTile (DOM du contrat, R§6.8)', () => {
     const h = html()
     expect(h).toContain('Durée')
     expect(h.toLowerCase()).toContain(`<time datetime="${END.toLowerCase()}" class="text-amber-600 tabular-nums">`)
-    // « Vendu par » au-dessus du pseudo (M .mk-who2) : le texte du p.truncate reste « Vendu par Alice » ; l'initiale à côté, décorative.
-    expect(h).toMatch(/<p class="truncate\b[^"]*"><span [^>]*>Vendu par <\/span>Alice<\/p>/)
+    // « Vendu par » plus petit, sur la même ligne que le pseudo : aucune boîte de bloc dans le p.truncate, dont le texte (innerText compris,
+    // e2e/selectors.spec.ts) reste « Vendu par Alice » ; l'initiale à côté, décorative.
+    expect(h).toMatch(/<p class="truncate\b[^"]*"><span class="[^"]*">Vendu par <\/span>Alice<\/p>/)
+    expect(h).not.toMatch(/<p class="truncate\b[^"]*"><span class="[^"]*\b(block|flex|grid)\b/)
     expect(h).toMatch(/<span aria-hidden="true" [^>]*>A<\/span><p class="truncate\b/)
   })
 

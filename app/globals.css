@@ -24,6 +24,8 @@
   /* Interface « jeu » (M6c) : relief du bouton play, montants en pièce. */
   --color-accent-edge: #1a8a61;
   --color-coin: #fcd34d;
+  /* Encre posée sur red-400 (lettre fausse du quiz, ruban « Surenchéri » du marché). */
+  --color-alert-foreground: #2b0606;
 
   --color-rarity-c: #b8f2d5;
   --color-rarity-pc: #b1cff2;
@@ -1159,7 +1161,7 @@ main :has(> section.ceremony) > :has(> h1) {
     @apply bg-green-400 text-[#062b1e];
   }
   .opt.wrong .opt-l {
-    @apply bg-red-400 text-[#2b0606];
+    @apply bg-red-400 text-[var(--color-alert-foreground)];
   }
 }
 

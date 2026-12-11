@@ -1,5 +1,6 @@
 // Champs de saisie (M .search, .selectw) : contour blanc cassé à 40 % (≥ 3:1), surface claire, 44 px au moins.
-// control : un champ ou une liste seuls (recherche et tri de la Collection et du catalogue).
+// control : un champ ou une liste seuls (recherche et tri de la Collection et du catalogue ; pleine largeur dans les formulaires de la barre
+// de sélection et de la création de guilde).
 export const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
 // fieldBox : le même cadre autour d'une icône (ou d'un avatar) et de son champ, fieldInput ; l'anneau de focus est celui du cadre.
 export const fieldBox = 'flex h-[46px] min-w-0 items-center gap-2 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-accent)]'

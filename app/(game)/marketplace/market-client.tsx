@@ -3,6 +3,7 @@
 import { ArrowDownWideNarrow, BookOpen, ChevronDown, Clock, Gavel, Plus, Search, Sparkles, Timer, TriangleAlert, Trophy, X, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { SIZES } from '@/components/card/sizes'
 import { AuctionRow, AuctionTile } from '@/components/market/AuctionTile'
 import { appendPage, mergeReread, type List, type Page } from '@/components/market/pages'
 import type { Auction, MineLists } from '@/components/market/types'
@@ -42,7 +43,12 @@ const LINKS = '[id^="marketplace-auction-"] > a'
 // Refus du serveur à la mise en vente (wm.create_auction, 409), dit à l'avance (M marche--quota).
 const limit = (max: number) => `Limite de ${formatInt(max)} enchères actives atteinte.`
 
-const readMine = (page: number) => api<MineLists>(`/api/marketplace?mine=1&page=${page}`)
+// Un 200 illisible (corps null) est un échec (règle 12) : jamais posé dans mine, dont les compteurs d'avant restent.
+const readMine = async (page: number) => {
+  const r = await api<MineLists | null>(`/api/marketplace?mine=1&page=${page}`)
+  if (!r?.counts) throw new Error('Réponse illisible')
+  return r
+}
 
 // /marketplace (M3-24, M6c : M marche) : en-tête avec solde et « Vendre une carte », onglets comptés, et la liste de l'onglet visible,
 // seule montée (M3-2).
@@ -51,7 +57,7 @@ export function MarketClient() {
   const id = useId()
   const { state: shop, failed: shopFailed } = useShop()
   const [tab, setTab] = useState<Tab>('browse')
-  // Compteurs des onglets, quota, mes mises : page 1 de ?mine=1 (les listes du joueur la relisent aussi).
+  // Compteurs des onglets, quota, mes mises : page 1 de ?mine=1, relue avec la page 1 de la liste visible (Parcourir ou onglet du joueur).
   const [mine, setMine] = useState<MineLists | null>(null)
   const [q, setQ] = useState('')
   const [text, setText] = useState('')
@@ -63,10 +69,6 @@ export function MarketClient() {
   // « Parcourir le marché » d'un état vide disparaît avec son panneau : l'onglet choisi prend le focus une fois rendu (règle 11).
   const toTab = useRef(false)
 
-  // Relus à chaque affichage (Activity compris, comme collection-client.tsx), sans polling : seules les actions du joueur ou un règlement
-  // les changent. Sur un onglet du joueur, sa propre lecture de la page 1 les met aussi à jour. Échec : ceux d'avant restent.
-  const onShow = useEffectEvent(() => readMine(1).then(setMine, () => {}))
-  useEffect(() => void onShow(), [])
   useEffect(() => {
     if (!toTab.current) return
     toTab.current = false
@@ -77,8 +79,13 @@ export function MarketClient() {
   if (q) sp.set('q', q)
   for (const r of rarity) sp.append('rarity', r)
   const query = sp.toString()
+  // Page 1 (à chaque affichage et relecture, Activity comprise) : mes mises relues avec elle, sinon un ruban « En tête » contredirait le prix
+  // relu de sa tuile, et réservés et alerte resteraient ceux de l'arrivée. Leur échec ne fait pas échouer la liste : celles d'avant restent.
   const loadBrowse = async (page: number): Promise<Page> => {
-    const r = await api<{ auctions: Auction[]; hasMore: boolean }>(`/api/marketplace?${query}&page=${page}`)
+    const [r] = await Promise.all([
+      api<{ auctions: Auction[]; hasMore: boolean }>(`/api/marketplace?${query}&page=${page}`),
+      page === 1 && readMine(1).then(setMine, () => {}),
+    ])
     return { items: r.auctions, more: r.hasMore }
   }
   // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17). Gagnées :
@@ -288,12 +295,10 @@ function Quota({ mine: { sellingCount: n, maxConcurrentAuctions: max } }: { mine
         {' '}
         <span className="text-[var(--color-foreground)]/70">ventes en cours</span>
       </p>
-      <div data-quota-bar aria-hidden="true" className="flex min-w-40 flex-1 gap-1.5 md:max-w-80">
+      {/* Jauge à segments du stock de paquets (.stock-segs, .on) ; au quota, rouges (utilitaire, sur la classe de composant), libres cerclés. */}
+      <div data-quota-bar aria-hidden="true" className="stock-segs min-w-40 flex-1 md:max-w-80">
         {Array.from({ length: max }, (_, i) => (
-          <span
-            key={i}
-            className={`h-2.5 flex-1 rounded-full ${i < n ? (full ? 'bg-red-400' : 'bg-[var(--color-accent)]') : 'bg-[var(--color-surface-light)] inset-ring inset-ring-[var(--color-border)]'}`}
-          />
+          <span key={i} className={i >= n ? 'inset-ring inset-ring-[var(--color-border)]' : full ? 'on bg-red-400' : 'on'} />
         ))}
       </div>
       {upsell && (
@@ -321,11 +326,11 @@ function Quota({ mine: { sellingCount: n, maxConcurrentAuctions: max } }: { mine
   )
 }
 
-// Emplacements libres (M .mk-slot), vers la collection d'où part la mise en vente : une tuile chacun, de la largeur d'une tuile d'enchère
-// (carte de la grille, p-3 et bordure) ; au téléphone, une seule ligne qui les compte. Des liens, enfants de la grille après les tuiles :
-// hors de div[id^="marketplace-auction-"] (R§6.8).
+// Emplacements libres (M .mk-slot), vers la collection d'où part la mise en vente : une tuile chacun, au cadre d'une tuile d'enchère
+// (bordure, p-3, contenu à la taille de la carte de grille : SIZES) ; au téléphone, une seule ligne qui les compte. Des liens, enfants de la
+// grille après les tuiles : hors de div[id^="marketplace-auction-"] (R§6.8).
 function Slots({ n }: { n: number }) {
-  const slot = 'items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[var(--color-foreground)]/30 p-4 text-[var(--color-foreground)]/70 transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent)]/5 hover:text-[var(--color-foreground)]'
+  const slot = 'grid items-center rounded-2xl border border-dashed border-[var(--color-foreground)]/30 text-[var(--color-foreground)]/70 transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent)]/5 hover:text-[var(--color-foreground)]'
   const icon = (
     <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[var(--color-accent)]/10 text-[var(--color-accent-light)] max-sm:row-span-2">
       <Plus className="size-6" />
@@ -342,11 +347,11 @@ function Slots({ n }: { n: number }) {
   return (
     <>
       {Array.from({ length: n }, (_, i) => (
-        <Link key={i} href="/collection" className={`${slot} grid min-h-40 w-[calc(clamp(8.4rem,43vw,10rem)+26px)] content-center justify-items-center text-center max-sm:hidden`}>
-          {body('Emplacement libre')}
+        <Link key={i} href="/collection" className={`${slot} place-content-center p-3 max-sm:hidden`}>
+          <span className={`${SIZES.grid.root} grid content-center justify-items-center gap-2 text-center`}>{body('Emplacement libre')}</span>
         </Link>
       ))}
-      <Link href="/collection" className={`${slot} grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-0.5 text-left sm:hidden`}>
+      <Link href="/collection" className={`${slot} w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-0.5 p-4 text-left sm:hidden`}>
         {body(`${formatInt(n)} emplacement${s} libre${s}`)}
       </Link>
     </>
@@ -374,9 +379,9 @@ function AuctionList({ load, empty, states, rows, extra }: {
   const emptyState = useRef<HTMLParagraphElement>(null)
   // « Réessayer » en cours : un second clic ne relance rien.
   const retrying = useRef(false)
-  // Rang de l'enchère à focaliser si l'élément focalisé disparaît (« Charger la suite » à la dernière page, « Réessayer », ou une enchère
-  // et « Charger la suite » retirés par une relecture) : jamais le focus sur body.
-  const refocus = useRef<number | null>(null)
+  // Enchère à focaliser si l'élément focalisé disparaît (« Charger la suite » à la dernière page, « Réessayer », ou une enchère et « Charger
+  // la suite » retirés par une relecture) : son rang dans le DOM, ou son id (première de la page ajoutée) ; jamais le focus sur body.
+  const refocus = useRef<number | string | null>(null)
 
   const reread = () => {
     const n = data?.pages ?? 1
@@ -406,8 +411,10 @@ function AuctionList({ load, empty, states, rows, extra }: {
     setBusy(true)
     try {
       const p = await load(n + 1)
-      // Posé seulement maintenant : une relecture rendue entre-temps l'aurait consommé, bouton encore là.
-      refocus.current = first
+      // Posé seulement maintenant : une relecture rendue entre-temps l'aurait consommé, bouton encore là. Par id : dans « Mes enchères »,
+      // tuiles en cours puis lignes terminées, le rang du DOM ne suit pas l'ordre des données.
+      const known = new Set(data.items.map((a) => a.id))
+      refocus.current = p.items.find((a) => !known.has(a.id))?.id ?? first
       setData((d) => appendPage(d, n, p))
     } catch (e) {
       toast(userMessage(e, 'La suite n\'a pas pu être chargée.'))
@@ -415,14 +422,20 @@ function AuctionList({ load, empty, states, rows, extra }: {
     setBusy(false)
   }
 
-  // Liste arrivée : l'enchère i (la dernière au-delà), ou l'état vide ; « Réessayer » de nouveau en échec : le bouton revenu.
+  // Liste arrivée : l'enchère de rang i (la dernière au-delà) ou d'id i, ou l'état vide ; « Réessayer » de nouveau en échec : le bouton revenu.
   useEffect(() => {
     const i = refocus.current
     if (i === null || (!data && !failed)) return
     refocus.current = null
     if (document.activeElement !== document.body) return
-    if (data) (list.current?.querySelectorAll<HTMLElement>(LINKS)[Math.min(i, data.items.length - 1)] ?? emptyState.current)?.focus()
-    else retryButton.current?.focus()
+    if (!data) {
+      retryButton.current?.focus()
+      return
+    }
+    const links = list.current?.querySelectorAll<HTMLElement>(LINKS)
+    const el = typeof i === 'string' ? list.current?.querySelector<HTMLElement>(`[id="marketplace-auction-${i}"] > a`) : links?.[Math.min(i, data.items.length - 1)]
+    const target = el ?? links?.[0] ?? emptyState.current
+    target?.focus()
   }, [data, failed])
 
   // Le chargement s'affiche pendant la relance ; un nouvel échec remonte une région role=alert neuve, donc relue.

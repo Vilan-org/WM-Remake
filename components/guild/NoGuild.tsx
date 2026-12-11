@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ghost, primary } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { Section } from '@/components/ui/Section'
 import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatShortDate } from '@/lib/format'
 import { isGuildState, keepOnly, type GuildInvite, type GuildState } from './types'
 
-const field = 'w-full min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2 text-sm read-only:opacity-80'
+const field = `${control} w-full py-2 read-only:opacity-80`
 const counter = 'text-xs text-[var(--color-foreground)]/70'
 
 // Vue sans guilde : invitations reçues (Rejoindre, Refuser) et formulaire de création. Une écriture à la fois (aria-disabled, jamais disabled) ;
