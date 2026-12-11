@@ -1,16 +1,17 @@
 'use client'
 
-import { Check, ExternalLink, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { SECTIONS } from '@/components/settings/sections'
-import { proPerks } from '@/components/shop/ShopOffers'
+import { PortalButton, ProPerks, ProPrice } from '@/components/shop/ShopOffers'
 import { useShop } from '@/components/shop/ShopProvider'
-import { line, proLine } from '@/components/ui/button'
+import { proLine } from '@/components/ui/button'
+import { proPanel } from '@/components/ui/panel'
 import { Loading } from '@/components/ui/Loading'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { api, userMessage } from '@/lib/api'
-import { formatPrice, liveSubscription, PORTAL_FAILED, SHOP, stripeUrl, type ShopState } from '@/lib/shop'
+import { liveSubscription, PORTAL_FAILED, stripeUrl, type ShopState } from '@/lib/shop'
 
 type Me = ShopState['me']
 
@@ -43,7 +44,8 @@ export function statusText(me: Me): string {
 }
 
 // « Abonnement » de /settings : statut lu de /api/shop (lecture propre à la section, relue au retour du Portail), Portail de Stripe (G21).
-// Bloc violet de la boutique (M .set-pro .shop-pro) : prix, statut, avantages lus des règles de la coquille (proPerks de la boutique), actions.
+// Bloc violet de la boutique (M .set-pro .shop-pro : proPanel) : statut, prix, avantages lus des règles de la coquille, Portail, partagés
+// avec la boutique (ShopOffers).
 export function Subscription() {
   const { openShop, state } = useShop()
   // null : en lecture ; false : lecture en échec.
@@ -115,21 +117,13 @@ export function Subscription() {
       ) : me === false ? (
         <ReadError onRetry={retry}>Ton abonnement n&apos;a pas pu être chargé.</ReadError>
       ) : (
-        <div className="space-y-3.5 rounded-2xl border border-violet-400/40 bg-violet-500/10 p-4 max-md:p-3.5">
+        <div className={proPanel}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <ProBadge />
             <p className="text-sm font-semibold">{statusText(me)}</p>
-            <p className="ml-auto text-sm text-[var(--color-foreground)]/70">
-              <span className="font-[family-name:var(--font-heading)] text-lg font-extrabold text-[var(--color-foreground)]">{formatPrice(SHOP.pro_monthly.cents)}</span> par mois
-            </p>
+            <ProPrice />
           </div>
-          {state && (
-            <ul className="grid gap-x-6 gap-y-1.5 text-sm md:grid-cols-2">
-              {proPerks(state.rules).map((p) => (
-                <li key={p} className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-violet-300" />{p}</li>
-              ))}
-            </ul>
-          )}
+          {state && <ProPerks rules={state.rules} />}
           {(offer || me.has_customer) && (
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
               {offer && (
@@ -138,12 +132,7 @@ export function Subscription() {
                   Voir l&apos;abonnement
                 </button>
               )}
-              {me.has_customer && (
-                <button type="button" aria-disabled={busy || undefined} onClick={() => void portal()} className={`${line} bg-black/30`}>
-                  <ExternalLink aria-hidden="true" className="size-[18px] shrink-0" />
-                  Gérer mon abonnement
-                </button>
-              )}
+              {me.has_customer && <PortalButton off={busy} onClick={() => void portal()} />}
               <p className="flex-[1_1_260px] text-[13px] text-[var(--color-foreground)]/70">
                 {me.has_customer ? 'Factures, moyen de paiement et résiliation\u00a0: sur la page sécurisée de Stripe.' : 'Paiement par carte, via Stripe.'}
               </p>

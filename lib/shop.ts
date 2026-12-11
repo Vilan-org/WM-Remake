@@ -1,7 +1,10 @@
+// Relatif, extension comprise : contract/stripe-events.ts et les scripts l'importent sous Node, sans l'alias @/ (allowImportingTsExtensions).
+import { formatInt } from './format.ts'
+
 // Catalogue d'affichage (G6), sans server-only : la boutique l'importe côté client. Les montants facturés sont ceux des Prices Stripe.
 export const SHOP = {
   pro_monthly: { label: 'Abonnement Pro', mode: 'subscription', cents: 999, currency: 'CAD', interval: 'month', priceEnv: 'STRIPE_PRICE_PRO_MONTHLY' },
-  wb_2500: { label: '2 500 wikibidous', mode: 'payment', cents: 499, currency: 'CAD', wb: 2500, priceEnv: 'STRIPE_PRICE_WB_2500' },
+  wb_2500: { label: `${formatInt(2500)} wikibidous`, mode: 'payment', cents: 499, currency: 'CAD', wb: 2500, priceEnv: 'STRIPE_PRICE_WB_2500' },
 } as const
 
 export type ShopItem = keyof typeof SHOP

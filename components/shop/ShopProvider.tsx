@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ShopDialog } from '@/components/shop/ShopDialog'
-import { toast } from '@/components/ui/toast'
+import { toast, TOAST, TOAST_DOCK } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { CHECKOUT_SESSION } from '@/lib/schemas'
@@ -28,8 +28,8 @@ export function useShop(): Shop {
 
 const POLL_MS = 2000
 const POLL_UNTIL_MS = 30_000
-const CANCELLED = 'Paiement annulé : rien n\'a été débité.'
-const PENDING = 'Ton paiement est en cours de confirmation : il apparaîtra d\'ici quelques minutes.'
+const CANCELLED = 'Paiement annulé\u00a0: rien n\'a été débité.'
+const PENDING = 'Ton paiement est en cours de confirmation\u00a0: il apparaîtra d\'ici quelques minutes.'
 
 // usePathname suspend sous une route au paramètre inconnu du build (/marketplace/[auctionId]) : seul ce composant attend, jamais le contenu.
 function OnNavigate({ run }: { run: () => void }) {
@@ -130,7 +130,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         const s = await read(session)
         if (stopped) return
         if (s?.purchase && (s.purchase.item !== 'pro_monthly' || s.me.is_pro)) {
-          toast(s.purchase.item === 'pro_monthly' ? 'Bienvenue chez les membres Pro !' : `${formatInt(s.rules.wb_2500)} wikibidous crédités.`)
+          toast(s.purchase.item === 'pro_monthly' ? 'Bienvenue chez les membres Pro\u202f!' : `${formatInt(s.rules.wb_2500)} wikibidous crédités.`)
           break
         }
         if (Date.now() >= until) {
@@ -156,10 +156,11 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         <OnNavigate run={quiet} />
       </Suspense>
       {children}
+      {/* À la place des toasts, avec leur pastille : il leur cède la place quand l'issue arrive en toast. */}
       {confirming && (
-        <p role="status" className="card-frame fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-[60] mx-auto max-w-sm px-4 py-3 text-center text-sm font-medium md:bottom-6">
-          Paiement reçu, confirmation en cours…
-        </p>
+        <div className={TOAST_DOCK}>
+          <p role="status" className={TOAST}>Paiement reçu, confirmation en cours…</p>
+        </div>
       )}
       {open && <ShopDialog notice={notice} onClose={() => { setOpen(false); setNotice(null) }} />}
     </Ctx>

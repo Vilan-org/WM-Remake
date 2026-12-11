@@ -61,8 +61,15 @@ test('parcours boutique : 2 500 WB crédités une seule fois, Pro allumé puis �
     await ok(signedPost(baseURL!, checkoutCompleted({ uid: p.uid, session: proSession, item: 'pro_monthly', customer })))
     await page.goto(`/pulls?shop=success&session=${proSession}`)
     await expect(toasts(page)).toContainText('Bienvenue chez les membres Pro !')
+    await expect(toasts(page).locator('p', { hasText: 'Bienvenue' })).toHaveJSProperty('textContent', 'Bienvenue chez les membres Pro\u202f!')
     await expect(pro(page)).toBeVisible()
     await expect(daily(page).getByRole('button', { name: 'Récupérer', exact: true })).toBeVisible()
+    // La boutique d'un abonné : « Tu es membre Pro. » et le Portail à la place de « S'abonner » ; l'achat de wikibidous reste.
+    await balance(page).click()
+    await expect(shop(page).getByText('Tu es membre Pro.', { exact: true })).toBeVisible()
+    await expect(shop(page).getByRole('button')).toHaveText(['', 'Gérer mon abonnement', 'Acheter'])
+    await shop(page).getByRole('button', { name: 'Fermer la boutique' }).click()
+    await expect(balance(page)).toBeFocused()
     await page.goto('/settings')
     await expect(subscription(page).getByText(/^Abonnement Pro actif\. Prochain renouvellement le .+\.$/)).toBeVisible()
 

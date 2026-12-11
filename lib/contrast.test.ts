@@ -514,3 +514,26 @@ describe('profil d\'un autre', () => {
     ['total « n différentes », /80 sur l\'accent à 10 % sur le fond de page', over(resolve('--color-foreground'), 0.8, total('--color-background')), total('--color-background')],
   ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(4.5))
 })
+
+// Boutique et « Abonnement » de /settings (Task 16d) : bloc violet (proPanel, components/ui/panel.ts), lu dans le fichier ; ses quatre
+// extrêmes (halo violet plein ou absent, sur le haut du dégradé ou sur le panneau) ; tuile des wikibidous et mentions sur le panneau.
+describe('boutique', () => {
+  const src = readFileSync(new URL('../components/ui/panel.ts', import.meta.url), 'utf8')
+  const [, r, g, b, a, top] = src.match(/proPanel = '[^']*radial-gradient\([^,]*,rgb\((\d+)_(\d+)_(\d+)\/([.\d]+)\),transparent_60%\),linear-gradient\(160deg,(#[0-9a-f]{6}),var\(--color-surface\)_70%\)/) ?? []
+  const halo = '#' + [r, g, b].map((c) => Number(c).toString(16).padStart(2, '0')).join('')
+  const grounds = [top, resolve('--color-surface')].flatMap((base) => [base, over(halo, Number(a), base)])
+  it('le bloc violet est lu dans panel.ts', () => expect(grounds).toHaveLength(4))
+  it.each(grounds.flatMap((bg) => [
+    ['titre, prix, statut et « Tu es membre Pro. »', bg, '--color-foreground'],
+    ['avantages, /80', bg, over(resolve('--color-foreground'), 0.8, bg)],
+    ['« par mois » et notes, /70', bg, over(resolve('--color-foreground'), 0.7, bg)],
+    ['pastille PRO, violet-300 sur violet-500 à 20 %', bg, '#c4b4ff', over('#8e51ff', 0.2, bg)],
+    ['« Voir l\'abonnement » (proLine), violet-300', bg, '#c4b4ff'],
+    ['« Gérer mon abonnement », texte sur le voile noir à 30 %', bg, '--color-foreground', over('#000000', 0.3, bg)],
+  ] as [string, string, string, string?][]))('%s, sur %s ≥ 4,5:1', (_label, bg, c, on) => expect(contrast(resolve(c), on ?? bg)).toBeGreaterThanOrEqual(4.5))
+  it.each(grounds)('coche des avantages, violet-300 sur %s ≥ 3:1', (bg) => expect(contrast('#c4b4ff', bg)).toBeGreaterThanOrEqual(3))
+  it.each([
+    ['solde de l\'en-tête, mentions et prix de la tuile, /60 sur le panneau', 4.5, fg(0.6, '--color-surface'), '--color-surface'],
+    ['pièce de la tuile sur sa pastille (pièce à 12 %), non textuelle', 3, '--color-coin', over(resolve('--color-coin'), 0.12, resolve('--color-surface'))],
+  ] as const)('%s ≥ %s:1', (_label, min, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(min))
+})

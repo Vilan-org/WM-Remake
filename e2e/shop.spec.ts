@@ -122,6 +122,7 @@ test('retour de Checkout sans achat : après 30 s, « en cours de confirmation �
   await expect(page.getByRole('status').filter({ hasText: 'Paiement reçu, confirmation en cours…' })).toBeVisible()
   await page.clock.fastForward(31_000)
   await expect(toasts(page)).toContainText('Ton paiement est en cours de confirmation : il apparaîtra d\'ici quelques minutes.')
+  await expect(toasts(page).locator('p', { hasText: 'Ton paiement' })).toHaveJSProperty('textContent', 'Ton paiement est en cours de confirmation\u00a0: il apparaîtra d\'ici quelques minutes.')
   await expect(page).toHaveURL(/\/pulls$/)
   await expect(page.getByText('Paiement reçu, confirmation en cours…')).toHaveCount(0)
   // Plus aucune sonde une fois l'échéance passée.
@@ -142,6 +143,7 @@ insert into wm.stripe_customers (customer_id, user_id) values ('cus_bench_' || :
 insert into wm.subscriptions (id, user_id, customer_id, status, event_created) values ('sub_bench_' || :'h', :'u', 'cus_bench_' || :'h', 'active', now());
 insert into wm.purchases (session_id, user_id, item, amount, currency, wb) values (:'s', :'u', 'pro_monthly', 999, 'cad', 0)`, { u: uid, s: session, h: hex() })
   await expect(toasts(page)).toContainText('Bienvenue chez les membres Pro !', { timeout: 10_000 })
+  await expect(toasts(page).locator('p', { hasText: 'Bienvenue' })).toHaveJSProperty('textContent', 'Bienvenue chez les membres Pro\u202f!')
   await expect(page.locator('nav.hidden .side-foot').getByText('PRO', { exact: true })).toBeVisible()
   expect(violations(uid)).toBe('0')
 })
@@ -151,6 +153,8 @@ test('retour annulé : la boutique s\'ouvre sur « Paiement annulé : rien n\'a 
   await page.goto('/pulls?shop=cancel')
   await expect(shop(page)).toBeVisible()
   await expect(shop(page).getByRole('status').filter({ hasText: 'Paiement annulé : rien n\'a été débité.' })).toBeVisible()
+  // Typographie française (V11) : les chaînes de Playwright normalisent les espaces, textContent non.
+  await expect(shop(page).getByRole('status').filter({ hasText: 'Paiement annulé' })).toHaveJSProperty('textContent', 'Paiement annulé\u00a0: rien n\'a été débité.')
   await expect(page).toHaveURL(/\/pulls$/)
   await page.keyboard.press('Escape')
   await expect(shop(page)).toBeHidden()
@@ -244,6 +248,46 @@ test('maintenance : la boutique est fermée, les deux achats sont inactifs et ne
   expect(posts).toBe(0)
 })
 
+// Dessin de M (paquets--boutique) : en-tête à icône et solde, bloc Pro, tuile des wikibidous, mention des conditions ; variante E18 (V8).
+test('boutique au dessin « jeu » : solde dans l\'en-tête, deux offres sans recharge de paquets ni « chances », boîte de 680 px', async ({ page, login }) => {
+  trash.push((await login({ balance: 1240 })).uid)
+  await page.goto('/pulls')
+  await balance(page).click()
+  const d = shop(page)
+  await expect(d.getByRole('heading', { level: 2 })).toHaveText('Boutique')
+  // Le solde à côté du titre, le nombre à l'œil et l'unité aux lecteurs d'écran (Amount).
+  await expect(d.getByText('1 240 wikibidous', { exact: true })).toBeVisible()
+  await expect(d.getByRole('heading', { level: 3 })).toHaveText(['Abonnement Pro', 'Wikibidous'])
+  await expect(d.getByRole('list').first().getByRole('listitem')).toHaveCount(5)
+  await expect(d.getByText(/recharg|chance|réserve/i)).toHaveCount(0)
+  await expect(d.getByRole('button')).toHaveText(['', 'S\'abonner', 'Acheter'])
+  await expect(d.getByText('Les wikibidous et les cartes n\'ont aucune valeur monétaire. Un achat est définitif.', { exact: true })).toBeVisible()
+  await expect(d.getByText(/^Achat de contenu numérique/)).toHaveJSProperty('textContent', 'Achat de contenu numérique fourni tout de suite\u00a0: au paiement, tu renonces à ton droit de rétractation.')
+  await expect(d.getByText(/^Paiement sécurisé par Stripe/)).toHaveJSProperty('textContent', 'Paiement sécurisé par Stripe. Mode test\u00a0: aucune carte réelle n\'est débitée.')
+  // Boîte centrée de 680 px au plus (M .modal) ; les avantages sur deux colonnes.
+  const box = (await d.boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(680)
+  expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThanOrEqual(1)
+  const perks = await d.getByRole('list').first().getByRole('listitem').evaluateAll((li) => li.map((e) => Math.round(e.getBoundingClientRect().x)))
+  expect(new Set(perks).size).toBe(2)
+})
+
+// Le message d'attente du retour de Checkout se pose où se posent les toasts (components/ui/toast.ts : 86 px au-dessus du bas au téléphone,
+// au-dessus de la barre basse ; au bureau, 24 px, centré entre la barre latérale de 256 px et la marge droite de 16 px).
+for (const [label, size, bottom, center] of [['téléphone', { width: 390, height: 844 }, 86, 195], ['bureau', { width: 1280, height: 720 }, 24, (256 + 1280 - 16) / 2]] as const) {
+  test(`retour de Checkout, ${label} : « confirmation en cours » à la place des toasts`, async ({ page, login }) => {
+    trash.push((await login()).uid)
+    await page.setViewportSize(size)
+    await page.goto(`/pulls?shop=success&session=cs_test_bench_${hex()}`)
+    const status = page.getByRole('status').filter({ hasText: 'Paiement reçu, confirmation en cours…' })
+    await expect(status).toBeVisible()
+    // Mesuré une fois son entrée (fade-in-up, comme un toast) finie.
+    await expect.poll(async () => { const b = (await status.boundingBox())!; return Math.round(size.height - (b.y + b.height)) }).toBe(bottom)
+    const b = (await status.boundingBox())!
+    expect(Math.abs(b.x + b.width / 2 - center)).toBeLessThanOrEqual(1)
+  })
+}
+
 test('360 px : en-tête sans défilement horizontal (solde à 5 chiffres et PRO), modale lisible', async ({ page, login }) => {
   trash.push((await login({ pro: true, balance: 99_999 })).uid)
   await page.setViewportSize({ width: 360, height: 640 })
@@ -263,6 +307,13 @@ test('360 px : en-tête sans défilement horizontal (solde à 5 chiffres et PRO)
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(360)
   expect(await shop(page).evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0)
+  // Feuille du bas (M .ovl .dlg au téléphone), une fois son entrée (fade-in-up) finie ; chaque commande d'au moins 44 px.
+  await expect.poll(async () => { const b = (await shop(page).boundingBox())!; return Math.round(b.y + b.height) }).toBe(640)
+  for (const c of await shop(page).locator('button, a').all()) {
+    const r = (await c.boundingBox())!
+    expect(r.height, await c.textContent() ?? '').toBeGreaterThanOrEqual(44 - 0.01)
+    expect(r.width, await c.textContent() ?? '').toBeGreaterThanOrEqual(44 - 0.01)
+  }
   // Défilement interne : le dernier achat s'atteint.
   await shop(page).getByRole('button', { name: /^Acheter/ }).scrollIntoViewIfNeeded()
   await expect(shop(page).getByRole('button', { name: /^Acheter/ })).toBeVisible()

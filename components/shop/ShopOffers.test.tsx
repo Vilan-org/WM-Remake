@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import { proCta } from '@/components/ui/button'
 import { formatInt } from '@/lib/format'
 import { formatPrice, type ShopItem, type ShopState } from '@/lib/shop'
 import { ShopOffers } from './ShopOffers'
@@ -31,7 +32,8 @@ test('avantages lus des règles, mot pour mot, et seulement ceux-là', () => {
     'L&#x27;historique détaillé des ventes sur 30 jours',
     '10 défis de bataille par jour au lieu de 3',
   ]) expect(t, line).toContain(line)
-  expect(html(state()).match(/<li/g)).toHaveLength(5)
+  // <li suivi d'une espace ou de >, jamais le <line des icônes (CreditCard).
+  expect(html(state()).match(/<li[ >]/g)).toHaveLength(5)
 })
 
 test('les chiffres suivent la configuration, pas le texte', () => {
@@ -54,14 +56,34 @@ test('prix par formatPrice, paquet par formatInt, étiquettes qui contiennent le
   const h = html(state())
   expect(formatPrice(999)).toMatch(/9,99.CAD/)
   expect(formatPrice(499)).toMatch(/4,99.CAD/)
-  expect(h).toContain(`${formatPrice(999)} par mois`)
+  // Prix en gras, « par mois » à côté (M .shop-pro .price).
+  expect(text(h)).toContain(`|${formatPrice(999)}| par mois`)
   expect(h).toContain(`${formatPrice(499)}, paiement unique`)
-  expect(h).toContain(`${formatInt(2500)} wikibidous`)
+  // Montant du paquet (Amount, M .shop-q) : le nombre à l'œil, l'unité aux lecteurs d'écran.
+  expect(h).toContain(`${formatInt(2500)}<span class="sr-only"> wikibidous</span>`)
   expect(h).toContain(`aria-label="S&#x27;abonner à Pro pour ${formatPrice(999)} par mois"`)
   expect(h).toContain(`aria-label="Acheter ${formatInt(2500)} wikibidous pour ${formatPrice(499)}"`)
-  expect(h).toContain('Mode test : aucune carte réelle n&#x27;est débitée.')
-  expect(h).toContain('tu renonces à ton droit de rétractation')
+  expect(h).toContain('Mode test\u00a0: aucune carte réelle n&#x27;est débitée.')
+  expect(h).toContain('fourni tout de suite\u00a0: au paiement, tu renonces à ton droit de rétractation')
   expect(h).toMatch(/<a [^>]*href="\/terms"/)
+})
+
+// Variante E18 (V8, « pas maintenant ») : ni tuile « Recharge de paquets », ni réserve, ni « meilleures chances » ; les offres d'aujourd'hui.
+test('deux offres seulement : « Abonnement Pro » et « Wikibidous », aucune recharge de paquets', () => {
+  for (const s of [state(), state({ is_vip: true }), state({ is_pro: true, subscription: sub }), state({}, true)]) {
+    const h = html(s)
+    expect([...h.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((m) => m[1].replace(/<[^>]*>/g, ''))).toEqual(['Abonnement Pro', 'Wikibidous'])
+    expect(h).not.toMatch(/recharg|paquets? en plus/i)
+  }
+})
+
+test('dessin de M : avantages à coches, « S\'abonner » en bouton Pro, mention légale des conditions', () => {
+  const h = html(state())
+  // Une coche décorative par avantage (M .shop-adv).
+  expect(h.match(/<li[^>]*><svg[^>]*lucide-check[^>]*aria-hidden="true"/g)).toHaveLength(5)
+  expect(buttons(h).find((b) => b.includes('S&#x27;abonner'))).toContain(proCta)
+  // Phrases des conditions (/terms, « Biens virtuels » et « Achats »), reprises de M .shop-legal.
+  expect(h).toContain('Les wikibidous et les cartes n&#x27;ont aucune valeur monétaire. Un achat est définitif.')
 })
 
 test('joueur gratuit : « S\'abonner » et « Acheter », ni statut ni portail', () => {

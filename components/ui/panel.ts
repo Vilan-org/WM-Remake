@@ -1,6 +1,9 @@
 // Bandeau d'en-tête d'un écran (M .tot de la Collection et du catalogue, .recherche-active) : panneau en grille, serré au téléphone.
 // Écart entre colonnes et colonnes : celles de l'appelant.
 export const bandeau = 'card-frame panel grid items-center gap-y-3 max-md:px-3.5 max-md:py-3'
+// Bloc violet de l'offre Pro (M .shop-pro) : liseré violet, halo violet en haut à droite sur un dégradé sombre vers le panneau ; en grille
+// (14 px), serré au téléphone. La boutique (ShopOffers) et « Abonnement » de /settings (M .set-pro .shop-pro).
+export const proPanel = 'grid gap-3.5 rounded-[18px] border border-violet-400/45 bg-[radial-gradient(90%_120%_at_100%_0%,rgb(139_92_246/0.28),transparent_60%),linear-gradient(160deg,#1c1830,var(--color-surface)_70%)] px-5 pt-[18px] pb-5 max-md:p-4'
 // Pastille d'icône de 40 px (M .pic, .t-ic, .refill .ic), décorative ; teinte (fond et icône) de l'appelant, ou picAccent (émeraude douce).
 export const pic = 'grid size-10 shrink-0 place-items-center rounded-xl'
 export const picAccent = `${pic} bg-[var(--color-accent)]/10 text-[var(--color-accent-light)]`

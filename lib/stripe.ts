@@ -67,7 +67,7 @@ async function sdk<T>(op: string, call: () => Promise<T>): Promise<T | null> {
 }
 
 export const TOS_MESSAGE = (origin: string): string =>
-  `J'accepte les [conditions d'utilisation](${origin}/terms) et je demande l'accès immédiat au contenu numérique acheté : je renonce ainsi à mon droit de rétractation.`
+  `J'accepte les [conditions d'utilisation](${origin}/terms) et je demande l'accès immédiat au contenu numérique acheté\u00a0: je renonce ainsi à mon droit de rétractation.`
 
 // Session Checkout hébergée (G17, G31) ; success_url n'accorde rien, le webhook crédite (G33).
 export function checkoutParams(a: { uid: string; item: ShopItem; customer: string; price: string; origin: string }): Stripe.Checkout.SessionCreateParams {
