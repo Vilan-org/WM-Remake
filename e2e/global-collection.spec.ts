@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, hydrated, makePlayer, sql, test } from './fixtures'
+import { befriend, expect, hydrated, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Catalogue d'essai (supabase/seed.sql) : 2 000 cartes, L 6 · UR 24 · SR 90 · R 280 · PC 600 · C 1 000.
 const COUNTS = [['L', 6], ['UR', 24], ['SR', 90], ['R', 280], ['PC', 600], ['C', 1000]] as const
@@ -11,6 +11,11 @@ const grid = (page: Page) => page.locator('main div.flex.flex-wrap.justify-cente
 const cards = (page: Page) => grid(page).locator('> div[class*="glow-"]')
 const opener = (page: Page, name: string) => cards(page).getByRole('button', { name, exact: true })
 const isCardsApi = (u: string) => new URL(u).pathname === '/api/cards'
+// « n à toi » : cartes différentes possédées par rareté, lues dans la collection du joueur (rarityCounts de ?stats=1).
+const isMineApi = (u: URL) => /^\/api\/profile\/[^/]+\/collection$/.test(u.pathname)
+const header = (page: Page) => page.locator('main .card-frame').filter({ hasText: 'cartes au total' })
+// Signet d'une carte (M .pastille.souhait) : bouton bascule nommé par le titre.
+const mark = (page: Page, name: string) => cards(page).getByRole('button', { name: `${name} dans ta liste de souhaits`, exact: true })
 // Retient les lectures de /api/cards jusqu'à release() ; la route reste ensuite (fallback) : un unroute enverrait Fetch.disable (routeOnce).
 async function hold(page: Page): Promise<() => Promise<void>> {
   let release!: () => void
@@ -28,9 +33,9 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await expect(page.locator('main h1')).toHaveText('Collection Globale')
   await expect(page.getByText('Toutes les cartes existantes dans le jeu', { exact: true })).toBeVisible()
 
-  const header = page.locator('main .card-frame').filter({ hasText: 'cartes au total' })
-  await expect(header).toContainText(`${formatInt(2000)} cartes au total`)
-  await expect(header.locator('li')).toHaveText(COUNTS.map(([code, n]) => new RegExp(`^${code}.* ${formatInt(n)}$`)))
+  await expect(header(page)).toContainText(`${formatInt(2000)} cartes au total`)
+  // Par rareté : code, nom, nombre du catalogue, puis « n à toi » (cartes différentes possédées : la copie de n° 0001, une L).
+  await expect(header(page).locator('li')).toHaveText(COUNTS.map(([code, n]) => new RegExp(`^${code} .* ${formatInt(n)} ${code === 'L' ? 1 : 0} à toi$`)))
 
   await expect(cards(page)).toHaveCount(50)
   await expect(grid(page)).toHaveClass(/sm:gap-\[22px\] md:gap-\[26px\]/)
@@ -39,6 +44,9 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await expect(grid(page).locator('div.absolute.top-2.right-2')).toHaveCount(0)
   await expect(grid(page).locator('div.relative.isolate.group')).toHaveCount(0)
   await expect(page.getByText('Page 1 / 40', { exact: true })).toBeVisible()
+  // Pagination du haut en texte (J17), sans boutons : ceux du bas restent les seuls « Précédent » et « Suivant ».
+  await expect(page.getByText('Page 1 sur 40', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(1)
 
   const sort = page.locator('[aria-label="Trier les cartes"]')
   await expect(sort).toHaveText('Rareté')
@@ -52,7 +60,11 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await field.fill('a')
   await expect(search).toBeEnabled()
   await search.click()
-  await expect(page.locator('main').getByRole('alert')).toHaveText('La recherche demande au moins 2 caractères')
+  const alert = page.locator('main').getByRole('alert')
+  await expect(alert).toHaveText('La recherche demande au moins 2 caractères')
+  // Erreur reliée au champ par un id de useId (règle 8), plus par l'id fixe gc-search-error.
+  await expect(field).toHaveAttribute('aria-describedby', (await alert.getAttribute('id'))!)
+  await expect(page.locator('#gc-search-error')).toHaveCount(0)
   expect(asked).toEqual([])
 
   await field.fill('0002')
@@ -78,7 +90,7 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
 
   // Champ vidé : retour au catalogue entier.
   await field.fill('')
-  await expect(header).toContainText(`${formatInt(2000)} cartes au total`)
+  await expect(header(page)).toContainText(`${formatInt(2000)} cartes au total`)
   await expect(page.getByText('Page 1 / 40', { exact: true })).toBeVisible()
   await expect(search).toBeDisabled()
 })
@@ -129,15 +141,21 @@ test('liste de souhaits : ajout depuis la modale, bascule, retrait, focus jamais
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(opener(page, name)).toBeFocused()
+  // Le signet de la carte suit la fiche.
+  await expect(mark(page, name)).toHaveAttribute('aria-pressed', 'true')
 
   const toggle = page.getByRole('button', { name: 'Liste de souhaits', exact: true })
+  const reminder = page.getByText('Tu es prévenu quand une carte de ta liste est mise en vente.', { exact: true })
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(toggle.locator('svg')).toHaveClass(/lucide-bookmark/)
+  await expect(reminder).toHaveCount(0)
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await expect(cards(page)).toHaveCount(1)
   await expect(cards(page).locator('h3')).toHaveText(name)
   await expect(page.getByText('1 carte dans ta liste de souhaits', { exact: true })).toBeVisible()
+  // Rappel de l'alerte (M toutes-les-cartes--souhaits), sans enchère inventée.
+  await expect(reminder).toBeVisible()
 
   // Retirée depuis la vue liste : la grille relue est vide, le focus ne tombe pas sur body.
   await opener(page, name).click()
@@ -255,4 +273,138 @@ test('recherche d\'une seule page relue : la pagination n\'apparaît pas pendant
   await release()
   await expect(grid(page)).toHaveAttribute('aria-busy', 'false')
   await expect(nav).toHaveCount(0)
+})
+
+test('signet par carte : dernier enfant de la carte, 44 px, bascule sans ouvrir la fiche ; retiré depuis la liste, la carte sort', async ({ page, login }) => {
+  const { uid } = await login()
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  const card = cards(page).nth(7)
+  const name = (await card.locator('h3').textContent())!
+  const signet = mark(page, name)
+  const wished = () => sql(`select count(*) from public.wishlist_items w join public.cards c on c.id = w.card_id
+where w.user_id = :'uid' and c.wikipedia_title = :'name'`, { uid, name })
+  // Ajouté en fin de carte, jamais une enveloppe autour d'elle (R§6.8) ; hors des boîtes du contrat (favori, ×N, « Brillante »).
+  await expect(card.locator('> :last-child')).toHaveAttribute('aria-label', `${name} dans ta liste de souhaits`)
+  await expect(signet).toHaveAttribute('aria-pressed', 'false')
+  await expect(signet.locator('svg')).toHaveClass(/lucide-bookmark/)
+  const box = (await signet.boundingBox())!
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+
+  await signet.click()
+  await expect(signet).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(wished()).toBe('1')
+  // La fiche le dit aussi.
+  await opener(page, name).click()
+  await expect(page.getByRole('dialog', { name }).getByRole('button', { name: 'Retirer de ma liste de souhaits' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Vue liste : la carte retirée par son signet sort à la relecture ; le focus va à l'état vide, jamais sur body.
+  await page.getByRole('button', { name: 'Liste de souhaits', exact: true }).click()
+  await expect(cards(page)).toHaveCount(1)
+  await expect(signet).toHaveAttribute('aria-pressed', 'true')
+  await signet.click()
+  await expect(page.getByText('Ta liste de souhaits est vide', { exact: true })).toBeVisible()
+  await expect(page.locator('main .card-frame', { hasText: 'Ta liste de souhaits est vide' })).toBeFocused()
+  expect(wished()).toBe('0')
+})
+
+test('signet : une écriture refusée (RLS, aucune ligne renvoyée) est dite, le signet ne change pas', async ({ page, login }) => {
+  const { uid } = await login()
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  const name = (await cards(page).nth(3).locator('h3').textContent())!
+  await page.route('**/rest/v1/wishlist_items**', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 201, contentType: 'application/json', body: '[]' }) : route.fallback())
+  await mark(page, name).click()
+  await expect(page.getByRole('status').filter({ hasText: 'La liste de souhaits n\'a pas pu être mise à jour.' })).toBeVisible()
+  await expect(mark(page, name)).toHaveAttribute('aria-pressed', 'false')
+  await expect(mark(page, name)).toBeFocused()
+  expect(sql(`select count(*) from public.wishlist_items where user_id = :'uid'`, { uid })).toBe('0')
+})
+
+test('« Pas encore à moi » : les cartes possédées sortent, total inconnu ; rien à montrer, « Voir les cartes » rend la recherche', async ({ page, login }) => {
+  const { uid } = await login()
+  sql(`select from wm.grant_copy(:'uid', (select id from public.cards where wikipedia_title = 'Article d''essai n° 0001'), false)`, { uid })
+  const asked: string[] = []
+  page.on('request', (r) => { if (isCardsApi(r.url())) asked.push(new URL(r.url()).search) })
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  await expect(opener(page, title(1))).toHaveCount(1)
+  const missing = page.getByRole('button', { name: 'Pas encore à moi', exact: true })
+  await expect(missing).toHaveAttribute('aria-pressed', 'false')
+  await expect(missing.locator('svg')).toHaveClass(/lucide-circle-dashed/)
+
+  await missing.click()
+  await expect(missing).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid(page)).toHaveAttribute('aria-busy', 'false')
+  await expect(opener(page, title(1))).toHaveCount(0)
+  await expect(cards(page).locator('div.absolute.top-2.left-2')).toHaveText([...Array(5).fill('L'), ...Array(24).fill('UR'), ...Array(21).fill('SR')])
+  // Lecture par joueur sans total (wm.cards_list) : le bandeau de la recherche, sans total ni décompte.
+  await expect(page.getByText('Recherche active : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
+  expect(asked.at(-1)).toBe('?page=0&sort=rarity&missing=1')
+
+  // Recherche dont toutes les cartes sont à moi : rien à montrer ; « Voir les cartes » lève « Pas encore à moi » et garde la recherche.
+  await page.getByRole('searchbox', { name: 'Rechercher une carte' }).fill('0001')
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click()
+  await expect(page.getByText('Pas de carte à montrer ici', { exact: true })).toBeVisible()
+  await expect(page.getByText('Aucune carte qui te manque ne correspond à ces filtres.', { exact: true })).toBeVisible()
+  await expect(cards(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Voir les cartes', exact: true }).click()
+  await expect(missing).toHaveAttribute('aria-pressed', 'false')
+  await expect(cards(page)).toHaveCount(1)
+  await expect(opener(page, title(1))).toBeFocused()
+  expect(asked.at(-1)).toBe('?page=0&sort=rarity&q=0001')
+})
+
+test('« Effacer la recherche » dans le champ : champ vidé et focalisé, catalogue entier', async ({ page, login }) => {
+  await login()
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  const field = page.getByRole('searchbox', { name: 'Rechercher une carte' })
+  const clear = page.getByRole('button', { name: 'Effacer la recherche', exact: true })
+  await expect(clear).toHaveCount(0)
+  await field.fill('0002')
+  await field.press('Enter')
+  await expect(cards(page)).toHaveCount(1)
+  const box = (await clear.boundingBox())!
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  await clear.click()
+  await expect(field).toHaveValue('')
+  await expect(field).toBeFocused()
+  await expect(clear).toHaveCount(0)
+  await expect(header(page)).toContainText(`${formatInt(2000)} cartes au total`)
+  await expect(cards(page)).toHaveCount(50)
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`« n à toi » illisible (${label}) : le bandeau du catalogue reste, sans « à toi »`, async ({ page, login }) => {
+    await login()
+    await routeOnce(page, isMineApi, (route) => route.fulfill(reply))
+    await page.goto('/global-collection')
+    const rarities = header(page).getByRole('list', { name: 'Cartes par rareté' })
+    await expect(rarities).toHaveAttribute('data-ready', '')
+    await expect(rarities.locator('li')).toHaveText(COUNTS.map(([code, n]) => new RegExp(`^${code} .* ${formatInt(n)}$`)))
+    await expect(header(page)).not.toContainText('à toi')
+  })
+}
+
+test('360 px : sans défilement horizontal, outils et signets de 44 px', async ({ page, login }) => {
+  await login()
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  await expect(header(page).locator('li').first()).toContainText('à toi')
+  await noSideScroll(page)
+  const name = (await cards(page).first().locator('h3').textContent())!
+  for (const b of [
+    page.getByRole('button', { name: 'Rechercher', exact: true }), page.getByRole('combobox', { name: 'Trier les cartes' }),
+    page.getByRole('button', { name: 'Liste de souhaits', exact: true }), page.getByRole('button', { name: 'Pas encore à moi', exact: true }),
+    page.getByRole('button', { name: 'L', exact: true }), mark(page, name),
+  ]) {
+    await expect(b).toBeVisible()
+    const box = (await b.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  }
 })

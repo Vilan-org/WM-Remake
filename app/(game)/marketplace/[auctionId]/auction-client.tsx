@@ -4,7 +4,7 @@ import { ArrowLeft, Bookmark, Clock, Crown, Gavel, Maximize2, Sparkles, Timer, T
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { Card } from '@/components/card/Card'
+import { Card, PASTILLE } from '@/components/card/Card'
 import { BidBox, type BidResult } from '@/components/market/BidBox'
 import { MarketPanel } from '@/components/market/MarketPanel'
 import { auctionFace, type Auction } from '@/components/market/types'
@@ -30,7 +30,7 @@ import { formatAgo, formatInt, formatTime, formatW, wikibidous } from '@/lib/for
 import { usePoll } from '@/lib/poll'
 import { rarityOf } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
-import { readWished, saveWished } from '@/lib/wishlist'
+import { readWished, saveWished, WISH_FAILED } from '@/lib/wishlist'
 
 type Bid = { amount: number; placed_at: string; bidder: { username: string } }
 type Detail = { auction: Auction; bids: Bid[] }
@@ -229,7 +229,7 @@ export function AuctionClient() {
     setWishing(true)
     const next = !wished
     if (await saveWished(a.card_id, next)) setWished(next)
-    else toast('La liste de souhaits n\'a pas pu être mise à jour.')
+    else toast(WISH_FAILED)
     setWishing(false)
   }
 
@@ -306,7 +306,7 @@ export function AuctionClient() {
           <Card card={auctionFace(a)} size="grid" isShiny={a.is_shiny} />
           {/* Toute la carte réduite ouvre la feuille ; la pastille à côté de celle de « Brillante ». */}
           <button type="button" aria-label={`Voir ${title} en grand`} onClick={() => setZoom(true)} className="absolute inset-0 z-40 rounded-2xl">
-            <span aria-hidden="true" className={`absolute top-2 ${a.is_shiny ? 'right-10' : 'right-2'} grid size-7 place-items-center rounded-full border border-white/30 bg-[var(--color-background)]/75 text-white`}>
+            <span aria-hidden="true" className={`absolute top-2 ${a.is_shiny ? 'right-10' : 'right-2'} ${PASTILLE} text-white`}>
               <Maximize2 className="size-[15px]" />
             </span>
           </button>

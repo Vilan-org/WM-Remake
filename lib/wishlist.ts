@@ -7,6 +7,9 @@ export async function readWished(cardId: string): Promise<boolean | null> {
   return error ? null : !!data
 }
 
+// Écriture refusée ou perdue : modale de carte, bouton rond d'une enchère, signets du catalogue.
+export const WISH_FAILED = 'La liste de souhaits n\'a pas pu être mise à jour.'
+
 // true : l'état voulu (on = dans la liste) est atteint.
 export async function saveWished(cardId: string, on: boolean): Promise<boolean> {
   const sb = createBrowserSupabase()

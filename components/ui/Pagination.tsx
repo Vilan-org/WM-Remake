@@ -5,6 +5,15 @@ type Props = { page: number; totalPages: number | null; more?: boolean; onPage: 
 
 const button = `${ghost} gap-1.5`
 
+// Pagination du haut en texte (J17) : « Page x sur y », sans boutons (ceux du bas restent les seuls) ; Collection et catalogue.
+export function PageOf({ page, total }: { page: number; total: number }) {
+  return (
+    <p className="ml-auto text-sm text-[var(--color-foreground)]/80 tabular-nums">
+      Page <b className="font-bold text-[var(--color-foreground)]">{formatInt(page + 1)}</b> sur {formatInt(total)}
+    </p>
+  )
+}
+
 // « ← Précédent / Page n / m / Suivant → » (R§2.2) ; `page` en base 0 comme l'API. aria-disabled et non disabled :
 // le bouton qu'on vient de presser pour atteindre la dernière page garde le focus.
 // totalPages null : total inconnu (recherche du catalogue), « Page n » seul et « Suivant » selon `more` (searchHasMore).

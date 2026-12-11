@@ -15,7 +15,7 @@ import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
-import { readWished, saveWished } from '@/lib/wishlist'
+import { readWished, saveWished, WISH_FAILED } from '@/lib/wishlist'
 import { Card, showsImage, type CardFace } from './Card'
 import { ImageCredit, type Credit } from './ImageCredit'
 import { SellBox } from './SellBox'
@@ -202,7 +202,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     setError(null)
     const ok = await saveWished(card.id, !wished)
     setBusy(false)
-    if (!ok) return setError('La liste de souhaits n\'a pas pu être mise à jour.')
+    if (!ok) return setError(WISH_FAILED)
     setWished(!wished)
     onChanged?.({ wishlisted: !wished })
   }

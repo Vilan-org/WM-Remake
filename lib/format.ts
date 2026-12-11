@@ -59,8 +59,11 @@ export const formatTime = (iso: string): string => time.format(new Date(iso))
 const longDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' })
 export const formatLongDate = (iso: string): string => longDate.format(new Date(iso))
 
-// « 1 carte », « 5 cartes » (singulier pour 0 et 1, comme en français) : paquets offerts, catalogue, récapitulatif d'un paquet.
-export const cartes = (n: number): string => `${formatInt(n)} carte${n > 1 ? 's' : ''}`
+// « carte » ou « cartes » (singulier pour 0 et 1, comme en français), seul : à côté d'un nombre mis en valeur (bandeaux de la Collection
+// et du catalogue).
+export const carteWord = (n: number): string => (n > 1 ? 'cartes' : 'carte')
+// « 1 carte », « 5 cartes » : paquets offerts, catalogue, récapitulatif d'un paquet.
+export const cartes = (n: number): string => `${formatInt(n)} ${carteWord(n)}`
 
 // Période d'une régénération (secondes de wm.config) : « toutes les 10 minutes », « toutes les minutes », « toutes les 90 secondes ».
 export const every = (s: number): string =>

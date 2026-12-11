@@ -153,6 +153,16 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
     expect(h).toMatch(/<span class="text-sm leading-none drop-shadow-\[0_1px_2px_rgb\(0_0_0\/0\.6\)\] [^"]*" role="img" aria-label="Brillante" title="Brillante"><svg [^>]*class="lucide lucide-sparkles[^"]*" aria-hidden="true">.*?<\/svg><span class="sr-only">✨<\/span><\/span>/)
   })
 
+  test('signet du catalogue : bouton bascule en dernier enfant, après le liseré ; absent sans onToggleWish', () => {
+    expect(html(<Card card={chat} size="grid" onClick={() => {}} />)).not.toContain('liste de souhaits')
+    const off = html(<Card card={chat} size="grid" onClick={() => {}} onToggleWish={() => {}} />)
+    // Hors des boîtes du contrat (div.absolute.top-2.right-2 du favori) : la carte reste sans enveloppe dans la grille (R§6.8).
+    expect(off).toMatch(/<div class="card-line [^"]*"[^>]*><\/div><div class="card-sheen [^"]*" aria-hidden="true"><\/div><button type="button" aria-label="Chat dans ta liste de souhaits" aria-pressed="false" title="Liste de souhaits" class="absolute top-0 right-0 z-30 grid size-11 [^"]*"><span class="grid size-7 [^"]*"><svg [^>]*class="lucide lucide-bookmark[^"]*" aria-hidden="true">.*?<\/svg><\/span><\/button><\/div>$/)
+    expect(off).not.toContain('top-2 right-2')
+    const on = html(<Card card={chat} size="grid" wished wishOff onToggleWish={() => {}} />)
+    expect(on).toContain('aria-pressed="true" aria-disabled="true"')
+  })
+
   test('vedette : 196 × 286, rendu complet du contrat (glow, h3, enfants dans l\'ordre)', () => {
     const h = html(<Card card={chat} size="vedette" onClick={() => {}} />)
     expect(rootClasses(h)).toEqual(expect.arrayContaining(['w-[196px]', 'h-[286px]', 'glow-l', 'relative', 'rounded-2xl', 'overflow-hidden']))

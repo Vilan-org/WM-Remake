@@ -6,7 +6,7 @@ import { Card } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
-import { formatAgo, formatInt, frenchSpaces } from '@/lib/format'
+import { carteWord, formatAgo, formatInt, frenchSpaces } from '@/lib/format'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
 
 // GET /api/my-collection/progress (wm.collection_progress, 2410) : copies, cartes différentes, les six succès de collection les plus proches.
@@ -86,7 +86,7 @@ export function CollectionProgress({ version, since }: Props) {
           <div className="flex flex-wrap items-baseline gap-x-2 md:block md:border-r md:border-[var(--color-border)] md:pr-7">
             <p className="big">
               {formatInt(p.cards)}{' '}
-              <small className="text-sm font-semibold text-[var(--color-foreground)]/80 md:text-base">{p.cards > 1 ? 'cartes' : 'carte'}</small>
+              <small className="text-sm font-semibold text-[var(--color-foreground)]/80 md:text-base">{carteWord(p.cards)}</small>
             </p>
             <p className="text-sm text-[var(--color-foreground)]/70 md:mt-2">
               <span aria-hidden="true" className="md:hidden">· </span>

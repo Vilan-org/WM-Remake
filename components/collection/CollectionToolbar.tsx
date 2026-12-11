@@ -1,8 +1,8 @@
 import { CheckSquare, Clock } from 'lucide-react'
+import { PageOf } from '@/components/ui/Pagination'
 import { RarityChips } from '@/components/ui/RarityChips'
 import { pill } from '@/components/ui/button'
 import { control } from '@/components/ui/field'
-import { formatInt } from '@/lib/format'
 import type { RarityCode } from '@/lib/rarity'
 
 export type TagCount = { id: string; name: string; color: string | null; count: number }
@@ -70,11 +70,7 @@ export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed
           {newsCount === null ? 'Nouvelles' : `Nouvelles · ${newsCount}`}
         </button>
         <RarityChips value={rarity} onChange={onRarity} />
-        {pages && pages.total > 1 && (
-          <p className="ml-auto text-sm text-[var(--color-foreground)]/80 tabular-nums">
-            Page <b className="font-bold text-[var(--color-foreground)]">{formatInt(pages.page + 1)}</b> sur {formatInt(pages.total)}
-          </p>
-        )}
+        {pages && pages.total > 1 && <PageOf page={pages.page} total={pages.total} />}
       </div>
     </div>
   )
