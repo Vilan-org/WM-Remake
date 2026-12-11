@@ -55,8 +55,9 @@ export function BidBox({ auction, leading, onBid, onSync }: {
   const balance = shop && !failed ? shop.me.balance : null
   const short = balance !== null && valid && !leading ? asked - balance : 0
   const lacking = short > 0
-  // Un manque se vérifie sur un solde relu avant de bloquer : une surenchère, ici ou sur une autre enchère, a pu me rendre une mise depuis
-  // la dernière lecture de la boutique (navigation, premier plan, ma mise). Une relecture par manque apparu, pas à chaque frappe.
+  // Un manque se vérifie sur un solde relu avant de bloquer : une surenchère a pu me rendre une mise depuis la dernière lecture de la
+  // boutique (navigation, premier plan, ma mise). Relu quand le manque apparaît (pas à chaque frappe), puis à chaque appui sur « Miser »
+  // qu'il bloque : une mise rendue ailleurs après son apparition ne le change pas.
   useEffect(() => { if (lacking) void reload() }, [lacking, reload])
   // En tête, en vérification ou au-delà du solde : rien à envoyer (aria-disabled et garde de submit, règle 10). Le serveur reste juge.
   const off = leading || verify !== null || lacking
@@ -108,6 +109,7 @@ export function BidBox({ auction, leading, onBid, onSync }: {
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!off) void send(asked)
+    else if (lacking) void reload()
   }
 
   const min = auction.min_next_bid

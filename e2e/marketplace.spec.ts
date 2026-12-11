@@ -500,8 +500,10 @@ test('détail : h1, mise préremplie à 10, « Miser » → toast, « Mise actue
 
   await bid.click()
   await expect(toastOf(page, 'Mise de 10 wikibidous placée.')).toBeVisible()
-  // « 1 mise » tout de suite : l'historique ne dit plus « Aucune mise » en attendant sa relecture (lectures jetées 2 s).
+  // « 1 mise » tout de suite : l'historique ne dit plus « Aucune mise » en attendant sa relecture (lectures jetées 2 s), ni ne montre une
+  // liste vide (revue 1 de la Task 13b).
   await expect(history.getByText('Aucune mise pour l\'instant', { exact: true })).toHaveCount(0, { timeout: 1_000 })
+  await expect(page.getByRole('list', { name: 'Historique des mises' })).toHaveCount(0, { timeout: 1_000 })
   await expect(priceRow(page)).toHaveText(/^Mise actuelle\s*10\b/)
   await expect(priceRow(page).locator('xpath=following-sibling::p')).toHaveText(/^1 mise\s*·\sdépart 10\sW$/)
   // Bandeau « Tu es en tête », « Miser » inactif (aria-disabled, règle 10), solde relu après la mise (useShop().reload()).
@@ -551,6 +553,8 @@ test('mise trop basse : un autre joueur a misé 10 entre-temps → « Mise trop 
 // Mise forte (60 sur 100) : surenchéri, la mise m'est rendue ; le solde est relu avant de bloquer sur un manque (revue 0 de la Task 13b,
 // Important 1), donc « Miser » est rendu et la surenchère part.
 test('en tête : « Miser » inactif, ni clic ni Entrée n\'envoient ; la surenchère d\'un autre arrive par le polling → bandeau « Surenchéri », solde relu, « Miser » rendu et la re-mise part', async ({ page, login }) => {
+  // Jusqu'à 12 s d'attente du polling (plus bas).
+  test.setTimeout(60_000)
   const me = await login({ balance: 100, humanVerified: true })
   const seller = makePlayer({ humanVerified: true })
   const other = makePlayer({ balance: 100, humanVerified: true })
@@ -576,7 +580,10 @@ test('en tête : « Miser » inactif, ni clic ni Entrée n\'envoient ; la surenc
   await expect(alert).toHaveCount(0)
 
   sql(`select from wm.place_bid(:'o', :'id', 66) \\g /dev/null`, { o: other.uid, id })
-  await rereadUntil(page, () => priceRow(page).textContent(), /^Mise actuelle\s*66\b/)
+  // Le polling seul (premier passage à 2 s, puis 10 s : fin à 1 h ; détail servi périmé jusqu'à 2 s), jamais rereadUntil : son
+  // visibilitychange relirait aussi la boutique (ShopProvider, retour au premier plan) et masquerait la relecture du solde sur un manque
+  // (revue 1 de la Task 13b).
+  await expect(priceRow(page)).toHaveText(/^Mise actuelle\s*66\b/, { timeout: 20_000 })
   await expect(lead).toHaveCount(0)
   await expect(page.locator('main p').filter({ hasText: new RegExp(`^Tu as été surenchéri\\. ${other.username} a misé 66\\sW à l'instant\\. Tes 60\\sW te sont rendus\\.$`) })).toBeVisible()
   // Mes 60 W rendus : le solde relu (100) couvre le nouveau minimum (73), rien ne bloque.
@@ -600,11 +607,15 @@ test('en tête : « Miser » inactif, ni clic ni Entrée n\'envoient ; la surenc
   await expect(rows.first()).toHaveText(new RegExp(`^.${me.username}toià l'instantEn tête73 wikibidous$`))
 })
 
-test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique » ouvre la boutique, « Miser » inactif ; un montant à portée le rend', async ({ page, login }) => {
-  const me = await login({ balance: 4, humanVerified: true })
+test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique » ouvre la boutique, « Miser » inactif ; un montant à portée le rend ; ma mise rendue ailleurs, « Miser » relit le solde', async ({ page, login }) => {
+  // 64 W, dont 60 misés sur une autre enchère : 4 W de solde ici.
+  const me = await login({ balance: 64, humanVerified: true })
   const seller = makePlayer({ humanVerified: true })
-  trash.uids.push(me.uid, seller.uid)
+  const other = makePlayer({ balance: 100, humanVerified: true })
+  trash.uids.push(me.uid, seller.uid, other.uid)
   const { id } = sellOne(seller.uid)
+  const elsewhere = sellOne(seller.uid).id
+  sql(`select from wm.place_bid(:'me', :'id', 60) \\g /dev/null`, { me: me.uid, id: elsewhere })
   const bids: string[] = []
   page.on('request', (r) => { if (new URL(r.url()).pathname === `/api/marketplace/${id}/bid`) bids.push(r.method()) })
   await page.goto(`/marketplace/${id}`)
@@ -625,6 +636,19 @@ test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique »
   await expect(page.getByText(/^Il te manque/)).toHaveCount(0)
   await expect(bid).not.toHaveAttribute('aria-disabled')
   await expect(page.getByText(/il te restera 1\sW/)).toBeVisible()
+  expect(bids).toEqual([])
+
+  // Revue 1 de la Task 13b : le manque revient (une relecture, toujours 4 W), puis je suis surenchéri ailleurs (mes 60 W rendus). Le manque
+  // déjà affiché ne relit plus rien seul ; un appui sur « Miser » relit le solde, sans rien envoyer, et le rend.
+  const shopRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/shop')
+  await amountField(page).fill('10')
+  await shopRead
+  await expect(page.getByText('Il te manque 6\u202fW pour miser 10\u202fW.', { exact: true })).toBeVisible()
+  sql(`select from wm.place_bid(:'o', :'id', 66) \\g /dev/null`, { o: other.uid, id: elsewhere })
+  await bid.click({ force: true })
+  await expect(page.getByText('Ton solde\u00a0: 64\u202fW. 10\u202fW y seront réservés (il te restera 54\u202fW), puis rendus si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^Il te manque/)).toHaveCount(0)
+  await expect(bid).not.toHaveAttribute('aria-disabled')
   expect(bids).toEqual([])
 })
 

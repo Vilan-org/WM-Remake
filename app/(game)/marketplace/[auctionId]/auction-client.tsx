@@ -449,8 +449,8 @@ export function AuctionClient() {
               <h2><Clock />Historique des mises</h2>
               {a.bids_count > 0 && <small>{mises(a.bids_count)}</small>}
             </div>
-            {/* Ma mise compte tout de suite (bids_count) : l'historique, relu 2 s plus tard, ne dit plus « Aucune mise » entre-temps. */}
-            {detail.bids.length > 0 || a.bids_count > 0 ? (
+            {/* Ma mise compte tout de suite (bids_count) : jusqu'à la relecture de l'historique (2 s plus tard), ni « Aucune mise » ni liste vide. */}
+            {detail.bids.length > 0 ? (
               <ol aria-label="Historique des mises" className="divide-y divide-[var(--color-border)]">
                 {detail.bids.map((b) => {
                   const toi = b.bidder.username === name
@@ -478,7 +478,7 @@ export function AuctionClient() {
                   )
                 })}
               </ol>
-            ) : (
+            ) : a.bids_count === 0 && (
               <Empty title="Aucune mise pour l'instant" art={<EmptyIcon icon={Gavel} />}>
                 {`La première mise doit atteindre ${formatW(a.base_amount)}.`}
               </Empty>
