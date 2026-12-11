@@ -102,6 +102,11 @@ export const readable = (r: unknown): r is Reply =>
 export const toFace = (c: FrozenCard): CardFace => c
 
 export const isOpen = (b: Battle): boolean => b.status !== 'completed' && b.status !== 'cancelled'
+// Bataille ouverte avec `friend` parmi celles du joueur (le serveur n'en admet qu'une par paire : 409 + battle_id) : lobby, « Défier un
+// ami », pastilles d'un fil de /dms.
+export const openIn = (battles: Battle[], friend: string) => battles.find((b) => isOpen(b) && (b.challenger_id === friend || b.opponent_id === friend))
+// Défi reçu par `me` : il se reçoit au lobby (Accepter, Refuser) ; toute autre bataille se suit dans l'arène.
+export const isIncoming = (b: Battle, me: string): boolean => b.status === 'pending' && b.opponent_id === me
 
 // Les deux joueurs vus par `me` : lui d'abord, l'autre ensuite (face-à-face, arène).
 export const sides = (b: Battle, me: string) => (b.challenger_id === me ? [b.challenger, b.opponent] : [b.opponent, b.challenger]) as [Battle['challenger'], Battle['challenger']]

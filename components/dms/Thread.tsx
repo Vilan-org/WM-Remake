@@ -6,21 +6,22 @@ import { useRouter } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
-import { iconBtn, lineSm, link, stretched } from '@/components/ui/button'
+import { iconBtn, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { toastFailure, toastWrite } from '@/components/ui/toast'
+import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { afterChallenge, challengeFriend } from '@/lib/challenge'
+import { challengeToast } from '@/lib/challenge'
 import { formatDay, formatInt } from '@/lib/format'
+import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { usePoll } from '@/lib/poll'
 import { PeerParams } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { Bubble } from './Bubble'
-import { Pills, RELATION_STATUS, Stranger, usePeer } from './Peer'
+import { Pills, Stranger, usePeer } from './Peer'
 import { DM_MAX, type GuildChat, type Message, type Thread as Data } from './types'
 
 const GUILD_MAX = 1000
@@ -36,8 +37,6 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const SEP = 'my-2 flex items-center gap-3 text-xs font-semibold before:h-px before:flex-1 after:h-px after:flex-1'
 const DAY = `${SEP} text-[var(--color-foreground)]/60 before:bg-[var(--color-border)] after:bg-[var(--color-border)]`
 const FRESH = `${SEP} text-[var(--color-accent-light)] before:bg-[var(--color-accent)]/40 after:bg-[var(--color-accent)]/40`
-// « Envoyer » (M .compose .send) : icône seule sur l'accent, 46 px ; inactif (champ vide ou envoi en cours) en surface claire.
-const SEND = 'inline-flex size-[46px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--color-accent)] text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60'
 
 // Fil avec un pair (/dms?with=<id>), remonté pour chaque pair (key), ou chat de la guilde (G13 : même fil, autre canal). Lu à chaque
 // affichage (Activity compris), puis toutes les 5 s tant que la page est visible. Aucun id fixe (useId).
@@ -262,25 +261,23 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
     }
   }
 
-  // Une action sur le pair à la fois. Défi : l'arène si le fil est encore affiché, et le toast ; un refus ou une issue inconnue en toast.
+  // Une action sur le pair à la fois, rendue même si elle lève. Défi : l'arène si le fil est encore affiché, et le toast ; un refus ou une
+  // issue inconnue en toast.
   async function act(run: () => Promise<unknown>) {
     if (busy.current) return
     busy.current = true
     setActing(true)
-    await run()
-    busy.current = false
-    setActing(false)
-  }
-  const challenge = (name: string) => act(async () => {
     try {
-      afterChallenge(router, await challengeFriend(actKeys.current, peerId), name, live.current)
-    } catch (e) {
-      toastFailure(e, 'Le défi n\'a pas abouti.')
+      await run()
+    } finally {
+      busy.current = false
+      setActing(false)
     }
-  })
+  }
+  const challenge = (username: string) => act(() => challengeToast(router, actKeys.current, { id: peerId, username }, live))
   // Demande reçue, acceptée ou refusée ; demande envoyée : en toast, puis le fil (la saisie) et le lien relus, et la boutique (compteur Amis).
   const write = (intent: string, to: string, init: RequestInit, done: string) => act(async () => {
-    await toastWrite(actKeys.current, intent, to, init, () => done)
+    await toastWrite(actKeys.current, intent, to, init, done)
     await read()
     await peer.read()
     void reload()
@@ -288,7 +285,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
 
   if (missing) {
     return (
-      <div className="m-auto flex flex-col items-center gap-3 p-6 text-center">
+      // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
+      <div className="card-frame m-auto flex flex-col items-center gap-3 border-0 bg-transparent p-6 text-center">
         <h2 ref={lost} tabIndex={-1} className="text-lg font-bold outline-none">Joueur introuvable</h2>
         <Link href="/dms" className={link}>Retour aux messages</Link>
       </div>
@@ -303,6 +301,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const profile = `/profile/${encodeURIComponent(name)}`
   const off = sending || !value.trim()
   const status = relation && RELATION_STATUS[relation.kind]
+  // Log sans défilement propre : chat de guilde (main défile), ou fil vide hors amis.
+  const plain = guild || !(messages.length || head.isFriend)
 
   // Tranches du fil : une à chaque jour, une au premier non lu de l'ouverture ; leur titre hors des li (le log ne compte que les messages).
   const parts: { label: string; isNew: boolean; items: Message[] }[] = []
@@ -331,7 +331,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
           <div className="relative flex min-h-11 min-w-0 flex-1 items-center gap-3 max-md:gap-2.5">
             <Avatar url={head.peer.avatar_url} name={name} size="ml" className="max-md:size-[38px] max-md:text-base" />
             <div className="min-w-0">
-              <h2 ref={title} tabIndex={-1} className="font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold outline-none max-md:text-base">
+              <h2 ref={title} tabIndex={-1} className="text-[17px] leading-tight font-bold outline-none max-md:text-base">
                 <Link href={profile} className={`${stretched} wrap-anywhere hover:underline`}>{name}</Link>
               </h2>
               {status && <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/60">{status}</p>}
@@ -353,39 +353,38 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
       )}
       {!guild && <Pills name={name} pills={peer.pills} />}
       {/* Sans rôle sur les ol ni leurs li : un ol au rôle log perdrait sa sémantique de liste (axe listitem). Fil privé : le log est ce
-          qui défile (M .dm-fil .fil), focalisable pour défiler au clavier (axe scrollable-region-focusable). */}
-      {(messages.length > 0 || head.isFriend) && (
-        <div
-          ref={log}
-          role="log"
-          aria-label={guild ? 'Chat de la guilde' : `Messages avec ${name}`}
-          tabIndex={guild ? undefined : 0}
-          className={guild ? undefined : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-3.5 pb-2 focus-visible:-outline-offset-2 md:px-[18px] md:pt-4'}
-        >
-          {messages.length ? parts.map((p) => (
-            <Fragment key={p.items[0].id}>
-              <p className={p.isNew ? FRESH : DAY}>{p.label}</p>
-              <ol className="flex flex-col gap-1.5">
-                {p.items.map((m) => {
-                  const mine = m.sender_id === me
-                  const who = guild ? m.username ?? '' : name
-                  return (
-                    <Bubble key={m.id} mine={mine} name={who} content={m.content} at={m.created_at}>
-                      {guild && !mine && (
-                        <Link href={`/profile/${encodeURIComponent(who)}`} className={`${link} wrap-anywhere`}>{who}</Link>
-                      )}
-                    </Bubble>
-                  )
-                })}
-              </ol>
-            </Fragment>
-          )) : guild ? (
-            <p className="card-frame p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
-          ) : (
-            <div className="m-auto"><Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucun message pour l'instant." /></div>
-          )}
-        </div>
-      )}
+          qui défile (M .dm-fil .fil), focalisable pour défiler au clavier (axe scrollable-region-focusable) ; hors amis et sans message, il
+          reste (« Messages avec X »), vide et sans place : l'état hors amis est seul au milieu du volet (M messages--<pseudo>). */}
+      <div
+        ref={log}
+        role="log"
+        aria-label={guild ? 'Chat de la guilde' : `Messages avec ${name}`}
+        tabIndex={plain ? undefined : 0}
+        className={plain ? undefined : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-3.5 pb-2 focus-visible:-outline-offset-2 md:px-[18px] md:pt-4'}
+      >
+        {messages.length ? parts.map((p) => (
+          <Fragment key={p.items[0].id}>
+            <p className={p.isNew ? FRESH : DAY}>{p.label}</p>
+            <ol className="flex flex-col gap-1.5">
+              {p.items.map((m) => {
+                const mine = m.sender_id === me
+                const who = guild ? m.username ?? '' : name
+                return (
+                  <Bubble key={m.id} mine={mine} name={who} content={m.content} at={m.created_at}>
+                    {guild && !mine && (
+                      <Link href={`/profile/${encodeURIComponent(who)}`} className={`${link} wrap-anywhere`}>{who}</Link>
+                    )}
+                  </Bubble>
+                )
+              })}
+            </ol>
+          </Fragment>
+        )) : guild ? (
+          <p className="card-frame p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
+        ) : head.isFriend && (
+          <div className="m-auto"><Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucun message pour l'instant." /></div>
+        )}
+      </div>
       {!head.isFriend && (
         // Sous le fil d'un ancien ami, à la place de la saisie ; sans message, seul au milieu du volet.
         <div className={messages.length ? 'border-t border-[var(--color-border)]' : 'flex min-h-0 flex-1 flex-col overflow-y-auto'}>
@@ -397,12 +396,9 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
               relation={relation}
               busy={acting}
               onAnswer={(action) => {
-                if (relation?.kind !== 'received') return
-                void write(`${action}:${relation.id}`, `/api/friends/${relation.id}`, { method: 'PATCH', body: JSON.stringify({ action }) },
-                  action === 'accept' ? `${name} fait maintenant partie de tes amis.` : 'Demande refusée.')
+                if (relation?.kind === 'received') void write(...friendAnswer(relation.f.id, action, name))
               }}
-              onAdd={() => void write(`add:${head.peer.id}`, '/api/friends', { method: 'POST', body: JSON.stringify({ addressee_id: head.peer.id }) },
-                `Demande envoyée à ${name}.`)}
+              onAdd={() => void write(...friendAdd(head.peer))}
             />
           </div>
         </div>
@@ -439,7 +435,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
               // Hauteur suivant le texte jusqu'à 144 px (field-sizing, Baseline 2026) ; ailleurs, une ligne qui défile.
               className={`${control} block max-h-36 w-full resize-none rounded-[14px] py-3 placeholder:text-[var(--color-foreground)]/60 field-sizing-content`}
             />
-            <button type="submit" aria-disabled={off || undefined} className={SEND}>
+            <button type="submit" aria-disabled={off || undefined} className={sendBtn}>
               <SendHorizontal aria-hidden="true" className="size-5" />
               <span className="sr-only">Envoyer</span>
             </button>

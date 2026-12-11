@@ -19,6 +19,7 @@ import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatInt, formatMonthYear } from '@/lib/format'
+import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
 import { RARITY, type RarityCode } from '@/lib/rarity'
 
 const entry = navEntry('/profile')
@@ -131,7 +132,7 @@ export function ProfileView() {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
-    await toastWrite(keys.current, intent, path, init, () => done)
+    await toastWrite(keys.current, intent, path, init, done)
     refocus.current = 'act'
     await read()
     inflight.current = false
@@ -213,8 +214,7 @@ export function ProfileView() {
                     <button
                       type="button"
                       aria-disabled={busy || undefined}
-                      onClick={() => void act(`add:${p.id}`, '/api/friends', { method: 'POST', body: JSON.stringify({ addressee_id: p.id }) },
-                        `Demande envoyée à ${p.username}.`)}
+                      onClick={() => void act(...friendAdd(p))}
                       className={primary}
                     >
                       Ajouter en ami
@@ -223,14 +223,13 @@ export function ProfileView() {
                     <button
                       type="button"
                       aria-disabled={busy || undefined}
-                      onClick={() => void act(`accept:${f.id}`, `/api/friends/${f.id}`, { method: 'PATCH', body: JSON.stringify({ action: 'accept' }) },
-                        `${p.username} fait maintenant partie de tes amis.`)}
+                      onClick={() => void act(...friendAnswer(f.id, 'accept', p.username))}
                       className={primary}
                     >
                       Accepter sa demande
                     </button>
                   ) : (
-                    <p tabIndex={-1} className="inline-flex min-h-11 items-center text-sm font-medium outline-none">Demande envoyée</p>
+                    <p tabIndex={-1} className="inline-flex min-h-11 items-center text-sm font-medium outline-none">{RELATION_STATUS.sent}</p>
                   )}
                   <button type="button" onClick={() => setReporting(true)} className={ghost}>Signaler</button>
                 </>

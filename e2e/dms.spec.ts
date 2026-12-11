@@ -720,6 +720,8 @@ test('aucun lien : la phrase, « Ajouter en ami » → la demande en base, le to
   const peer = player()
   await open(page, peer)
   await expect(page.getByText(NOT_FRIENDS, { exact: true })).toBeVisible()
+  // Sans message, le log reste (« Messages avec X »), vide.
+  await expect(log(page, peer)).toHaveText('')
   await expect(page.getByRole('link', { name: `Profil de ${peer.username}` })).toHaveAttribute('href', `/profile/${encodeURIComponent(peer.username)}`)
   const add = page.locator('main').getByRole('button', { name: 'Ajouter en ami' })
   await hydrated(add)
@@ -728,6 +730,16 @@ test('aucun lien : la phrase, « Ajouter en ami » → la demande en base, le to
   await expect(page.locator('main').getByRole('link', { name: 'Voir mes demandes' })).toBeVisible()
   await expect(page.locator(':focus')).toHaveText('Demande envoyée')
   expect(friendship(me, peer)).toBe('pending')
+})
+
+test('bataille mal formée dans /api/battles (sans joueurs) : le fil s\'affiche quand même, sans pastille', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ json: { battles: [{ id: randomUUID(), status: 'pending', challenger_id: friend.uid }] } }))
+  await open(page, friend)
+  await expect(field(page)).toBeVisible()
+  await expect(context(page, friend)).toHaveCount(0)
 })
 
 test('compteur Messages : un non lu, le fil ouvert depuis la liste → le badge de la barre latérale retombe sans autre navigation', async ({ page, login }) => {
@@ -872,6 +884,28 @@ for (const [label, reply] of FAILS) {
     await expect(field(page)).toBeVisible()
     await expect(context(page, friend).getByRole('link')).toHaveCount(1)
     await expect(context(page, friend).getByRole('link')).toHaveAttribute('href', '/battle')
+  })
+
+  test(`batailles illisibles (${label}) : le fil et la pastille de l'échange, sans pastille de bataille`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const friend = player()
+    befriend(me, friend)
+    const trade = proposeTrade(friend, me, giveCopies(friend, 'C', 1))
+    sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
+    await routeOnce(page, '**/api/battles', (r) => r.fulfill(reply))
+    await open(page, friend)
+    await expect(field(page)).toBeVisible()
+    await expect(context(page, friend).getByRole('link')).toHaveCount(1)
+    await expect(context(page, friend).getByRole('link')).toHaveAttribute('href', `/trades/${trade}`)
+  })
+
+  test(`amitiés illisibles sans conversation (${label}) : « Aucune conversation. » sans liste « Écrire à un ami »`, async ({ page, login }) => {
+    const me = await viewer(login)
+    befriend(me, player())
+    await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
+    await open(page)
+    await expect(page.locator('main').getByText('Aucune conversation.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Écrire à un ami' })).toHaveCount(0)
   })
 
   test(`poll en échec (${label}) : la bulle reste, sans alerte`, async ({ page, login }) => {

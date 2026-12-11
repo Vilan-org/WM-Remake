@@ -24,12 +24,13 @@ export function toast(message: string, ms = 4000) {
 // Échec d'une écriture dit en toast : le refus du serveur, ou l'issue incertaine (réseau, ≥ 500), sinon le repli.
 export const toastFailure = (e: unknown, fallback = 'L\'action n\'a pas abouti.'): void => toast(userMessage(e, unsure(e) ? UNSURE : fallback))
 
-// Écriture idempotente dite en toast (/friends, fil de /dms) : son message, l'issue incertaine sur un 2xx illisible (apiOnce rend null et
-// garde la clé : la relance rejoue), ou son échec.
-export async function toastWrite<T>(keys: Map<string, string>, intent: string, path: string, init: RequestInit, done: (r: T) => string): Promise<void> {
+// Écriture idempotente dite en toast (/friends, profil, fil de /dms) : son message (fixe, ou tiré de la réponse), l'issue incertaine sur un
+// 2xx illisible (apiOnce rend null et garde la clé : la relance rejoue), ou son échec.
+export async function toastWrite<T>(keys: Map<string, string>, intent: string, path: string, init: RequestInit,
+  done: string | ((r: T) => string)): Promise<void> {
   try {
     const r = await apiOnce<T | null>(keys, intent, path, init)
-    toast(r === null ? UNSURE : done(r))
+    toast(r === null ? UNSURE : typeof done === 'string' ? done : done(r))
   } catch (e) {
     toastFailure(e)
   }

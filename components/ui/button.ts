@@ -4,8 +4,14 @@ const outlined = (inner: string, tone = 'border-[var(--color-foreground)]/40 hov
 
 // Bouton secondaire bordé. Sans gap ni alignement : chaque appelant garde le sien.
 export const ghost = outlined('px-4 text-sm font-medium')
+// Remplissage accent, accent clair au survol : primary, sendBtn, bouton principal de /settings.
+export const accentFill = 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)]'
+// Inactif en aria-disabled quand rien n'est à faire (champ vide, quota atteint) : surface claire, texte /60. offAria, sendBtn, /settings.
+export const offFill = 'aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60'
 // Bouton principal (accent) ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
-export const primary = 'inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80'
+export const primary = `inline-flex min-h-11 items-center rounded-xl ${accentFill} px-4 text-sm font-semibold aria-disabled:cursor-progress aria-disabled:opacity-80`
+// « Envoyer » d'un fil (M .compose .send) : icône seule sur l'accent, 46 px ; inactif (champ vide ou envoi en cours) en surface claire.
+export const sendBtn = `inline-flex size-[46px] shrink-0 items-center justify-center rounded-[14px] ${accentFill} ${offFill}`
 // Lien d'action en accent clair, souligné au survol ; cible de 44 px.
 export const link = 'inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-accent-light)] underline-offset-2 hover:underline'
 // Bouton destructif (rouge) ; inactif en aria-disabled pendant sa requête : curseur d'attente, opacité 80 %.
@@ -20,7 +26,7 @@ export const play = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelie
 // en disabled (« Ouvrir » : aria-disabled y reste « en cours ») ; playAgain le porte en aria-disabled (« Ouvrir un autre paquet »,
 // jamais en cours : la vue de repos reprend l'envoi).
 export const playOff = 'disabled:cursor-not-allowed disabled:bg-[var(--color-surface-light)] disabled:text-[var(--color-foreground)]/60 disabled:shadow-[inset_0_0_0_1px_var(--color-border)]'
-const offAria = 'aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60 aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0'
+const offAria = `${offFill} aria-disabled:shadow-[inset_0_0_0_1px_var(--color-border)] aria-disabled:active:translate-y-0`
 export const playAgain = raised('min-h-[60px] min-w-[260px] text-[22px]', accentRelief, offAria)
 export const playSm = raised('min-h-12 min-w-0 text-base', accentRelief)
 // playSm hors service en aria-disabled, comme playAgain (« Envoyer le défi » quand le quota du jour est atteint : rien n'est en cours).

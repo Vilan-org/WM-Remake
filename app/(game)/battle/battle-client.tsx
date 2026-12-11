@@ -6,7 +6,7 @@ import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Hourglass, Swor
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
 import { ChallengeDialog, QuotaPanel, ReceivedDialog } from '@/components/battle/LobbyDialogs'
-import { battleLine, errorCost, forget, isOpen, myTurn, readable, sides, type Battle, type BattleList, type Reply } from '@/components/battle/types'
+import { battleLine, errorCost, forget, isIncoming, isOpen, myTurn, openIn, readable, sides, type Battle, type BattleList, type Reply } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -44,8 +44,6 @@ const ROW = '[data-row]'
 // Échec du dernier défi : une issue inconnue porte l'ami et l'état de sa ligne au départ ; un refus du quota (429), son suivi par les relectures
 // et son retry_after (ms, NaN s'il manque).
 type Failure = { text: string; friend?: string; open?: boolean; quota?: 'wait' | 'full'; until?: number }
-
-const openIn = (battles: Battle[], friend: string) => battles.find((b) => isOpen(b) && (b.challenger_id === friend || b.opponent_id === friend))
 
 // /battle (M bataille.html) : à gauche les batailles (En cours, avec la partie où c'est à moi de jouer mise en scène, et Terminées, en
 // onglets) ; à droite les défis du jour (quota, « Défier un ami » en modale, Pro) et les récompenses, lues dans la config (M5a-16).
@@ -446,7 +444,7 @@ function Row({ battle: b, me, onReceived }: { battle: Battle; me: string; onRece
   const other = sides(b, me)[1]
   const state = battleLine(b, me)
   const end = ENDS[state as keyof typeof ENDS]
-  const incoming = b.status === 'pending' && b.opponent_id === me
+  const incoming = isIncoming(b, me)
   const body = (
     <>
       <span className="min-w-0 flex-1 basis-40">

@@ -26,11 +26,11 @@ import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { Tabs } from '@/components/ui/Tabs'
 import { keyIndex } from '@/components/ui/tabs'
-import { toastFailure, toastWrite } from '@/components/ui/toast'
+import { toastWrite } from '@/components/ui/toast'
 import { api, userMessage } from '@/lib/api'
-import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
+import { challengeToast, readBattleList } from '@/lib/challenge'
 import { formatAgo, formatInt, plural } from '@/lib/format'
-import { otherSide, type Friendship as Row, type Player } from '@/lib/friends'
+import { friendAdd, friendAnswer, otherSide, relationOf, RELATION_STATUS, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -227,7 +227,7 @@ export function FriendsClient() {
 
   // Relue même après un refus : la demande a pu changer ailleurs. Une issue inconnue (2xx au corps illisible compris : apiOnce rend null)
   // garde sa clé : la relance rejoue, jusqu'à la prochaine relecture réussie.
-  async function act<T>(intent: string, path: string, init: RequestInit, done: (r: T) => string, focus: Focus | null = null) {
+  async function act<T>(intent: string, path: string, init: RequestInit, done: string | ((r: T) => string), focus: Focus | null = null) {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
@@ -240,10 +240,10 @@ export function FriendsClient() {
   }
 
   // Accepter ou refuser : les demandes reçues changent, la boutique est relue (compteur Amis de la coquille, J12).
-  const answer = (f: Friendship, action: 'accept' | 'decline', done: string, focus: Focus) =>
-    void act(`${action}:${f.id}`, `/api/friends/${f.id}`, { method: 'PATCH', body: JSON.stringify({ action }) }, () => done, focus).then(reload)
+  const answer = (f: Friendship, action: 'accept' | 'decline', name: string, focus: Focus) =>
+    void act(...friendAnswer(f.id, action, name), focus).then(reload)
   const remove = (f: Friendship, part: Part, i: number, done: string, name: string) =>
-    act(`remove:${f.id}`, `/api/friends/${f.id}`, { method: 'DELETE' }, () => done, { part, row: i, name })
+    act(`remove:${f.id}`, `/api/friends/${f.id}`, { method: 'DELETE' }, done, { part, row: i, name })
 
   // « Défier » du menu (lobby, profil) : l'arène si la page est encore affichée et le toast ; un refus (quota, 429) ou une issue inconnue
   // en toast, le focus resté au « … ». Le quota est relu dans tous les cas.
@@ -251,11 +251,7 @@ export function FriendsClient() {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
-    try {
-      afterChallenge(router, await challengeFriend(keys.current, p.id), p.username, onScreen.current)
-    } catch (e) {
-      toastFailure(e, 'Le défi n\'a pas abouti.')
-    }
+    await challengeToast(router, keys.current, p, onScreen)
     void readQuota()
     inflight.current = false
     setBusy(false)
@@ -287,10 +283,9 @@ export function FriendsClient() {
   const s = data && split(me, data.rows)
   // Chaque ligne montre l'autre joueur.
   const other = (f: Friendship) => otherSide(f, me)
-  // Amitié avec un joueur trouvé, s'il y en a une (statut de relation de la recherche). Amitiés non lues (chargement, échec) : aucun
-  // statut affirmé, « Ajouter » seul.
-  const known = data !== null && !failed
-  const tie = (p: Player) => (known ? data.rows.find((f) => other(f).id === p.id) : undefined)
+  // Lien avec un joueur trouvé (statut de relation de la recherche). Amitiés non lues (chargement, échec) : aucun statut affirmé, « Ajouter »
+  // seul.
+  const tie = (p: Player) => (data !== null && !failed ? relationOf(data.rows, p.id, me) : undefined)
 
   return (
     <div ref={root} data-ready={(data || failed) && quota !== undefined ? '' : undefined} className="space-y-6 max-md:space-y-4">
@@ -378,11 +373,11 @@ export function FriendsClient() {
                     <>
                       <Who p={other(f)} desc={desc}>{`Demande reçue ${formatAgo(f.created_at)}`}</Who>
                       <div className={ACTS}>
-                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'accept', `${other(f).username} fait maintenant partie de tes amis.`, { part: 'received', row: i, name: 'Accepter' })} className={okLine}>
+                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'accept', other(f).username, { part: 'received', row: i, name: 'Accepter' })} className={okLine}>
                           <Check aria-hidden="true" className="size-[18px] shrink-0" />
                           Accepter
                         </button>
-                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'decline', 'Demande refusée.', { part: 'received', row: i, name: 'Refuser' })} className={dangerLine}>
+                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'decline', other(f).username, { part: 'received', row: i, name: 'Refuser' })} className={dangerLine}>
                           <X aria-hidden="true" className="size-[18px] shrink-0" />
                           Refuser
                         </button>
@@ -461,34 +456,24 @@ export function FriendsClient() {
               </p>
               <ul aria-label="Résultats de la recherche" className="divide-y divide-[var(--color-border)]">
                 {hits.users.map((p) => {
-                  const f = tie(p)
+                  const r = tie(p)
                   const desc = `${id}-hit-${p.id}`
-                  const { status, action } = !f
-                    ? { status: known ? 'Pas encore ami' : null, action: (
-                      <button
-                        type="button"
-                        aria-disabled={busy || undefined}
-                        aria-describedby={desc}
-                        onClick={() => void act(`add:${p.id}`, '/api/friends', { method: 'POST', body: JSON.stringify({ addressee_id: p.id }) }, () => `Demande envoyée à ${p.username}.`, 'search')}
-                        className={line}
-                      >
-                        <UserPlus aria-hidden="true" className="size-[18px] shrink-0" />
-                        Ajouter
-                      </button>
-                    ) }
-                    : f.status === 'accepted'
-                      ? { status: null, action: <Badge tone="accent"><Check aria-hidden="true" />Déjà ami</Badge> }
-                      : f.requester_id === me
-                        ? { status: 'Demande envoyée', action: <Badge tone="gold"><Hourglass aria-hidden="true" />En attente</Badge> }
-                        : { status: 'Te demande en ami', action: (
-                          <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'accept', `${p.username} fait maintenant partie de tes amis.`, 'search')} className={okLine}>
-                            <Check aria-hidden="true" className="size-[18px] shrink-0" />
-                            Accepter
-                          </button>
-                        ) }
+                  const action = !r || r.kind === 'none' ? (
+                    <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void act(...friendAdd(p), 'search')} className={line}>
+                      <UserPlus aria-hidden="true" className="size-[18px] shrink-0" />
+                      Ajouter
+                    </button>
+                  ) : r.kind === 'friend' ? <Badge tone="accent"><Check aria-hidden="true" />Déjà ami</Badge>
+                    : r.kind === 'sent' ? <Badge tone="gold"><Hourglass aria-hidden="true" />En attente</Badge>
+                      : (
+                        <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(r.f, 'accept', p.username, 'search')} className={okLine}>
+                          <Check aria-hidden="true" className="size-[18px] shrink-0" />
+                          Accepter
+                        </button>
+                      )
                   return (
                     <li key={p.id} className={ROW}>
-                      <Who p={p} desc={desc}>{status}</Who>
+                      <Who p={p} desc={desc}>{r && RELATION_STATUS[r.kind]}</Who>
                       {action}
                     </li>
                   )

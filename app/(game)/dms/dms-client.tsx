@@ -147,8 +147,8 @@ export function DmsClient() {
         <div className={`card-frame grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden md:grid-cols-[330px_minmax(0,1fr)] ${BARE}`}>
           {/* Conversations (M .dm-liste) : titre et « Écrire à un ami », puis la liste qui défile seule. */}
           <div className={`flex min-h-0 min-w-0 flex-col md:border-r md:border-[var(--color-border)] ${peerId ? 'max-md:hidden' : ''}`}>
-            <div className="flex items-center justify-between gap-2.5 pt-3.5 pr-3.5 pb-2.5 pl-[18px] max-md:px-4 max-md:pt-1">
-              <h2 className="font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold">Conversations</h2>
+            <div className="panel-h mb-0 gap-2.5 pt-3.5 pr-3.5 pb-2.5 pl-[18px] max-md:px-4 max-md:pt-1">
+              <h2>Conversations</h2>
               <Link href="/friends" className={`${link} gap-1.5`}>
                 Écrire à un ami
                 <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -159,7 +159,8 @@ export function DmsClient() {
             ) : !list ? (
               <Loading label="Chargement des conversations" />
             ) : list.length ? (
-              <ul ref={conversations} aria-label="Conversations" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 max-md:px-1.5">
+              // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
+              <ul ref={conversations} aria-label="Conversations" className="card-frame min-h-0 flex-1 overflow-y-auto rounded-none border-0 bg-transparent px-2 pb-2.5 max-md:px-1.5">
                 {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} />)}
               </ul>
             ) : (

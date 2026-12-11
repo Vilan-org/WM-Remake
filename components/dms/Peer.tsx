@@ -3,29 +3,21 @@
 import { Check, ChevronRight, Handshake, Send, Swords, UserPlus, X } from 'lucide-react'
 import Link from 'next/link'
 import { useRef, useState, type Ref } from 'react'
-import { battleLine, isOpen, sides, type Battle } from '@/components/battle/types'
+import { battleLine, isIncoming, openIn, type Battle } from '@/components/battle/types'
 import { peerOf, type Trade } from '@/components/trades/types'
 import { dangerLine, line, link, okLine } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { api } from '@/lib/api'
 import { readBattleList } from '@/lib/challenge'
-import { otherSide, type Friendship, type Player } from '@/lib/friends'
+import { relationOf, RELATION_STATUS, type Friendship, type Player, type Relation as Tie } from '@/lib/friends'
 
-// Lien avec le pair d'un fil privé, lu dans /api/friends : demande reçue (son id, pour Accepter et Refuser), envoyée, aucun. Inconnu
-// (undefined) tant qu'il n'est pas lu, en échec, ou périmé (amitié acceptée que le fil ne voit plus : la relecture suit).
-export type Relation = { kind: 'received'; id: string } | { kind: 'sent' } | { kind: 'none' }
+// Lien avec le pair d'un fil privé, lu dans /api/friends (relationOf) : demande reçue (son amitié, pour Accepter et Refuser), envoyée,
+// aucun. Inconnu (undefined) tant qu'il n'est pas lu, en échec ; une amitié acceptée que le fil ne voit pas encore est tenue pour inconnue
+// (la relecture suit).
+type Row = Friendship<Player> & { id: string }
+export type Relation = Tie<Row>
 // Ce qui est en cours avec le pair (M .fil-ctx) : texte long au bureau, court au téléphone.
 type Pill = { id: string; href: string; battle: boolean; long: string; short: string }
-
-// Statut sous le pseudo de l'en-tête du fil (M .fil-who small) ; rien pour un ami (présence : Task 26) ni pour un lien inconnu.
-export const RELATION_STATUS: Record<Relation['kind'], string> = { received: 'Te demande en ami', sent: 'Demande envoyée', none: 'Pas encore ami' }
-
-function relationOf(rows: (Friendship<Player> & { id: string })[], peer: string, me: string): Relation | undefined {
-  const f = rows.find((r) => otherSide(r, me).id === peer)
-  if (!f) return { kind: 'none' }
-  if (f.status !== 'pending') return undefined
-  return f.requester_id === peer ? { kind: 'received', id: f.id } : { kind: 'sent' }
-}
 
 // Offres en attente entre nous : reçue (« X te propose un échange »), ou la mienne.
 const tradePills = (trades: Trade[], peer: string, me: string): Pill[] => trades
@@ -37,19 +29,19 @@ const tradePills = (trades: Trade[], peer: string, me: string): Pill[] => trades
     ...(t.initiator_id === peer ? { long: `${t.initiator.username} te propose un échange`, short: 'Voir l\'offre' } : { long: 'Ton offre attend sa réponse', short: 'Ton offre' }),
   }))
 
-// Batailles ouvertes entre nous, dites comme au lobby (battleLine) ; un défi reçu se reçoit au lobby (Accepter, Refuser), le reste mène à
-// l'arène, comme les lignes du lobby.
-const battlePills = (battles: Battle[], peer: string, me: string): Pill[] => battles
-  .filter((b) => isOpen(b) && sides(b, me)[1].id === peer)
-  .map((b) => {
-    const state = battleLine(b, me)
-    const href = b.status === 'pending' && b.opponent_id === me ? '/battle' : `/battle/${encodeURIComponent(b.id)}`
-    return { id: b.id, href, battle: true, long: `Bataille · ${state}`, short: state }
-  })
+// La bataille ouverte entre nous (openIn), dite comme au lobby (battleLine) et menant où mènent ses lignes : un défi reçu au lobby
+// (Accepter, Refuser), le reste à l'arène.
+function battlePills(battles: Battle[], peer: string, me: string): Pill[] {
+  const b = openIn(battles, peer)
+  if (!b) return []
+  const state = battleLine(b, me)
+  return [{ id: b.id, href: isIncoming(b, me) ? '/battle' : `/battle/${encodeURIComponent(b.id)}`, battle: true, long: `Bataille · ${state}`, short: state }]
+}
 
 // Lien et contexte d'un fil privé, lus ensemble (le fil n'est prêt qu'avec eux) à chaque affichage et après chaque action ; jamais dans le
-// poll de 5 s. Une lecture en échec ou illisible ne montre rien d'elle : lien inconnu (la phrase seule), aucune pastille (aucune donnée
-// inventée). Générations : seule la dernière lecture partie s'applique.
+// poll de 5 s. Une lecture en échec, illisible ou aux lignes mal formées (le .catch suit la mise en forme) ne montre rien d'elle : lien
+// inconnu (la phrase seule), aucune pastille (aucune donnée inventée) ; le fil s'affiche toujours. Générations : seule la dernière lecture
+// partie s'applique.
 export function usePeer(peer: string, me: string) {
   const [relation, setRelation] = useState<Relation>()
   const [pills, setPills] = useState<Pill[]>([])
@@ -58,16 +50,16 @@ export function usePeer(peer: string, me: string) {
   const read = () => {
     const g = ++gen.current
     return Promise.all([
-      api<{ friendships?: unknown } | null>('/api/friends').catch(() => null),
-      api<{ trades?: unknown } | null>('/api/trades').catch(() => null),
-      readBattleList().catch(() => null),
+      api<{ friendships?: unknown } | null>('/api/friends').then((r) => {
+        const t = Array.isArray(r?.friendships) ? relationOf<Row>(r.friendships, peer, me) : undefined
+        return t?.kind === 'friend' ? undefined : t
+      }).catch(() => undefined),
+      api<{ trades?: unknown } | null>('/api/trades').then((r) => (Array.isArray(r?.trades) ? tradePills(r.trades, peer, me) : [])).catch(() => []),
+      readBattleList().then((r) => (Array.isArray(r?.battles) ? battlePills(r.battles, peer, me) : [])).catch(() => []),
     ]).then(([f, t, b]) => {
       if (g !== gen.current) return
-      setRelation(Array.isArray(f?.friendships) ? relationOf(f.friendships, peer, me) : undefined)
-      setPills([
-        ...(Array.isArray(t?.trades) ? tradePills(t.trades, peer, me) : []),
-        ...(Array.isArray(b?.battles) ? battlePills(b.battles, peer, me) : []),
-      ])
+      setRelation(f)
+      setPills([...t, ...b])
       setSettled(true)
     })
   }
@@ -113,8 +105,8 @@ export function Stranger({ name, profile, relation, busy, onAnswer, onAdd, ref }
 }) {
   const kind = relation?.kind
   const [title, text] = kind === 'received' ? [`${name} veut devenir ton ami`, 'Accepte sa demande pour vous écrire, échanger et vous défier.']
-    : kind === 'sent' ? ['Demande envoyée', `${name} n'a pas encore accepté ta demande. Vous pourrez vous écrire dès qu'elle sera acceptée.`]
-      : [NOT_FRIENDS, kind ? 'Envoie-lui une demande\u00a0: vous pourrez vous écrire une fois qu\'elle sera acceptée.' : undefined]
+    : kind === 'sent' ? [RELATION_STATUS.sent, `${name} n'a pas encore accepté ta demande. Vous pourrez vous écrire dès qu'elle sera acceptée.`]
+      : [NOT_FRIENDS, kind === 'none' ? 'Envoie-lui une demande\u00a0: vous pourrez vous écrire une fois qu\'elle sera acceptée.' : undefined]
   const off = busy || undefined
   return (
     <Empty

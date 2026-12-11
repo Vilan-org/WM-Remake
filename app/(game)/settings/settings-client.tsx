@@ -4,7 +4,7 @@ import { LogOut } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/auth/Field'
 import { useHydrated } from '@/components/auth/Submit'
-import { ghost as ghostBase } from '@/components/ui/button'
+import { accentFill, ghost as ghostBase, offFill } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
@@ -27,7 +27,7 @@ const TOGGLES: [Key, string, string][] = [
 ]
 
 // Jamais disabled sur un bouton qui peut garder le focus : aria-disabled et une garde (le navigateur poserait le focus sur body).
-const primary = 'inline-flex min-h-11 items-center justify-center self-start rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-not-allowed aria-disabled:bg-[var(--color-surface-light)] aria-disabled:text-[var(--color-foreground)]/60 disabled:cursor-wait'
+const primary = `inline-flex min-h-11 items-center justify-center self-start rounded-xl ${accentFill} px-4 text-sm font-semibold ${offFill} disabled:cursor-wait`
 const ghost = `${ghostBase} justify-center gap-2 self-start`
 const hint = 'text-sm text-[var(--color-foreground)]/70'
 const ok = 'text-sm font-medium text-[var(--color-accent-light)]'
