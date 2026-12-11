@@ -273,10 +273,26 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
   await expect(tile(page, own)).not.toContainText(/En tête|Surenchéri/)
   await expect(tile(page, other)).not.toContainText('Ta mise')
 
-  // Surenchéri pendant la visite : mes mises relues avec la liste de Parcourir ; ruban, réservés et alerte suivent le prix relu.
+  // Aucun prix n'a bougé : la relecture de Parcourir ne relit pas ?mine=1, lecture par joueur non cachée (M3-R14). Un passage attend sa
+  // relecture de mes mises et lib/poll.ts n'en lance qu'un à la fois : la deuxième lecture de la liste prouve que la première est finie.
+  const reads = { list: 0, mine: 0 }
+  page.on('request', (r) => {
+    const u = new URL(r.url())
+    if (u.pathname !== '/api/marketplace') return
+    if (u.searchParams.has('mine')) reads.mine++
+    else if (u.searchParams.get('q') === t) reads.list++
+  })
+  await expect.poll(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    return reads.list
+  }).toBeGreaterThanOrEqual(2)
+  expect(reads.mine).toBe(0)
+
+  // Surenchéri pendant la visite : le prix relu d'une de mes mises a bougé, mes mises sont relues ; ruban, réservés et alerte suivent.
   sql(`select from wm.place_bid(:'rival', :'other', 120) \\g /dev/null`, { rival: rival.uid, other })
-  // Liste en cache jusqu'à 3 s : relue jusqu'à ce que ruban et prix aient suivi tous deux.
+  // Liste en cache jusqu'à 3 s : relue jusqu'à ce que ruban et prix aient suivi.
   await rereadUntil(page, () => tile(page, other).innerText(), /Surenchéri[\s\S]*Mise actuelle\s+120/)
+  expect(reads.mine).toBeGreaterThan(0)
   await expect(tile(page, other)).not.toContainText('En tête')
   await expect(tablist.getByRole('tab', { name: 'Mes enchères 2 dont 2 où tu es surenchéri' })).toBeVisible()
   await expect(page.locator('main').getByText('disponibles', { exact: true })).toBeVisible()

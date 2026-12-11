@@ -57,7 +57,7 @@ export function MarketClient() {
   const id = useId()
   const { state: shop, failed: shopFailed } = useShop()
   const [tab, setTab] = useState<Tab>('browse')
-  // Compteurs des onglets, quota, mes mises : page 1 de ?mine=1, relue avec la page 1 de la liste visible (Parcourir ou onglet du joueur).
+  // Compteurs des onglets, quota, mes mises : page 1 de ?mine=1, lecture par joueur non cachée, sans polling sur Parcourir (M3-R14).
   const [mine, setMine] = useState<MineLists | null>(null)
   const [q, setQ] = useState('')
   const [text, setText] = useState('')
@@ -69,6 +69,10 @@ export function MarketClient() {
   // « Parcourir le marché » d'un état vide disparaît avec son panneau : l'onglet choisi prend le focus une fois rendu (règle 11).
   const toTab = useRef(false)
 
+  // Relue à chaque affichage (Activity comprise) ; un onglet du joueur la relit déjà avec sa liste. Échec : celle d'avant reste.
+  const onShow = useEffectEvent(() => { if (tab === 'browse') readMine(1).then(setMine, () => {}) })
+  useEffect(() => void onShow(), [])
+
   useEffect(() => {
     if (!toTab.current) return
     toTab.current = false
@@ -79,13 +83,11 @@ export function MarketClient() {
   if (q) sp.set('q', q)
   for (const r of rarity) sp.append('rarity', r)
   const query = sp.toString()
-  // Page 1 (à chaque affichage et relecture, Activity comprise) : mes mises relues avec elle, sinon un ruban « En tête » contredirait le prix
-  // relu de sa tuile, et réservés et alerte resteraient ceux de l'arrivée. Leur échec ne fait pas échouer la liste : celles d'avant restent.
+  // Une de mes mises dont le prix relu a bougé (surenchère, ou ma mise d'ailleurs) : mes mises relues avant d'afficher la page, réservés et
+  // alerte suivent ; sinon aucune lecture par joueur (M3-R14). Leur échec ne fait pas échouer la liste : celles d'avant restent.
   const loadBrowse = async (page: number): Promise<Page> => {
-    const [r] = await Promise.all([
-      api<{ auctions: Auction[]; hasMore: boolean }>(`/api/marketplace?${query}&page=${page}`),
-      page === 1 && readMine(1).then(setMine, () => {}),
-    ])
+    const r = await api<{ auctions: Auction[]; hasMore: boolean }>(`/api/marketplace?${query}&page=${page}`)
+    if (r.auctions.some((a) => myBids.has(a.id) && myBids.get(a.id)?.current_bid !== a.current_bid)) await readMine(1).then(setMine, () => {})
     return { items: r.auctions, more: r.hasMore }
   }
   // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17). Gagnées :
@@ -96,12 +98,17 @@ export function MarketClient() {
     return { items: t === 'won' ? r.won.map((a) => ({ ...a, my_state: 'won' as const })) : r[t], more: page * PAGE < r.counts[t] }
   }
 
-  // Mes mises (page 1 : les 50 dernières) : réservé = mes mises en tête, débitées à la mise (wm.place_bid) ; surenchéri, en alerte ;
-  // leur état marqué sur les tuiles de Parcourir.
+  // Mes mises (page 1 : les 50 dernières) : réservé = mes mises en tête, débitées à la mise (wm.place_bid) ; surenchéri, en alerte.
   const bids = mine?.bidding ?? []
   const reserved = bids.reduce((t, a) => t + (a.my_state === 'leading' ? a.my_last_bid ?? 0 : 0), 0)
   const outbid = bids.filter((a) => a.my_state === 'outbid').length
-  const states = new Map(bids.map((a) => [a.id, a.my_state]))
+  const myBids = new Map(bids.map((a) => [a.id, a]))
+  // Tuile de Parcourir : l'état tiré de son prix relu, donc jamais contredit par lui (liste en cache, mes mises non). Mes mises ne font que
+  // monter et une mise dépasse le prix (wm.min_next_bid) : je mène si et seulement si le prix est ma dernière mise.
+  const mark = (a: Auction): Auction => {
+    const last = myBids.get(a.id)?.my_last_bid
+    return last === undefined ? a : { ...a, my_state: a.current_bid === last ? 'leading' : 'outbid' }
+  }
   const full = !!mine && mine.sellingCount >= mine.maxConcurrentAuctions
   const free = mine ? Math.max(0, mine.maxConcurrentAuctions - mine.sellingCount) : 0
 
@@ -242,7 +249,7 @@ export function MarketClient() {
               <AuctionList
                 key={query}
                 load={loadBrowse}
-                states={states}
+                mark={mark}
                 empty={q || rarity.length
                   ? {
                       title: 'Aucune enchère ne correspond à ta recherche.', icon: Search,
@@ -360,12 +367,12 @@ function Slots({ n }: { n: number }) {
 
 // Liste paginée d'un onglet : lue à chaque affichage, relue toutes les 15 s (pages déjà chargées, de la première à la dernière),
 // « Charger la suite » ajoute la page suivante au DOM (P17). Remontée par sa clé à chaque changement d'onglet ou de requête.
-// Tuiles du contrat dans la grille (states : mes mises marquées sur Parcourir ; extra : enfants ajoutés après elles) ; rows : les enchères
+// Tuiles du contrat dans la grille (mark : mes mises marquées sur Parcourir ; extra : enfants ajoutés après elles) ; rows : les enchères
 // en lignes, toutes (« Historique ») ou les terminées sous les tuiles (« Mes enchères »).
-function AuctionList({ load, empty, states, rows, extra }: {
+function AuctionList({ load, empty, mark, rows, extra }: {
   load: (page: number) => Promise<Page>
   empty: Empties
-  states?: Map<string, Auction['my_state']>
+  mark?: (a: Auction) => Auction
   rows?: { title: string; icon: LucideIcon; sub?: string; all?: boolean }
   extra?: ReactNode
 }) {
@@ -422,7 +429,8 @@ function AuctionList({ load, empty, states, rows, extra }: {
     setBusy(false)
   }
 
-  // Liste arrivée : l'enchère de rang i (la dernière au-delà) ou d'id i, ou l'état vide ; « Réessayer » de nouveau en échec : le bouton revenu.
+  // Liste arrivée : l'enchère de rang i (la dernière au-delà) ou d'id i (sortie entre-temps : la première), ou l'état vide ; « Réessayer » de
+  // nouveau en échec : le bouton revenu.
   useEffect(() => {
     const i = refocus.current
     if (i === null || (!data && !failed)) return
@@ -466,7 +474,7 @@ function AuctionList({ load, empty, states, rows, extra }: {
             <>
               {rows && !rows.all && <p className="eyebrow"><Timer aria-hidden="true" />En cours</p>}
               <div className="flex flex-wrap justify-center gap-3">
-                {tiles.map((a) => <AuctionTile key={a.id} auction={states?.has(a.id) ? { ...a, my_state: states.get(a.id) } : a} />)}
+                {tiles.map((a) => <AuctionTile key={a.id} auction={mark ? mark(a) : a} />)}
                 {extra}
               </div>
             </>
