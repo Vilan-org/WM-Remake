@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Bookmark, BookmarkCheck, ChartLine, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, Clock, Crown, Gavel, Maximize2, Sparkles, Timer, TrendingDown, TrendingUp, Trophy, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
@@ -10,16 +10,24 @@ import { MarketPanel } from '@/components/market/MarketPanel'
 import { auctionFace, type Auction } from '@/components/market/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { ghost } from '@/components/ui/button'
+import { useShop } from '@/components/shop/ShopProvider'
+import { Amount } from '@/components/ui/Amount'
+import { AmountField } from '@/components/ui/AmountField'
+import { Avatar } from '@/components/ui/Avatar'
+import { BackLink } from '@/components/ui/BackLink'
+import { Badge, RarityTag } from '@/components/ui/Badge'
+import { dangerLine, iconBtn, line, linkAccent, playSm, pressed } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { Loading } from '@/components/ui/Loading'
-import { Modal } from '@/components/ui/Modal'
+import { Notice } from '@/components/ui/Notice'
+import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
-import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { serverNow, subscribeClock } from '@/lib/clock'
-import { formatDateTime, formatInt, wikibidous } from '@/lib/format'
+import { formatAgo, formatInt, formatTime, formatW, wikibidous } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
+import { rarityOf } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { readWished, saveWished } from '@/lib/wishlist'
 
@@ -30,11 +38,21 @@ const entry = navEntry('/marketplace')
 // Le cache partagé du détail peut servir l'état d'avant une écriture pendant 2 s (profil auction, M3-22).
 const STALE_MS = 2_000
 // Réponse perdue ou 5xx : l'action a pu avoir lieu ; relancée, elle garde sa clé (apiOnce) et le serveur rejoue sa réponse.
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu. L\'enchère se met à jour.'
-const label = 'text-[var(--color-foreground)]/70'
-const row = 'flex items-center justify-between gap-2'
-const round = 'inline-flex size-11 items-center justify-center rounded-full border border-[var(--color-foreground)]/40 transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-progress'
-const primary = 'inline-flex min-h-11 items-center justify-center self-start rounded-xl bg-[var(--color-accent)] px-5 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80'
+const UNSURE = 'L\'action n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. L\'enchère se met à jour.'
+// Boutons d'en-tête (M .icon-btn.line) : 44 px, contour /40.
+const headBtn = `${iconBtn} border border-[var(--color-foreground)]/40 transition-colors aria-disabled:cursor-progress`
+// Chiffre clé (M .ench-kpi) et bloc de gestion du vendeur (M .ench-g) : surface claire dans le panneau.
+const kpi = 'grid content-start gap-1 rounded-[14px] bg-[var(--color-surface-light)] px-4 py-3.5 outline-none max-lg:p-3'
+const kpiLabel = 'text-[12.5px] text-[var(--color-foreground)]/70'
+const kpiSub = 'text-[13px] text-[var(--color-foreground)]/70 tabular-nums'
+const box = 'grid content-start gap-2.5 rounded-[14px] bg-[var(--color-surface-light)] p-4 max-lg:p-3.5'
+const boxTitle = 'flex items-center gap-2 text-[15px] leading-tight font-bold [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--color-accent-light)]'
+const boxText = 'text-[13px] leading-snug text-[var(--color-foreground)]/70'
+// Cellule de la grille du téléphone (M .ench, < 1 024 px) : toute la largeur, sous la carte et la ligne de rareté ; min-w-0 : sa largeur
+// minimale (champ, chiffres clés) ne doit pas élargir la colonne flexible qu'elle traverse.
+const wide = 'min-w-0 max-lg:col-span-2'
+
+const mises = (n: number) => `${formatInt(n)} mise${n > 1 ? 's' : ''}`
 
 // Le refus d'une action tombe quand une lecture change ces champs : il ne vaut plus pour l'enchère affichée.
 const keyOf = (x?: Auction) => (x ? `${x.end_at}|${x.status}|${x.current_bid}` : '')
@@ -42,10 +60,12 @@ const keyOf = (x?: Auction) => (x ? `${x.end_at}|${x.status}|${x.current_bid}` :
 // Instant t passé sur l'horloge du serveur, relu par l'horloge partagée : rendu seulement quand la réponse change.
 const usePassed = (t: number) => useSyncExternalStore(subscribeClock, () => serverNow() >= t, () => false)
 
-// /marketplace/[auctionId] (M3-24). Aucun id d'élément (M3-2) : aria-label et data-* seulement.
+// /marketplace/[auctionId] (M3-24 ; M enchere, M6c). Aucun id d'élément (M3-2) : aria-label et data-* seulement.
 export function AuctionClient() {
   const { auctionId: id } = useParams<{ auctionId: string }>()
   const router = useRouter()
+  // Pseudo de la session (lu par la boutique) : « toi » dans l'historique, et ma dernière mise quand on me surenchérit.
+  const name = useShop().state?.nav.username ?? null
   const [detail, setDetail] = useState<Detail | null>(null)
   const [missing, setMissing] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -54,6 +74,8 @@ export function AuctionClient() {
   const [wished, setWished] = useState<boolean | null>(null)
   const [wishing, setWishing] = useState(false)
   const [analysis, setAnalysis] = useState(false)
+  // Carte en grand dans une feuille (téléphone, M enchere--carte).
+  const [zoom, setZoom] = useState(false)
   // Formulaire « Baisser le prix » : null fermé, sinon la valeur du champ.
   const [newPrice, setNewPrice] = useState<string | null>(null)
   // « Retirer », « Valider » et « Finaliser la vente » : une requête à la fois, aria-disabled et garde, jamais disabled (D§7.0).
@@ -121,11 +143,13 @@ export function AuctionClient() {
 
   const ended = usePassed(a ? Date.parse(a.end_at) : NaN)
   // Baisse permise après la moitié de la durée (D§6.4), comptée sur end_at − created_at.
-  const half = usePassed(a ? (Date.parse(a.created_at) + Date.parse(a.end_at)) / 2 : NaN)
+  const mid = a ? (Date.parse(a.created_at) + Date.parse(a.end_at)) / 2 : NaN
+  const half = usePassed(mid)
 
   const me = (who: string | null | undefined) => !!uid && who === uid
   const active = a?.status === 'active'
   const seller = me(a?.seller_id)
+  const leading = active && me(a?.current_bidder_id)
   const maxPrice = a ? Math.floor(a.listing_base_amount / 2) : 0
   const canCancel = seller && active && a?.current_bid === null
   // P25 : sans baisse possible (maxPrice < 1), pas de bouton.
@@ -177,7 +201,7 @@ export function AuctionClient() {
   }
 
   const cancel = () => act('cancel', `/api/marketplace/${id}`, { method: 'DELETE' }, () => {
-    toast('Enchère retirée : la carte est revenue dans ta collection.')
+    toast('Enchère retirée\u00a0: la carte est revenue dans ta collection.')
     router.push('/marketplace')
   })
 
@@ -197,7 +221,10 @@ export function AuctionClient() {
 
   const settle = () => act<{ auction: Auction }>('settle', `/api/marketplace/${id}/settle`, { method: 'POST' }, (r) => apply(r.auction))
 
-  const onBid = (r: BidResult) => apply({ current_bid: r.current_bid, end_at: r.end_at, min_next_bid: r.min_next_bid, current_bidder_id: uid })
+  // Ma mise compte tout de suite dans « n mises » ; l'historique suit à la relecture.
+  const onBid = (r: BidResult) => apply({
+    current_bid: r.current_bid, end_at: r.end_at, min_next_bid: r.min_next_bid, current_bidder_id: uid, bids_count: (a?.bids_count ?? 0) + 1,
+  })
 
   async function toggleWish() {
     if (!a || wishing) return
@@ -209,16 +236,20 @@ export function AuctionClient() {
   }
 
   const back = (
-    <Link href="/marketplace" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--color-accent-light)] underline-offset-2 hover:underline">
-      <ArrowLeft className="size-4" />
+    <Link href="/marketplace" className={line}>
+      <ArrowLeft className="size-[18px]" />
       Retour au marché
     </Link>
   )
-  // En anglais, comme l'original (parité D§8.2).
+  // Panneau seul au centre (M .ench-perdu) : enchère introuvable, ou première lecture en échec.
+  const alone = 'card-frame panel mx-auto mt-6 grid max-w-[520px] justify-items-center gap-3 text-center md:mt-10'
+  // En anglais, comme l'original (parité D§8.2, J7) ; l'explication de M en dessous.
   if (missing) {
     return (
-      <div className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
+      <div className={alone}>
+        <EmptyIcon icon={Gavel} />
         <h1 className="text-xl font-bold">Auction not found</h1>
+        <p className="text-sm text-[var(--color-foreground)]/70">Elle a peut-être été retirée par son vendeur.</p>
         {back}
       </div>
     )
@@ -227,135 +258,242 @@ export function AuctionClient() {
     if (!failed) return <Loading label="Chargement de l'enchère" />
     // Le polling relance la lecture toutes les 2 s tant que rien n'est chargé.
     return (
-      <div className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
+      <div className={alone}>
         <p role="alert" className="text-sm">{failed}</p>
         {back}
       </div>
     )
   }
 
+  const title = a.card.wikipedia_title
+  const r = rarityOf(a.snapshot_rarity)
   const amount = a.current_bid ?? a.base_amount
+  // Surenchéri (M enchere--surencheri) : une de mes mises est dans l'historique, et la tête est à un autre. Mise la plus récente en premier.
+  const myLast = name ? detail.bids.find((b) => b.bidder.username === name) : undefined
+  const head = detail.bids[0]
+  const outbid = active && !leading && myLast && head.bidder.username !== name ? { head, mine: myLast.amount } : null
+  // Pourquoi pas de baisse (M enchere--v1, --creee) ; sans raison ici, le bouton est là.
+  const repriceWhy = a.current_bid !== null ? 'Impossible\u00a0: il y a déjà des mises.'
+    : a.base_repriced_at !== null ? 'Prix déjà baissé\u00a0: une seule baisse par vente.'
+      : maxPrice < 1 ? 'Impossible\u00a0: la mise de départ est déjà au plus bas.'
+        : `Possible à partir de ${formatTime(new Date(mid).toISOString())}, à la moitié de la durée.`
   return (
     <>
-      {back}
-      <div className="flex flex-col gap-6 md:flex-row">
-        <div className="flex shrink-0 justify-center">
+      <BackLink href="/marketplace">Retour au marché</BackLink>
+      <PageHeader title={title} icon={entry.icon}>
+        <div className="flex shrink-0 gap-2.5">
+          {/* Bouton bascule (APG) : libellé fixe, l'état est dans aria-pressed (icône remplie). */}
+          <button
+            type="button"
+            aria-label="Liste de souhaits"
+            aria-pressed={!!wished}
+            aria-disabled={wishing || undefined}
+            onClick={() => void toggleWish()}
+            className={`${headBtn} ${pressed}`}
+          >
+            <Bookmark className="size-5" />
+          </button>
+          <button type="button" aria-label="Analyse du marché" aria-haspopup="dialog" onClick={() => setAnalysis(true)} className={headBtn}>
+            <TrendingUp className="size-5" />
+          </button>
+        </div>
+      </PageHeader>
+      {/* M .ench : la carte à gauche, le reste à droite dès 1 024 px ; dessous, la carte réduite et la ligne de rareté côte à côte, le reste
+          sur toute la largeur (colonne de droite en display: contents, une simple div). */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-4 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:gap-y-5">
+        <div className="max-lg:hidden">
           <Card card={auctionFace(a)} isShiny={a.is_shiny} />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <PageHeader title={a.card.wikipedia_title} icon={entry.icon}>
-            <div className="flex shrink-0 gap-2">
-              {/* Bouton bascule (APG) : libellé fixe, l'état est dans aria-pressed. */}
-              <button
-                type="button"
-                aria-label="Liste de souhaits"
-                aria-pressed={!!wished}
-                aria-disabled={wishing || undefined}
-                onClick={() => void toggleWish()}
-                className={round}
-              >
-                {wished ? <BookmarkCheck className="size-5 text-[var(--color-accent)]" /> : <Bookmark className="size-5" />}
-              </button>
-              <button type="button" aria-label="Analyse du marché" onClick={() => setAnalysis(true)} className={round}>
-                <ChartLine className="size-5" />
-              </button>
-            </div>
-          </PageHeader>
-          <p className="text-sm">{`Vendu par ${a.seller.username}`}</p>
-          <div ref={outcome} tabIndex={-1} className="flex flex-wrap gap-x-3 text-sm font-semibold outline-none empty:hidden">
-            {active && me(a.current_bidder_id) && <p className="text-[var(--color-accent-light)]">En tête</p>}
-            {a.status === 'settled_sold' && me(a.winner_id) && <p className="text-[var(--color-accent-light)]">Remportée</p>}
-            {a.status === 'settled_sold' && <p>{`Vendue pour ${formatInt(a.final_price ?? 0)} ${wikibidous(a.final_price ?? 0)}`}</p>}
-            {a.status === 'settled_unsold' && <p className={label}>Invendue</p>}
-          </div>
-          <div ref={price} tabIndex={-1} className="card-frame max-w-sm space-y-2 p-4 text-sm outline-none">
-            <p className={row}>
-              <span className={label}>{a.current_bid === null ? 'Mise de départ' : 'Mise actuelle'}</span>
-              <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
-                {formatInt(amount)}
-                <span className="sr-only"> {wikibidous(amount)}</span>
-                <WCoin />
+        <div className="relative self-start lg:hidden">
+          <Card card={auctionFace(a)} size="grid" isShiny={a.is_shiny} />
+          {/* Toute la carte réduite ouvre la feuille ; la pastille à côté de celle de « Brillante ». */}
+          <button type="button" aria-label={`Voir ${title} en grand`} onClick={() => setZoom(true)} className="absolute inset-0 z-40 rounded-2xl">
+            <span aria-hidden="true" className={`absolute top-2 ${a.is_shiny ? 'right-10' : 'right-2'} grid size-7 place-items-center rounded-full border border-white/30 bg-[var(--color-background)]/75 text-white`}>
+              <Maximize2 className="size-[15px]" />
+            </span>
+          </button>
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 max-lg:contents">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-[var(--color-foreground)]/80 max-lg:min-w-0 max-lg:flex-col max-lg:items-start max-lg:gap-2 max-lg:self-center max-lg:text-[13px]">
+            <span className="inline-flex items-center gap-2">
+              <RarityTag code={r.code} />
+              <span className="font-semibold" style={{ color: `var(--color-rarity-${r.css})` }}>{r.label}</span>
+            </span>
+            {a.is_shiny && (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-200">
+                <Sparkles aria-hidden="true" className="size-4" />
+                Brillante
               </span>
-            </p>
-            <p className={row}>
-              <span className={label}>Durée</span>
-              <Countdown endAt={a.end_at} over={!active} />
-            </p>
-          </div>
-          {active && uid && !seller && <BidBox auction={a} onBid={onBid} onSync={sync} />}
-          {canCancel && (
-            <div className="flex flex-wrap gap-3">
-              <button ref={cancelButton} type="button" aria-disabled={busy || undefined} onClick={() => void cancel()} className={`${ghost} justify-center`}>
-                Retirer
-              </button>
-              {canReprice && (
-                <button
-                  type="button"
-                  aria-expanded={newPrice !== null}
-                  onClick={() => setNewPrice(newPrice === null ? String(maxPrice) : null)}
-                  className={`${ghost} justify-center`}
-                >
-                  Baisser le prix
-                </button>
+            )}
+            <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+              <Avatar url={null} name={a.seller.username} size="xs" />
+              {seller ? <span>Mise en vente par toi</span> : (
+                <span className="min-w-0 wrap-anywhere">
+                  {'Vendu par '}
+                  <Link href={`/profile/${encodeURIComponent(a.seller.username)}`} className={linkAccent}>{a.seller.username}</Link>
+                </span>
               )}
+            </span>
+          </div>
+          {active && seller && (
+            <div className={wide}>
+              <Notice kind="info" icon={Gavel}><b>C&apos;est ta vente.</b> Tu ne peux pas miser dessus.</Notice>
             </div>
           )}
-          {canReprice && newPrice !== null && (
-            <form onSubmit={reprice} className="flex gap-2">
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={maxPrice}
-                step={1}
-                required
-                autoFocus
-                aria-label="Nouveau prix"
-                value={newPrice}
-                onChange={(e) => setNewPrice(e.target.value)}
-                className="min-h-11 w-32 min-w-0 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm tabular-nums"
-              />
-              <button type="submit" aria-disabled={busy || undefined} className={primary}>Valider</button>
-            </form>
-          )}
-          {canSettle && (
-            <button type="button" aria-disabled={busy || undefined} onClick={() => void settle()} className={primary}>
-              Finaliser la vente
-            </button>
-          )}
-          {error?.key === keyOf(a) && <p role="alert" className="text-sm font-medium text-red-400">{error.text}</p>}
-          {detail.bids.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-lg font-bold">Historique des mises</h2>
-              <ol aria-label="Historique des mises" className="card-frame divide-y divide-[var(--color-border)] text-sm">
-                {detail.bids.map((b) => (
-                  <li key={`${b.placed_at}-${b.amount}`} className="px-4 py-2 tabular-nums">
-                    {`${b.bidder.username} · ${formatInt(b.amount)} ${wikibidous(b.amount)} · `}
-                    <time dateTime={b.placed_at}>{formatDateTime(b.placed_at)}</time>
-                  </li>
-                ))}
+          <div ref={outcome} tabIndex={-1} className={`grid gap-2 outline-none empty:hidden ${wide}`}>
+            {leading && (
+              <Notice kind="lead">
+                <b>Tu es en tête</b>
+                {` avec ${formatW(a.current_bid ?? 0)}, réservés sur ton solde. Ils te reviennent si quelqu'un te surenchérit.`}
+              </Notice>
+            )}
+            {outbid && (
+              <Notice kind="outbid">
+                <b>Tu as été surenchéri.</b>
+                {` ${outbid.head.bidder.username} a misé ${formatW(outbid.head.amount)} `}
+                <time dateTime={outbid.head.placed_at}>{formatAgo(outbid.head.placed_at)}</time>
+                {`. Tes ${formatW(outbid.mine)} te sont rendus.`}
+              </Notice>
+            )}
+            {a.status === 'settled_sold' && (
+              <Notice kind={me(a.winner_id) ? 'lead' : 'info'} icon={Trophy}>
+                {me(a.winner_id) && <><b>Remportée</b>{' · '}</>}
+                <span>{`Vendue pour ${formatInt(a.final_price ?? 0)} ${wikibidous(a.final_price ?? 0)}`}</span>
+              </Notice>
+            )}
+            {a.status === 'settled_unsold' && <Notice kind="info" icon={Gavel}>Invendue</Notice>}
+          </div>
+          <section className={`card-frame panel grid gap-[18px] max-lg:gap-3.5 max-lg:p-3.5 ${wide}`}>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div ref={price} tabIndex={-1} className={kpi}>
+                <p className="grid gap-1">
+                  <span className={kpiLabel}>{a.current_bid === null ? 'Mise de départ' : 'Mise actuelle'}</span>
+                  {' '}
+                  <Amount n={amount} size="lg" />
+                </p>
+                <p className={kpiSub}>
+                  {a.bids_count ? (
+                    <>
+                      {mises(a.bids_count)}
+                      <span className="whitespace-nowrap max-lg:block"><span className="max-lg:hidden">{' · '}</span>{`départ ${formatW(a.base_amount)}`}</span>
+                    </>
+                  ) : 'Aucune mise'}
+                </p>
+              </div>
+              <div className={kpi}>
+                <p className="grid gap-1">
+                  <span className={kpiLabel}>Durée</span>
+                  {' '}
+                  <span className="inline-flex items-center gap-2 font-[family-name:var(--font-heading)] text-xl font-extrabold text-amber-600 lg:text-2xl">
+                    <Timer aria-hidden="true" className="size-5 shrink-0 lg:size-6" />
+                    <Countdown endAt={a.end_at} over={!active} />
+                  </span>
+                </p>
+                {active && <p className={kpiSub}>{`fin à ${formatTime(a.end_at)}`}</p>}
+              </div>
+            </div>
+            {active && uid && !seller && <BidBox auction={a} leading={leading} onBid={onBid} onSync={sync} />}
+            {active && seller && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className={box}>
+                  <h2 className={boxTitle}><TrendingDown />Baisser le prix</h2>
+                  {canReprice ? (
+                    <>
+                      <p className={boxText}>{`Une seule fois, tant que personne n'a misé\u00a0: ${formatW(maxPrice)} au plus, la moitié de ta mise de départ.`}</p>
+                      <button
+                        type="button"
+                        aria-expanded={newPrice !== null}
+                        onClick={() => setNewPrice(newPrice === null ? String(maxPrice) : null)}
+                        className={`${line} justify-self-start`}
+                      >
+                        Baisser le prix
+                      </button>
+                      {newPrice !== null && (
+                        <form onSubmit={reprice} className="flex gap-2">
+                          <AmountField label="Nouveau prix" max={maxPrice} autoFocus value={newPrice} onChange={(e) => setNewPrice(e.target.value)} />
+                          <button type="submit" aria-disabled={busy || undefined} className={`${line} shrink-0`}>Valider</button>
+                        </form>
+                      )}
+                    </>
+                  ) : <p className={boxText}>{repriceWhy}</p>}
+                </div>
+                <div className={box}>
+                  <h2 className={boxTitle}><Undo2 />Retirer la vente</h2>
+                  <p className={boxText}>
+                    {canCancel
+                      ? `Possible tant que personne n'a misé\u00a0: ${title} revient dans ta collection.`
+                      : 'Une enchère en cours ne peut pas être retirée\u00a0: quelqu\'un a déjà misé.'}
+                  </p>
+                  {canCancel && (
+                    <button
+                      ref={cancelButton}
+                      type="button"
+                      aria-disabled={busy || undefined}
+                      onClick={() => void cancel()}
+                      className={`${dangerLine} justify-self-start`}
+                    >
+                      Retirer
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {canSettle && (
+              <button type="button" aria-disabled={busy || undefined} onClick={() => void settle()} className={`${playSm} justify-self-start`}>
+                <Gavel aria-hidden="true" className="size-5" />
+                Finaliser la vente
+              </button>
+            )}
+            {error?.key === keyOf(a) && <p role="alert" className="text-sm font-medium text-red-400">{error.text}</p>}
+          </section>
+          <section aria-label="Historique des mises" className={`card-frame panel ${wide}`}>
+            <div className="panel-h">
+              <h2><Clock />Historique des mises</h2>
+              {a.bids_count > 0 && <small>{mises(a.bids_count)}</small>}
+            </div>
+            {detail.bids.length > 0 ? (
+              <ol aria-label="Historique des mises" className="divide-y divide-[var(--color-border)]">
+                {detail.bids.map((b, i) => {
+                  const toi = b.bidder.username === name
+                  return (
+                    <li key={`${b.placed_at}-${b.amount}`}>
+                      {/* Pseudo dans l'adresse par encodeURIComponent (règle 6) ; le mien mène à mon profil. */}
+                      <Link
+                        href={toi ? '/profile' : `/profile/${encodeURIComponent(b.bidder.username)}`}
+                        className="flex min-h-14 items-center gap-3 rounded-xl p-2 transition-colors hover:bg-[var(--color-surface-light)]"
+                      >
+                        <Avatar url={null} name={b.bidder.username} size="md" />
+                        <span className="grid min-w-0 flex-1">
+                          <b className="flex min-w-0 items-baseline gap-1.5 font-semibold">
+                            <span className="min-w-0 wrap-anywhere">{b.bidder.username}</span>
+                            {toi && <span className="text-[11px] font-bold text-[var(--color-accent-light)]">toi</span>}
+                          </b>
+                          <time dateTime={b.placed_at} className="text-xs text-[var(--color-foreground)]/70">{formatAgo(b.placed_at)}</time>
+                        </span>
+                        {i === 0 && active && <Badge tone="accent"><Crown />En tête</Badge>}
+                        <span className={i ? 'text-[var(--color-foreground)]/70' : undefined}><Amount n={b.amount} /></span>
+                      </Link>
+                    </li>
+                  )
+                })}
               </ol>
-            </section>
-          )}
+            ) : (
+              <Empty title="Aucune mise pour l'instant" art={<EmptyIcon icon={Gavel} />}>
+                {`La première mise doit atteindre ${formatW(a.base_amount)}.`}
+              </Empty>
+            )}
+          </section>
         </div>
       </div>
       {analysis && (
-        <Modal
-          onClose={() => setAnalysis(false)}
-          label="Analyse du marché"
-          className="card-frame relative w-full max-w-md animate-fade-in-up p-6 max-h-[90vh] overflow-y-auto"
-        >
-          <button
-            type="button"
-            aria-label="Fermer"
-            onClick={() => setAnalysis(false)}
-            className="absolute top-3 right-3 inline-flex size-11 items-center justify-center rounded-xl transition-colors hover:bg-[var(--color-surface-light)]"
-          >
-            <X className="size-6" />
-          </button>
-          <h2 className="mb-4 pr-10 text-xl font-bold">Analyse du marché</h2>
+        <SheetDialog onClose={() => setAnalysis(false)} icon={TrendingUp} title="Analyse du marché" closeLabel="Fermer l'analyse du marché" body="">
           <MarketPanel cardId={a.card_id} />
-        </Modal>
+        </SheetDialog>
+      )}
+      {zoom && (
+        <SheetDialog onClose={() => setZoom(false)} title={title} closeLabel="Fermer la carte" body="grid justify-items-center">
+          <Card card={auctionFace(a)} isShiny={a.is_shiny} />
+        </SheetDialog>
       )}
     </>
   )

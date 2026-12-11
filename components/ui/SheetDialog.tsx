@@ -6,10 +6,11 @@ import { iconBtn } from '@/components/ui/button'
 import { Modal } from '@/components/ui/Modal'
 
 // Boîte « jeu » (M .dlg.modal) : 680 px centrée au bureau, feuille du bas au téléphone ; en-tête (icône, titre, sous-titre, croix),
-// corps qui défile seul, pied d'actions. L'aide (HelpDialog), le défi et le défi reçu de /battle.
+// corps qui défile seul, pied d'actions. L'aide (HelpDialog), le défi et le défi reçu de /battle ; l'analyse du marché et la carte en
+// grand de l'enchère, sans pied (et la carte sans icône, comme M .ench-dlg).
 export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, titleRef, body, footer, children }: {
   onClose: () => void
-  icon: LucideIcon
+  icon?: LucideIcon
   title: string
   sub?: ReactNode
   // Jamais « Fermer » seul : c'est le sélecteur d'extension du bouton de la modale de carte (R§6.8).
@@ -18,7 +19,7 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
   titleRef?: Ref<HTMLHeadingElement>
   // Classes du contenu, dans le corps qui défile.
   body: string
-  footer: ReactNode
+  footer?: ReactNode
   children: ReactNode
 }) {
   const id = useId()
@@ -31,7 +32,7 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
     >
       <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] py-3 pr-2.5 pl-5 max-md:pt-1.5 max-md:pr-2 max-md:pb-2.5 max-md:pl-[18px]">
         <h2 ref={titleRef} id={id} tabIndex={-1} className="inline-flex min-w-0 flex-1 items-center gap-2 text-xl font-bold outline-none wrap-anywhere">
-          <Icon className="size-[22px] shrink-0 text-[var(--color-accent)]" />
+          {Icon && <Icon className="size-[22px] shrink-0 text-[var(--color-accent)]" />}
           {title}
         </h2>
         {sub && <span className="text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/60">{sub}</span>}
@@ -43,9 +44,11 @@ export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, title
       <div tabIndex={0} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 max-md:px-4 max-md:pt-3.5 max-md:pb-[18px] focus-visible:-outline-offset-2 ${body}`}>
         {children}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[var(--color-border)] px-5 py-3.5 max-md:px-4">
-        {footer}
-      </div>
+      {footer && (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[var(--color-border)] px-5 py-3.5 max-md:px-4">
+          {footer}
+        </div>
+      )}
     </Modal>
   )
 }

@@ -477,7 +477,22 @@ test('détail : h1, mise préremplie à 10, « Miser » → toast, « Mise actue
   await expect(page.locator('main').filter({ visible: true }).locator('[id^="marketplace-auction-"]')).toHaveCount(0)
   await expect(page.locator('main [id]')).toHaveCount(0)
   await expect(page.getByText(`Vendu par ${seller.username}`, { exact: true })).toBeVisible()
+  // M6c (Task 13b) : pseudo du vendeur en lien vers son profil, rareté nommée ; KPI (« Aucune mise », échéance) ; solde et anti-snipe.
+  await expect(page.getByRole('link', { name: seller.username, exact: true })).toHaveAttribute('href', `/profile/${encodeURIComponent(seller.username)}`)
+  await expect(page.locator('main').getByText('Commune', { exact: true })).toBeVisible()
   await expect(priceRow(page)).toHaveText(/^Mise de départ\s*10\b/)
+  await expect(priceRow(page).locator('xpath=following-sibling::p')).toHaveText('Aucune mise')
+  await expect(page.locator('main p').filter({ hasText: /^fin à \d\d:\d\d$/ })).toBeVisible()
+  await expect(page.locator('main').getByText('Une mise dans les dernières secondes repousse la fin.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Ton solde\u00a0: 100\u202fW. 10\u202fW y seront réservés (il te restera 90\u202fW), puis rendus si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Minimum 10\u202fW\u00a0: la mise de départ.', { exact: true })).toBeVisible()
+  // Le montant saisi change la réserve annoncée.
+  await amountField(page).fill('25')
+  await expect(page.getByText(/il te restera 75\sW/)).toBeVisible()
+  await amountField(page).fill('10')
+  const history = page.getByRole('region', { name: 'Historique des mises' })
+  await expect(history.getByText('Aucune mise pour l\'instant', { exact: true })).toBeVisible()
+  await expect(history.getByText('La première mise doit atteindre 10\u202fW.', { exact: true })).toBeVisible()
   await expect(amountField(page)).toHaveValue('10')
   const bid = page.getByRole('button', { name: 'Miser' })
   expect(await side(bid)).toBeGreaterThanOrEqual(44)
@@ -486,11 +501,20 @@ test('détail : h1, mise préremplie à 10, « Miser » → toast, « Mise actue
   await bid.click()
   await expect(toastOf(page, 'Mise de 10 wikibidous placée.')).toBeVisible()
   await expect(priceRow(page)).toHaveText(/^Mise actuelle\s*10\b/)
+  await expect(priceRow(page).locator('xpath=following-sibling::p')).toHaveText(/^1 mise\s*·\sdépart 10\sW$/)
+  // Bandeau « Tu es en tête », « Miser » inactif (aria-disabled, règle 10), solde relu après la mise (useShop().reload()).
+  await expect(page.getByText('Tu es en tête avec 10\u202fW, réservés sur ton solde. Ils te reviennent si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
+  await expect(bid).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByText('Ton solde\u00a0: 90\u202fW. Une mise y est réservée, et rendue si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
   await expect(page.locator('main').getByText('En tête', { exact: true })).toBeVisible()
   // Le champ reprend le minimum suivant de la réponse : max(ceil(10 × 1,1), 11).
   await expect(amountField(page)).toHaveValue('11')
-  await expect(page.getByRole('list', { name: 'Historique des mises' }).getByRole('listitem'))
-    .toHaveText([new RegExp(`^${me.username} · 10 wikibidous · `)])
+  // Lignes de l'historique : initiale, pseudo et « toi », date relative, « En tête » sur la plus haute, montant ; lien vers le profil.
+  const rows = page.getByRole('list', { name: 'Historique des mises' }).getByRole('listitem')
+  await expect(rows).toHaveText([new RegExp(`^.${me.username}toià l'instantEn tête10 wikibidous$`)])
+  await expect(rows.getByRole('link')).toHaveAttribute('href', '/profile')
+  await expect(history.locator('.panel-h small')).toHaveText('1 mise')
+  expect(await side(rows.getByRole('link'))).toBeGreaterThanOrEqual(44)
 
   // Bouton bascule (APG) : le libellé reste « Liste de souhaits », l'état est dans aria-pressed.
   const wish = page.getByRole('button', { name: 'Liste de souhaits', exact: true })
@@ -514,28 +538,75 @@ test('mise trop basse : un autre joueur a misé 10 entre-temps → « Mise trop 
   await page.getByRole('button', { name: 'Miser' }).click()
   await expect(page.locator('main').getByRole('alert')).toHaveText('Mise trop basse (minimum 11 wikibidous)')
   await expect(amountField(page)).toHaveValue('11')
+  // M6c (Task 13b, état trop-bas) : le champ en erreur tant que le refus tient.
+  await expect(amountField(page)).toHaveAttribute('aria-invalid', 'true')
   // Relu une fois le cache périmé : la mise de l'autre s'affiche, et le refus qu'elle explique reste (même minimum).
   await expect(priceRow(page)).toHaveText(/^Mise actuelle\s*10\b/)
   await expect(page.locator('main').getByRole('alert')).toHaveText('Mise trop basse (minimum 11 wikibidous)')
 })
 
-test('« Tu es déjà en tête », puis la surenchère d\'un autre arrive par le polling : le refus tombe avec l\'état qu\'il décrivait', async ({ page, login }) => {
+// M6c (Task 13b) : « Miser » inactif en tête (aria-disabled et garde, règle 10) au lieu du refus 409 « Tu es déjà en tête » du serveur.
+test('en tête : « Miser » inactif, ni clic ni Entrée n\'envoient ; la surenchère d\'un autre arrive par le polling → bandeau « Surenchéri », « Miser » rendu', async ({ page, login }) => {
   const me = await login({ balance: 100, humanVerified: true })
   const seller = makePlayer({ humanVerified: true })
   const other = makePlayer({ balance: 100, humanVerified: true })
   trash.uids.push(me.uid, seller.uid, other.uid)
   const { id } = sellOne(seller.uid)
   sql(`select from wm.place_bid(:'me', :'id', 10) \\g /dev/null`, { me: me.uid, id })
+  const bids: string[] = []
+  page.on('request', (r) => { if (new URL(r.url()).pathname === `/api/marketplace/${id}/bid`) bids.push(r.method()) })
   await page.goto(`/marketplace/${id}`)
-  await expect(page.locator('main').getByText('En tête', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Miser' }).click()
+  const lead = page.getByText('Tu es en tête avec 10\u202fW, réservés sur ton solde. Ils te reviennent si quelqu\'un te surenchérit.', { exact: true })
+  await expect(lead).toBeVisible()
+  const bid = page.getByRole('button', { name: 'Miser' })
+  await expect(bid).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByText('Tu es déjà en tête\u00a0: inutile de surenchérir sur ta propre mise. Les autres doivent miser 11\u202fW au moins.', { exact: true })).toBeVisible()
+  // force : Playwright attend qu'un bouton aria-disabled redevienne actif ; le clic part quand même, la garde le retient.
+  await bid.click({ force: true })
+  await amountField(page).press('Enter')
   const alert = page.locator('main').getByRole('alert')
-  await expect(alert).toHaveText('Tu es déjà en tête')
+  await expect(alert).toHaveCount(0)
+
   sql(`select from wm.place_bid(:'o', :'id', 11) \\g /dev/null`, { o: other.uid, id })
   await rereadUntil(page, () => priceRow(page).textContent(), /^Mise actuelle\s*11\b/)
-  await expect(page.locator('main').getByText('En tête', { exact: true })).toHaveCount(0)
+  await expect(lead).toHaveCount(0)
+  await expect(page.locator('main p').filter({ hasText: new RegExp(`^Tu as été surenchéri\\. ${other.username} a misé 11\\sW à l'instant\\. Tes 10\\sW te sont rendus\\.$`) })).toBeVisible()
+  await expect(bid).not.toHaveAttribute('aria-disabled')
   await expect(amountField(page)).toHaveValue('13')
+  // La plus haute mise, celle de l'autre, porte « En tête » ; la mienne non.
+  const rows = page.getByRole('list', { name: 'Historique des mises' }).getByRole('listitem')
+  await expect(rows).toHaveText([new RegExp(`^.${other.username}à l'instantEn tête11 wikibidous$`), new RegExp(`^.${me.username}toià l'instant10 wikibidous$`)])
   await expect(alert).toHaveCount(0)
+  // Aucune mise partie du clic ni d'Entrée en tête (relevé après le passage du polling).
+  expect(bids).toEqual([])
+})
+
+test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique » ouvre la boutique, « Miser » inactif ; un montant à portée le rend', async ({ page, login }) => {
+  const me = await login({ balance: 4, humanVerified: true })
+  const seller = makePlayer({ humanVerified: true })
+  trash.uids.push(me.uid, seller.uid)
+  const { id } = sellOne(seller.uid)
+  const bids: string[] = []
+  page.on('request', (r) => { if (new URL(r.url()).pathname === `/api/marketplace/${id}/bid`) bids.push(r.method()) })
+  await page.goto(`/marketplace/${id}`)
+  await expect(page.getByText('Il te manque 6\u202fW pour miser 10\u202fW.', { exact: true })).toBeVisible()
+  await expect(amountField(page)).toHaveAttribute('aria-invalid', 'true')
+  const bid = page.getByRole('button', { name: 'Miser' })
+  await expect(bid).toHaveAttribute('aria-disabled', 'true')
+  await bid.click({ force: true })
+  await expect(page.getByText('Ton solde\u00a0: 4\u202fW. Une mise y est réservée, et rendue si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
+  const shop = page.getByRole('button', { name: 'Boutique', exact: true })
+  expect(await side(shop)).toBeGreaterThanOrEqual(44)
+  await shop.click()
+  await expect(page.getByRole('dialog', { name: 'Boutique' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(shop).toBeFocused()
+  // Sous le solde, le montant ne bloque plus rien : le serveur reste juge (bid_too_low).
+  await amountField(page).fill('3')
+  await expect(page.getByText(/^Il te manque/)).toHaveCount(0)
+  await expect(bid).not.toHaveAttribute('aria-disabled')
+  await expect(page.getByText(/il te restera 1\sW/)).toBeVisible()
+  expect(bids).toEqual([])
 })
 
 test('réponse d\'une mise perdue, puis un autre montant : clé neuve, le nouveau montant est placé (aucune réponse rejouée)', async ({ page, login }) => {
@@ -594,8 +665,21 @@ test('joueur non vérifié : « Miser » → 403 → /api/human-check → une se
     seen.push(`${r.method()} ${path}`)
     if (path.endsWith('/bid')) keys.push(r.headers()['idempotency-key'])
   })
-  await page.getByRole('button', { name: 'Miser' }).click()
+  // M6c (Task 13b, état verification) : /api/human-check retenu le temps de lire le bandeau et « Miser » inactif.
+  let release!: () => void
+  const held = new Promise<void>((r) => { release = r })
+  await routeOnce(page, '**/api/human-check', async (route) => {
+    await held
+    await route.fallback()
+  })
+  const bid = page.getByRole('button', { name: 'Miser' })
+  await bid.click()
+  await expect(page.getByText('Vérification anti-bot requise. Tes mises, tes mises en vente et tes paquets sont en pause le temps du contrôle.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Les mises reprennent dès que la vérification est passée.', { exact: true })).toBeVisible()
+  await expect(bid).toHaveAttribute('aria-disabled', 'true')
+  release()
   await expect(toastOf(page, 'Mise de 10 wikibidous placée.')).toBeVisible()
+  await expect(page.getByText(/^Vérification anti-bot requise/)).toHaveCount(0)
   expect(seen).toEqual([`POST /api/marketplace/${id}/bid`, 'POST /api/human-check', `POST /api/marketplace/${id}/bid`])
   expect(keys[0]).toBeTruthy()
   expect(keys[1]).not.toBe(keys[0])
@@ -609,7 +693,15 @@ test('vendeur sans mise : pas de champ de mise ni de baisse avant la moitié ; �
   const cancel = page.getByRole('button', { name: 'Retirer', exact: true })
   await expect(cancel).toBeVisible()
   await expect(amountField(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Miser' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Baisser le prix' })).toHaveCount(0)
+  // M6c (Task 13b) : bandeau du vendeur, « Mise en vente par toi », heure de la baisse possible (mi-durée), règle du retrait ; la bascule
+  // « Liste de souhaits » reste (aucune fonction ne disparaît).
+  await expect(page.getByText('C\'est ta vente. Tu ne peux pas miser dessus.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Mise en vente par toi', { exact: true })).toBeVisible()
+  await expect(page.locator('main p').filter({ hasText: /^Possible à partir de \d\d:\d\d, à la moitié de la durée\.$/ })).toBeVisible()
+  await expect(page.locator('main p').filter({ hasText: /^Possible tant que personne n'a misé\s: Zz marché e2e .+ revient dans ta collection\.$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Liste de souhaits', exact: true })).toBeVisible()
   await cancel.click()
   await expect(toastOf(page, 'Enchère retirée : la carte est revenue dans ta collection.')).toBeVisible()
   await expect(page).toHaveURL(/\/marketplace$/)
@@ -652,6 +744,9 @@ test('vendeur, une mise arrivée entre-temps : « Retirer » au clavier → refu
   await expect(page.locator('main').getByRole('alert')).toHaveText('Une enchère en cours ne peut pas être retirée')
   await expect(cancel).toHaveCount(0)
   await expect(priceRow(page).locator('..')).toBeFocused()
+  // M6c (Task 13b, état v1) : la gestion dit pourquoi, sans bouton (P25).
+  await expect(page.getByText('Une enchère en cours ne peut pas être retirée\u00a0: quelqu\'un a déjà misé.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Impossible\u00a0: il y a déjà des mises.', { exact: true })).toBeVisible()
 })
 
 test('vendeur, moitié de la durée passée : « Baisser le prix », « Nouveau prix » 5 proposé, 1 saisi, « Valider » → « Prix baissé à 1 wikibidou »', async ({ page, login }) => {
@@ -714,12 +809,28 @@ test('détail à 360 px : un titre d\'un seul long mot passe à la ligne, ni la 
   await page.goto(`/marketplace/${id}`)
   await expect(page.locator('main h1')).toHaveText(t)
   await noSideScroll(page)
+  // M6c (Task 13b) : au téléphone, la carte réduite s'ouvre en grand dans une feuille ; fermeture nommée, focus rendu.
+  const zoom = page.getByRole('button', { name: `Voir ${t} en grand` })
+  expect(await side(zoom)).toBeGreaterThanOrEqual(44)
+  await zoom.click()
+  const sheet = page.getByRole('dialog', { name: t })
+  await expect(sheet.locator('div[class*="glow-"] h3')).toHaveText(t)
+  await expect(sheet.locator('div[class*="glow-"]')).toHaveClass(/\bw-72 h-\[420px\]/)
+  await noSideScroll(page)
+  await sheet.getByRole('button', { name: 'Fermer la carte' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(zoom).toBeFocused()
+  // Au bureau, la grande carte est dans la page : pas de bouton d'agrandissement.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(zoom).toBeHidden()
+  await expect(page.locator('main div[class*="glow-"]').filter({ visible: true })).toHaveClass(/\bw-72 h-\[420px\]/)
 })
 
 test('enchère inconnue → « Auction not found » et « Retour au marché »', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   await page.goto(`/marketplace/${randomUUID()}`)
   await expect(page.getByText('Auction not found', { exact: true })).toBeVisible()
+  await expect(page.getByText('Elle a peut-être été retirée par son vendeur.', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Retour au marché' }).click()
   await expect(page).toHaveURL(/\/marketplace$/)
 })
@@ -747,6 +858,11 @@ values (:'s', :'card', gen_random_uuid(), 'C', 10, 10, 12, :'w', 1, 12, 'settled
   dialog = await open()
   await expect(dialog.getByRole('list', { name: 'Ventes récentes' }).getByRole('listitem')).toHaveText([/^Commune · 12 wikibidous · /])
   await expect(dialog.getByText('Fonction réservée aux membres Pro', { exact: true })).toHaveCount(0)
+  // Règle 3 : fermeture nommée « Fermer l'analyse du marché » (plus de « Fermer » nu), focus rendu au bouton d'ouverture.
+  await expect(dialog.getByRole('button', { name: 'Fermer', exact: true })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Fermer l\'analyse du marché' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Analyse du marché' })).toBeFocused()
 })
 
 test('liste affichée : le prefetch des tuiles ne lit ni ne règle aucune enchère, même échue ; après le clic, une seule lecture', async ({ page, login }) => {

@@ -1,21 +1,38 @@
 'use client'
 
+import { Gavel, ShieldCheck, Timer, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
+import { useShop } from '@/components/shop/ShopProvider'
+import { AmountField } from '@/components/ui/AmountField'
+import { link, playSm, playSmOff } from '@/components/ui/button'
+import { Notice } from '@/components/ui/Notice'
 import { toast } from '@/components/ui/toast'
+import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, wikibidous } from '@/lib/format'
+import { formatInt, formatW, wikibidous } from '@/lib/format'
 import type { Auction } from './types'
 
 // Réponse de POST …/bid (M3-15) : la part que l'enchère affichée reprend.
 export type BidResult = { current_bid: number; end_at: string; min_next_bid: number }
 
 // Réponse perdue ou 5xx : la mise a pu être placée ; relancée, elle garde sa clé et le serveur rejoue sa réponse (apiOnce).
-const UNSURE = 'La mise n\'a pas été confirmée : elle a peut-être été placée. L\'enchère se met à jour.'
+const UNSURE = 'La mise n\'a pas été confirmée\u00a0: elle a peut-être été placée. L\'enchère se met à jour.'
+// Aide sous le champ (M .field-hint, .field-err) et notes du solde (M .ench-notes).
+const hint = 'text-[12.5px] text-[var(--color-foreground)]/70'
+const err = 'flex flex-wrap items-center gap-x-1.5 text-[12.5px] font-medium text-red-300'
+const note = 'flex gap-2.5'
 
-// Bloc « Miser » (M3-24) : un formulaire, donc Entrée envoie ; vérification anti-bot comme /pulls (pulls-client.tsx:103-142).
-// onSync : un refus en dit plus que l'enchère affichée (patch), ou son issue est inconnue (sans patch : relecture tout de suite).
-export function BidBox({ auction, onBid, onSync }: { auction: Auction; onBid: (r: BidResult) => void; onSync: (patch?: Partial<Auction>) => void }) {
+// Bloc « Miser » (M3-24, M .ench-form) : un formulaire, donc Entrée envoie ; vérification anti-bot comme /pulls (pulls-client.tsx:103-142).
+// leading : je suis en tête, rien à miser (« Miser » inactif, M enchere--entete). onSync : un refus en dit plus que l'enchère affichée
+// (patch), ou son issue est inconnue (sans patch : relecture tout de suite).
+export function BidBox({ auction, leading, onBid, onSync }: {
+  auction: Auction
+  leading: boolean
+  onBid: (r: BidResult) => void
+  onSync: (patch?: Partial<Auction>) => void
+}) {
+  const { state: shop, failed, reload, openShop } = useShop()
   // null : champ jamais touché, il suit min_next_bid à chaque lecture (polling, réponse de mise).
   const [typed, setTyped] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,19 +42,27 @@ export function BidBox({ auction, onBid, onSync }: { auction: Auction; onBid: (r
   // Enchère affichée au dernier rendu : celle à laquelle un refus s'applique quand il arrive (auction-client.tsx).
   const shown = useRef(auction)
   useEffect(() => { shown.current = auction })
-  // Montant à relancer une fois la vérification anti-bot passée.
+  // Montant à relancer une fois la vérification anti-bot passée ; tenu jusqu'à la fin de la relance (bandeau, « Miser » inactif).
   const [verify, setVerify] = useState<number | null>(null)
   const inflight = useRef(false)
   // Clé par montant : le serveur rejoue par clé sans lire le corps. Gardée si l'issue est inconnue, oubliée sur un 4xx (P27).
   const keys = useRef(new Map<string, string>())
   const value = typed ?? String(auction.min_next_bid ?? '')
+  const asked = Number(value)
+  const valid = Number.isInteger(asked) && asked >= 1
+  // Solde de la boutique (débité à chaque mise en tête) ; lecture en échec : ni note ni manque, jamais un solde périmé (J12).
+  const balance = shop && !failed ? shop.me.balance : null
+  const short = balance !== null && valid ? asked - balance : 0
+  // En tête, en vérification ou au-delà du solde : rien à envoyer (aria-disabled et garde de submit, règle 10). Le serveur reste juge.
+  const off = leading || verify !== null || short > 0
+  const refused = error && (error.min === undefined || error.min === auction.min_next_bid) ? error : null
 
   async function send(amount: number, token?: string) {
     if (inflight.current) return
     inflight.current = true
     setBusy(true)
     setError(null)
-    setVerify(null)
+    if (!token) setVerify(null)
     // Échec de /api/human-check : la mise n'est pas partie, elle n'a pas pu être placée.
     let sent = false
     try {
@@ -50,10 +75,15 @@ export function BidBox({ auction, onBid, onSync }: { auction: Auction; onBid: (r
       toast(`Mise de ${formatInt(r.current_bid)} ${wikibidous(r.current_bid)} placée.`)
       setTyped(null)
       onBid(r)
+      // Solde débité de la mise : la coquille et la note du solde le relisent.
+      void reload()
     } catch (e) {
       const body = (e instanceof ApiError ? e.body : null) as { code?: string; min?: number } | null
-      // Une seule relance après la vérification : un second refus s'affiche, sans boucle.
-      if (body?.code === 'human_verification_required' && !token) setVerify(amount)
+      // Une seule relance après la vérification : un second refus s'affiche, sans boucle. La première demande se dit dans le bandeau.
+      if (body?.code === 'human_verification_required' && !token) {
+        setVerify(amount)
+        return
+      }
       // Le minimum du refus devient celui de l'enchère : le champ le prend et suit encore les lectures suivantes.
       if (body?.code === 'bid_too_low' && body.min) {
         setTyped(null)
@@ -66,41 +96,78 @@ export function BidBox({ auction, onBid, onSync }: { auction: Auction; onBid: (r
     } finally {
       inflight.current = false
       setBusy(false)
+      if (token) setVerify(null)
     }
   }
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    void send(Number(value))
+    if (!off) void send(asked)
   }
 
+  const min = auction.min_next_bid
   return (
-    <div className="space-y-2">
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={1}
-          step={1}
-          required
-          aria-label="Montant de la mise"
-          value={value}
-          onChange={(e) => setTyped(e.target.value)}
-          className="min-h-11 w-32 min-w-0 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm tabular-nums"
-        />
-        {/* aria-disabled et la garde de send() pendant la requête, jamais disabled (le focus tomberait sur body, D§7.0). */}
-        <button
-          type="submit"
-          aria-disabled={busy || undefined}
-          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--color-accent)] px-5 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-progress aria-disabled:opacity-80"
-        >
-          Miser
-        </button>
-      </form>
-      {error && (error.min === undefined || error.min === auction.min_next_bid) && (
-        <p role="alert" className="text-sm font-medium text-red-400">{error.text}</p>
-      )}
+    <div className="grid gap-3.5">
+      {/* Région toujours là : le bandeau qui y entre est annoncé (M enchere--verification). */}
+      <div role="status" className="empty:hidden">
+        {verify !== null && (
+          <Notice kind="lock" icon={ShieldCheck}>
+            <b>Vérification anti-bot requise.</b> Tes mises, tes mises en vente et tes paquets sont en pause le temps du contrôle.
+          </Notice>
+        )}
+      </div>
       {verify !== null && <Turnstile onToken={(t) => { if (t) void send(verify, t) }} />}
+      <form onSubmit={submit} className="grid gap-2">
+        <p aria-hidden="true" className="text-sm font-semibold">Montant de la mise</p>
+        <div className="flex gap-3">
+          <AmountField
+            label="Montant de la mise"
+            invalid={!!refused || short > 0}
+            readOnly={leading || verify !== null}
+            value={value}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {/* aria-disabled et la garde de submit, jamais disabled (le focus tomberait sur body, D§7.0) ; en cours : playSm, hors service : playSmOff. */}
+          <button type="submit" aria-disabled={busy || off || undefined} className={`${off ? playSmOff : playSm} shrink-0 sm:min-w-[180px]`}>
+            <Gavel aria-hidden="true" className="size-5" />
+            Miser
+          </button>
+        </div>
+        {refused ? (
+          <p role="alert" className={err}><TriangleAlert aria-hidden="true" className="size-[15px] shrink-0" />{refused.text}</p>
+        ) : verify !== null ? (
+          <p className={hint}>Les mises reprennent dès que la vérification est passée.</p>
+        ) : leading ? (
+          <p className={hint}>{`Tu es déjà en tête\u00a0: inutile de surenchérir sur ta propre mise. Les autres doivent miser ${formatW(min ?? 0)} au moins.`}</p>
+        ) : short > 0 ? (
+          <p className={err}>
+            <TriangleAlert aria-hidden="true" className="size-[15px] shrink-0" />
+            <span>{`Il te manque ${formatW(short)} pour miser ${formatW(asked)}.`}</span>
+            <button type="button" aria-haspopup="dialog" onClick={openShop} className={`${link} underline`}>Boutique</button>
+          </p>
+        ) : min !== null && (
+          <p className={hint}>{`Minimum ${formatW(min)}${auction.current_bid === null ? '\u00a0: la mise de départ.' : '.'}`}</p>
+        )}
+      </form>
+      <ul className="grid gap-2 border-t border-[var(--color-border)] pt-3.5 text-[13px] leading-[1.45] text-[var(--color-foreground)]/70">
+        {balance !== null && (
+          <li className={note}>
+            <WCoin className="mt-px size-[17px] shrink-0 text-[var(--color-coin)]" />
+            <span>
+              {'Ton solde\u00a0: '}
+              <b className="font-semibold text-[var(--color-foreground)] tabular-nums">{formatW(balance)}</b>
+              {off || !valid
+                ? '. Une mise y est réservée, et rendue si quelqu\'un te surenchérit.'
+                : `. ${formatW(asked)} y seront réservés (il te restera ${formatW(balance - asked)}), puis rendus si quelqu'un te surenchérit.`}
+            </span>
+          </li>
+        )}
+        {/* Durées de l'anti-snipe (wm.config antisnipe) pas encore servies : texte sans chiffre jusqu'à la Task 18 (O3). */}
+        <li className={note}>
+          <Timer aria-hidden="true" className="mt-px size-[17px] shrink-0 text-[var(--color-foreground)]/60" />
+          <span>Une mise dans les dernières secondes repousse la fin.</span>
+        </li>
+      </ul>
     </div>
   )
 }

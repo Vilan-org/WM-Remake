@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cartes, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, frenchSpaces, ordinal, wikibidous } from './format'
+import { cartes, every, formatAgo, formatCountdown, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, frenchSpaces, ordinal, wikibidous } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6 974')
@@ -22,6 +22,10 @@ test('formatRemaining : « 3m 18s » (R§2.2), minutes et secondes sur deux chif
   expect(formatRemaining(3_725_000)).toBe('1h 02m 05s')
   expect(formatRemaining(1)).toBe('1s')
   expect(formatRemaining(0)).toBe('0s')
+})
+
+test('formatW : milliers par formatInt, puis « W » après une espace fine insécable', () => {
+  expect([0, 35, 1240].map(formatW)).toEqual(['0\u202fW', '35\u202fW', '1\u202f240\u202fW'])
 })
 
 test('wikibidous : 0 et 1 au singulier, au-delà au pluriel (« 1 wikibidou », « 1 234 wikibidous »)', () => {

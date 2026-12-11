@@ -243,6 +243,25 @@ describe('détail d\'une enchère', () => {
     ['« En tête », « Remportée », « Retour au marché », émeraude clair', resolve('--color-accent-light')],
     ['« Invendue », /70', fg(0.7, '--color-background')],
   ])('%s sur la page ≥ 4,5:1', (_label, c) => expect(contrast(c, resolve('--color-background'))).toBeGreaterThanOrEqual(4.5))
+  // M6c (Task 13b) : ligne de rareté et vendeur, bandeaux (Notice) sur la page ; chiffres clés, gestion du vendeur et champ sur surface
+  // claire ; aide, notes, historique dans le panneau.
+  const page = resolve('--color-background')
+  const lead = over(resolve('--color-accent'), 0.1, page)
+  const outbid = over('#ff6467', 0.1, page)
+  const verif = over('#ffb900', 0.07, resolve('--color-surface'))
+  const redLine = over('#ff6467', 0.08, resolve('--color-surface-light'))
+  it.each([
+    ...RARITIES.map((r) => [`nom de rareté « ${r} » sur la page`, resolve(`--color-rarity-${r}`), page]),
+    ['ligne de rareté et vendeur, /80 sur la page', fg(0.8, '--color-background'), page],
+    ['« Brillante », amber-200 sur la page', '#fee685', page],
+    ['bandeau « Tu es en tête », /80 sur émeraude à 10 %', over(resolve('--color-foreground'), 0.8, lead), lead],
+    ['bandeau « Surenchéri », /80 sur red-400 à 10 %', over(resolve('--color-foreground'), 0.8, outbid), outbid],
+    ['bandeau de vérification, /80 sur ambre-400 à 7 % du panneau', over(resolve('--color-foreground'), 0.8, verif), verif],
+    ['libellé et sous-ligne d\'un chiffre clé, /70 sur surface claire', fg(0.7, '--color-surface-light'), resolve('--color-surface-light')],
+    ['« Retirer », red-300 sur red-400 à 8 % de la surface claire', '#ffa2a2', redLine],
+    ['aide, notes et dates de l\'historique, /70 sur le panneau', fg(0.7, '--color-surface'), resolve('--color-surface')],
+    ['« toi » et « Boutique », émeraude clair sur le panneau', resolve('--color-accent-light'), resolve('--color-surface')],
+  ])('%s ≥ 4,5:1', (_label, c, bg) => expect(contrast(c, bg)).toBeGreaterThanOrEqual(4.5))
 })
 
 // Boutons « jeu » (components/ui/button.ts) sur le panneau : claim au repos et survolé, état pressed, proCta en cours (opacité 80 %).
