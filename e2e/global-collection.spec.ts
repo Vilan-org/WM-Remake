@@ -417,3 +417,25 @@ test('360 px : sans défilement horizontal, outils et signets de 44 px', async (
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   }
 })
+
+test('décomptes du catalogue complet (rea-recap §1.2) : aucun nombre ne déborde de sa rareté, du téléphone au bureau', async ({ page, login }) => {
+  await login()
+  const full = { L: 1761, UR: 12368, SR: 66788, R: 179657, PC: 516762, C: 1996125 }
+  await page.route((u) => isCardsApi(u.href), async (r) => {
+    const res = await r.fetch()
+    const body = await res.json()
+    await r.fulfill({ response: res, json: body.rarityCounts ? { ...body, total: 2773461, rarityCounts: full } : body })
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/global-collection')
+  const list = header(page).getByRole('list', { name: 'Cartes par rareté' })
+  await expect(list.locator('li').last()).toContainText(`${formatInt(full.C)} 0 à toi`)
+  // Plus petite largeur de chaque gabarit du bandeau : téléphone, trois par ligne (md), six sous le total, tout sur une ligne.
+  for (const width of [360, 768, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const el of [...await list.locator('li').all(), list]) {
+      expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth), `${width} px : ${await el.textContent()}`).toBe(true)
+    }
+    await noSideScroll(page)
+  }
+})

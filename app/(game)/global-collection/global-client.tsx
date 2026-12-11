@@ -232,7 +232,7 @@ export function GlobalClient() {
               {RARITY.map((r) => (
                 <li
                   key={r.code}
-                  className="grid grid-cols-[auto_auto] items-center justify-start gap-x-1.5 gap-y-0.5 md:grid-cols-1 md:items-start md:justify-items-start md:gap-y-1.5 min-[73.75rem]:border-l min-[73.75rem]:border-[var(--color-border)] min-[73.75rem]:px-3.5 min-[73.75rem]:first:border-l-0 min-[73.75rem]:first:pl-0"
+                  className="grid justify-items-start gap-y-1.5 min-[73.75rem]:border-l min-[73.75rem]:border-[var(--color-border)] min-[73.75rem]:px-3.5 min-[73.75rem]:first:border-l-0 min-[73.75rem]:first:pl-0"
                 >
                   <span className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-[var(--color-foreground)]/70">
                     <span aria-hidden="true"><RarityTag code={r.code} /></span>{' '}
@@ -244,7 +244,7 @@ export function GlobalClient() {
                   {mine && (
                     <>
                       {' '}
-                      <small className="col-start-2 text-[11.5px] whitespace-nowrap text-[var(--color-foreground)]/70 md:col-start-1 md:text-xs">
+                      <small className="text-[11.5px] whitespace-nowrap text-[var(--color-foreground)]/70 md:text-xs">
                         <span className="font-semibold text-[var(--color-accent-light)]">{formatInt(mine[r.code] ?? 0)}</span> à toi
                       </small>
                     </>
