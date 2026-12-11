@@ -1,45 +1,55 @@
 'use client'
 
+import { ArrowRightLeft, Check, Flag, Hourglass, Lock, MessageCircle, Pencil, Search, Sparkles, Swords, TrendingUp, UserPlus, Users, X } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
+import { Hero, MetaItem, RarityList, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
 import { ReportModal } from '@/components/profile/ReportModal'
 import { copyFace, type CopyFace, type ProfileView as View, type ShowcaseItem } from '@/components/profile/types'
 import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { Avatar } from '@/components/ui/Avatar'
-import { ghost, link, primary } from '@/components/ui/button'
-import { LoadError } from '@/components/ui/LoadError'
+import { Badge } from '@/components/ui/Badge'
+import { line, playSm, quiet } from '@/components/ui/button'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
+import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
-import { tabKey } from '@/components/ui/tabs'
+import { ReadError, Section } from '@/components/ui/Section'
+import { Tabs } from '@/components/ui/Tabs'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
-import { formatInt, formatMonthYear } from '@/lib/format'
-import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
-import { RARITY, type RarityCode } from '@/lib/rarity'
+import { formatInt, plural } from '@/lib/format'
+import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS } from '@/lib/friends'
+import type { RarityCounts } from '@/lib/reads'
 
 const entry = navEntry('/profile')
-const TABS = ['showcase', 'collection'] as const
-type Tab = (typeof TABS)[number]
-const LABELS: Record<Tab, string> = { showcase: 'Vitrine', collection: 'Collection' }
+type Tab = 'showcase' | 'collection'
+const TABS = [{ id: 'showcase', label: 'Vitrine' }, { id: 'collection', label: 'Collection' }] as const
 const LIMIT = 50
 const grid = 'flex flex-wrap justify-center gap-3 sm:gap-[22px] md:gap-[26px]'
-const field = 'min-h-11 w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm'
+const icon = 'size-[18px] shrink-0'
+// Actions d'un ami (M .p-acts .btn-line) : l'une sous l'autre ; au téléphone, trois colonnes, l'icône au-dessus du libellé.
+const heroLine = `${line} max-md:h-14 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-center max-md:text-[12.5px] max-md:leading-tight`
+// Note sous les actions (M .p-acts .hint), centrée.
+const hint = `${fieldHint} text-center leading-[1.4] md:max-w-[236px] md:justify-self-center`
 
-type CollectionPage = { collection: CopyFace[]; total: number; rarityCounts?: Record<RarityCode, number> }
+type CollectionPage = { collection: CopyFace[]; total: number; rarityCounts?: RarityCounts }
 // Vitrine et raretés d'une vue permise : lues, refusées (403 : le profil est passé privé depuis sa lecture) ou en échec.
-type Extra = { showcase: ShowcaseItem[]; counts: Record<RarityCode, number> } | 'private' | 'failed'
+type Extra = { showcase: ShowcaseItem[]; counts: RarityCounts } | 'private' | 'failed'
 
 // Lecture qui suit le profil : 403 → 'private' ; autre échec → null, comme un 2xx au corps illisible (api() rend null).
 const follow = <T,>(path: string) => api<T | null>(path).catch((e) => (e instanceof ApiError && e.status === 403 ? 'private' as const : null))
 
-// /profile/[username] (M4b-24) : identité, vitrine et collection quand la vue est permise, amitié, message, échange, défi, signalement.
-// Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
+// /profile/[username] (M4b-24 ; dessin « jeu » de M profil.html, Task 16c du M6c) : ligne d'en-tête « Profil » et « Signaler » ; héros (le
+// pseudo en h1, « Ami », méta, bio, actions d'amitié) ; onglets Vitrine (vitrine sur l'aura, raretés) et Collection quand la vue est
+// permise, sinon le bloc « réservé aux amis » ; « Joueur introuvable ». Rang, PRO, guilde, présence, statistiques et succès des autres :
+// variante sans donnée (Tasks 24 à 26). Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
 export function ProfileView() {
   // Cachée par Activity, la page se rend avec les paramètres de la page visible : son pseudo est figé au montage. Il arrive encodé
   // (get-dynamic-param.js) et va tel quel dans les URL de l'API ; l'écran prend profile.username de la réponse.
@@ -187,119 +197,172 @@ export function ProfileView() {
   const shown = allowed && extra !== 'private'
   const p = view?.profile
   const f = view?.friendship
+  // Pseudo cherché, tel que tapé : l'adresse le porte encodé ; un encodage invalide reste tel quel.
+  const asked = () => {
+    try {
+      return decodeURIComponent(username)
+    } catch {
+      return username
+    }
+  }
   return (
-    <div data-ready={ready ? '' : undefined} className="space-y-6">
+    <div data-ready={ready ? '' : undefined} className="space-y-6 max-md:space-y-4">
+      {/* Ligne d'en-tête de M : « Profil » (le h1 est le pseudo, dans le héros), puis « Signaler » ou, chez soi, « Modifier mon profil ». */}
+      <PageHeader plain title={entry.title} icon={entry.icon}>
+        {view && !missing && (view.isOwn ? (
+          <Link href={`/settings#${SECTIONS.profile.id}`} className={line}>
+            <Pencil aria-hidden="true" className={icon} />
+            Modifier mon profil
+          </Link>
+        ) : (
+          <button type="button" onClick={() => setReporting(true)} className={quiet}>
+            <Flag aria-hidden="true" className={icon} />
+            Signaler
+          </button>
+        ))}
+      </PageHeader>
+
       {missing ? (
-        <div className="card-frame mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
-          <h1 ref={lost} tabIndex={-1} className="text-xl font-bold outline-none">Joueur introuvable</h1>
-          <Link href="/friends" className={link}>Retour aux amis</Link>
+        <div className="card-frame panel">
+          <Empty
+            h1={lost}
+            title="Joueur introuvable"
+            art={<EmptyIcon icon={Search} />}
+            action={(
+              <Link href="/friends" className={line}>
+                <Users aria-hidden="true" className={icon} />
+                Chercher un joueur
+              </Link>
+            )}
+          >
+            <p className="wrap-anywhere">{`Aucun joueur ne s'appelle «\u00a0${asked()}\u00a0». Vérifie l'orthographe\u00a0: il a peut-être changé de pseudo.`}</p>
+          </Empty>
         </div>
       ) : !view || !p ? (
         failed ? <LoadError ref={retryButton} onRetry={retry} /> : <Loading label="Chargement du profil" />
       ) : (
         <>
-          <PageHeader ref={title} title={p.username} icon={entry.icon}>
-            {/* Le premier contrôle est celui de l'amitié : la cible du focus après une action. */}
-            <div ref={actions} className="flex flex-wrap gap-3">
-              {view.isOwn ? (
-                <Link href={`/settings#${SECTIONS.profile.id}`} className={ghost}>Modifier mon profil</Link>
-              ) : (
-                <>
+          <Hero
+            id={`${id}-name`}
+            name={p.username}
+            avatar={p.avatar_url}
+            h1={title}
+            badges={view.isFriend && <Badge tone="accent">Ami</Badge>}
+            since={shown ? p.created_at : undefined}
+            meta={!shown && <MetaItem icon={Lock}>Profil réservé à ses amis</MetaItem>}
+            bio={shown ? p.bio ?? null : undefined}
+          >
+            {!view.isOwn && (
+              <div className="grid gap-2">
+                {/* Le premier contrôle est celui de l'amitié : la cible du focus après une action. */}
+                <div ref={actions} className={`grid gap-2${view.isFriend ? ' max-md:grid-cols-3' : ''}`}>
                   {view.isFriend ? (
                     <>
-                      <Link href={`/dms?with=${p.id}`} className={primary}>Message</Link>
-                      <Link href={`/trades/new?with=${p.id}`} className={ghost}>Proposer un échange</Link>
-                      <button type="button" aria-disabled={busy || undefined} onClick={() => void challenge(p)} className={ghost}>Défier</button>
+                      <Link href={`/dms?with=${p.id}`} className={heroLine}>
+                        <MessageCircle aria-hidden="true" className={icon} />
+                        Message
+                      </Link>
+                      <Link href={`/trades/new?with=${p.id}`} className={heroLine}>
+                        <ArrowRightLeft aria-hidden="true" className={icon} />
+                        Proposer un échange
+                      </Link>
+                      <button type="button" aria-disabled={busy || undefined} onClick={() => void challenge(p)} className={heroLine}>
+                        <Swords aria-hidden="true" className={icon} />
+                        Défier
+                      </button>
                     </>
                   ) : !f ? (
-                    <button
-                      type="button"
-                      aria-disabled={busy || undefined}
-                      onClick={() => void act(...friendAdd(p))}
-                      className={primary}
-                    >
-                      Ajouter en ami
-                    </button>
+                    <>
+                      <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendAdd(p))} className={playSm}>
+                        <UserPlus aria-hidden="true" className="size-5 shrink-0" />
+                        Ajouter en ami
+                      </button>
+                      <p className={hint}>{'Messages, échanges et batailles\u00a0: entre amis seulement.'}</p>
+                    </>
                   ) : f.requester_id === p.id ? (
-                    <button
-                      type="button"
-                      aria-disabled={busy || undefined}
-                      onClick={() => void act(...friendAnswer(f.id, 'accept', p.username))}
-                      className={primary}
-                    >
-                      Accepter sa demande
-                    </button>
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendAnswer(f.id, 'accept', p.username))} className={`${playSm} px-3 text-center leading-tight max-md:px-2`}>
+                          {/* Au téléphone, sans l'icône : le libellé de l'app (J4) tient sur deux lignes dans sa demi-largeur. */}
+                          <Check aria-hidden="true" className="size-5 shrink-0 max-md:hidden" />
+                          Accepter sa demande
+                        </button>
+                        <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendAnswer(f.id, 'decline', p.username))} className={line}>
+                          <X aria-hidden="true" className={icon} />
+                          Refuser
+                        </button>
+                      </div>
+                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami.`}</p>
+                    </>
                   ) : (
-                    <p tabIndex={-1} className="inline-flex min-h-11 items-center text-sm font-medium outline-none">{RELATION_STATUS.sent}</p>
+                    <>
+                      {/* Texte focalisable, jamais un bouton disabled : la cible du focus après « Ajouter en ami » (M : le bouton de jeu éteint). */}
+                      <p tabIndex={-1} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[var(--color-surface-light)] px-6 font-[family-name:var(--font-heading)] text-base font-extrabold text-[var(--color-foreground)]/70 shadow-[inset_0_0_0_1px_var(--color-border)] outline-none">
+                        <Hourglass aria-hidden="true" className="size-5 shrink-0" />
+                        {RELATION_STATUS.sent}
+                      </p>
+                      <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendRemove(f.id, 'Demande retirée.'))} className={`${quiet} justify-center`}>
+                        <X aria-hidden="true" className={icon} />
+                        Annuler la demande
+                      </button>
+                      <p className={hint}>En attente de sa réponse.</p>
+                    </>
                   )}
-                  <button type="button" onClick={() => setReporting(true)} className={ghost}>Signaler</button>
-                </>
-              )}
-            </div>
-          </PageHeader>
-          {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
-
-          <div className="card-frame flex flex-wrap items-center gap-6 p-6">
-            <Avatar url={p.avatar_url} name={p.username} size="lg" />
-            <div className="min-w-0 flex-1 space-y-3">
-              <p className="text-sm text-[var(--color-foreground)]/70">{`Membre depuis ${formatMonthYear(p.created_at)}`}</p>
-              {p.bio && <p className="whitespace-pre-line wrap-anywhere">{p.bio}</p>}
-              {shown && extra && typeof extra === 'object' && (
-                <ul aria-label="Cartes par rareté" className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold tabular-nums">
-                  {RARITY.map((r) => (
-                    <li key={r.code} title={r.label} style={{ color: `var(--color-rarity-${r.css})` }}>
-                      <span aria-hidden="true">{r.code}</span>
-                      <span className="sr-only">{r.label}</span> {formatInt(extra.counts[r.code] ?? 0)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+                </div>
+                {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
+              </div>
+            )}
+          </Hero>
 
           {shown ? (
-            <>
-              {/* Onglets de /trades ; le seul panneau de l'onglet actif monté. shortcut: onglet en mémoire et non dans l'adresse (B13). */}
-              <div role="tablist" aria-label="Vues du profil" className="flex flex-nowrap gap-x-1 overflow-x-auto border-b border-[var(--color-border)]">
-                {TABS.map((t) => (
-                  <button
-                    key={t}
-                    id={`${id}-tab-${t}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === t}
-                    aria-controls={`${id}-panel`}
-                    tabIndex={tab === t ? 0 : -1}
-                    onClick={() => setTab(t)}
-                    onKeyDown={(e) => tabKey(e, TABS, tab, id, setTab)}
-                    className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-4 text-sm font-semibold transition-colors focus-visible:-outline-offset-2 ${tab === t ? 'border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-b-2 border-transparent text-[var(--color-foreground)]/70 hover:text-[var(--color-foreground)]'}`}
+            // Onglets de /trades ; seul le panneau de l'onglet actif est monté. shortcut: onglet en mémoire et non dans l'adresse (B13).
+            <Tabs<Tab> label="Vues du profil" tabs={TABS} value={tab} onChange={setTab}>
+              {tab === 'collection' ? (
+                <Collection
+                  username={username}
+                  counts={extra && extra !== 'failed' ? extra.counts : null}
+                  onOpen={setOpen}
+                  onRetry={() => title.current?.focus()}
+                  onPrivate={turnedPrivate}
+                />
+              ) : (
+                <div className="space-y-6 pt-6 max-md:space-y-4 max-md:pt-4">
+                  <Section
+                    id={`${id}-showcase`}
+                    title="Vitrine"
+                    icon={Sparkles}
+                    className={SHOWCASE_PANEL}
+                    action={<small className="min-w-0 text-[12.5px] text-[var(--color-foreground)]/70 wrap-anywhere">{`Les cartes choisies par ${p.username}`}</small>}
                   >
-                    {LABELS[t]}
-                  </button>
-                ))}
-              </div>
-              <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tab}`}>
-                {tab === 'collection' ? (
-                  <Collection username={username} onOpen={setOpen} onRetry={() => title.current?.focus()} onPrivate={turnedPrivate} />
-                ) : !extra && !failed ? (
-                  <Loading label="Chargement de la vitrine" />
-                ) : !extra || extra === 'failed' ? (
-                  // Vitrine ou raretés en échec, ou profil relu en échec avant elles : jamais un chargement sans fin.
-                  <LoadError onRetry={retryExtra} />
-                ) : extra.showcase.length ? (
-                  <div className={grid}>
-                    {extra.showcase.map((s) => (
-                      <Card key={s.position} card={copyFace(s.user_card)} size="grid" count={s.user_card.count} isShiny={s.user_card.is_shiny}
-                        onClick={() => setOpen(s.user_card.card)} />
-                    ))}
-                  </div>
-                ) : (
-                  <p className="card-frame p-6 text-center text-sm">Aucune carte en vitrine.</p>
-                )}
-              </div>
-            </>
+                    {!extra && !failed ? (
+                      <Loading label="Chargement de la vitrine" />
+                    ) : !extra || extra === 'failed' ? (
+                      // Vitrine ou raretés en échec, ou profil relu en échec avant elles : jamais un chargement sans fin.
+                      <ReadError onRetry={retryExtra}>{LOAD_FAILED}</ReadError>
+                    ) : extra.showcase.length ? (
+                      <ShowcaseStage slots={extra.showcase} onOpen={setOpen} />
+                    ) : (
+                      <p className="py-6 text-center text-sm text-[var(--color-foreground)]/70">Aucune carte en vitrine.</p>
+                    )}
+                  </Section>
+                  {/* Paquets, batailles, ventes et succès d'un autre joueur : à venir (Task 25, O10) ; ses raretés seulement. */}
+                  {extra && extra !== 'failed' && (
+                    <Section id={`${id}-stats`} title="Statistiques" icon={TrendingUp}>
+                      <RarityStats counts={extra.counts} contract />
+                    </Section>
+                  )}
+                </div>
+              )}
+            </Tabs>
           ) : (
-            <p className="card-frame p-6 text-center text-sm">Ce profil est réservé aux amis.</p>
+            <div className="card-frame panel">
+              <Empty title="Ce profil est réservé aux amis." art={<EmptyIcon icon={Lock} />}>
+                <p className="wrap-anywhere">
+                  {`${p.username} ne montre sa vitrine et sa collection qu'à ses amis.`}
+                  {!f && ' Envoie-lui une demande\u00a0: s\'il l\'accepte, tu verras tout son profil.'}
+                </p>
+              </Empty>
+            </div>
           )}
         </>
       )}
@@ -311,10 +374,12 @@ export function ProfileView() {
   )
 }
 
-// Onglet « Collection » : 50 copies par page (wm.profile_collection), en base 0, et une recherche. Lu à chaque affichage (Activity compris),
+// Onglet « Collection » (M profil.html?etat=collection, en panneau) : une recherche, les cartes différentes et leurs raretés (counts, lues
+// avec la vitrine ; rien sans elles), puis 50 copies par page (wm.profile_collection), en base 0. Lu à chaque affichage (Activity compris),
 // à chaque page, recherche ou « Réessayer » ; une réponse d'une requête quittée est jetée. 403 : le parent passe à l'état privé.
-function Collection({ username, onOpen, onRetry, onPrivate }: {
+function Collection({ username, counts, onOpen, onRetry, onPrivate }: {
   username: string
+  counts: RarityCounts | null
   onOpen: (card: CatalogCard) => void
   onRetry: () => void
   onPrivate: () => void
@@ -367,21 +432,36 @@ function Collection({ username, onOpen, onRetry, onPrivate }: {
     setQ(v)
   }
 
+  const distinct = counts ? Object.values(counts).reduce((a, n) => a + n, 0) : 0
   return (
-    <div className="space-y-6">
-      <form role="search" onSubmit={(e) => { e.preventDefault(); search(text.trim()) }}>
-        <input
-          type="search"
-          aria-label="Rechercher dans sa collection"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            // Champ vidé (croix comprise) : retour à toute la collection.
-            if (!e.target.value.trim() && q) search('')
-          }}
-          className={field}
-        />
-      </form>
+    // Panneau dès md ; au téléphone, sans cadre ni marge : deux cartes de grille par rangée, comme /global-collection.
+    <div className="card-frame panel space-y-6 max-md:space-y-4 max-md:border-0 max-md:bg-transparent max-md:p-0">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <form role="search" onSubmit={(e) => { e.preventDefault(); search(text.trim()) }} className={`${fieldBox} min-w-[min(100%,16rem)] flex-1`}>
+          <Search aria-hidden="true" className="size-5 shrink-0 text-[var(--color-foreground)]/60" />
+          <input
+            type="search"
+            aria-label="Rechercher dans sa collection"
+            placeholder="Rechercher dans sa collection…"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              // Champ vidé (croix comprise) : retour à toute la collection.
+              if (!e.target.value.trim() && q) search('')
+            }}
+            className={`${fieldInput} text-sm`}
+          />
+        </form>
+        {counts && (
+          <>
+            {/* M .chip.all : le total des cartes différentes, à côté des raretés. */}
+            <p className="inline-flex h-[34px] items-center rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-[13px] text-[13px] font-semibold whitespace-nowrap text-[var(--color-foreground)]/80 tabular-nums">
+              {`${formatInt(distinct)} ${plural(distinct, 'différente')}`}
+            </p>
+            <RarityList counts={counts} />
+          </>
+        )}
+      </div>
       {failedKey === key ? (
         <LoadError ref={retryButton} onRetry={() => {
           // « Réessayer » disparaît pendant la relecture : le focus passe au h1, jamais sur body.

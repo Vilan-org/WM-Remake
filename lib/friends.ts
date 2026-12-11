@@ -30,3 +30,5 @@ export const friendAdd = (p: { id: string; username: string }): FriendWrite =>
 export const friendAnswer = (id: string, action: 'accept' | 'decline', name: string): FriendWrite =>
   [`${action}:${id}`, `/api/friends/${id}`, { method: 'PATCH', body: JSON.stringify({ action }) },
     action === 'accept' ? `${name} fait maintenant partie de tes amis.` : 'Demande refusée.']
+// Retrait d'un ami, ou d'une demande en attente par l'un ou l'autre (wm.friend_remove) : `done`, le toast de l'appelant.
+export const friendRemove = (id: string, done: string): FriendWrite => [`remove:${id}`, `/api/friends/${id}`, { method: 'DELETE' }, done]

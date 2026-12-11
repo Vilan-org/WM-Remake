@@ -44,8 +44,10 @@ const reportOf = (from: User, to: User) => sql(`select coalesce(string_agg(reaso
 from public.reports where reporter_id = :'f' and reported_user_id = :'t'`, { f: from.uid, t: to.uid })
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 const LOAD_FAILED = 'Impossible de charger cette page.'
-// Contrôles de l'en-tête de la page visible (le bloc qui suit le h1), dans l'ordre.
-const actions = (page: Page) => page.locator('main h1 + div').filter({ visible: true }).locator('a, button')
+// Héros du joueur (M .p-hero, Task 16c du M6c) : la région nommée par son pseudo (le h1) ; ses actions, dans l'ordre. « Signaler » est
+// dans l'en-tête de la page, hors du héros.
+const hero = (page: Page, u: User) => page.getByRole('region', { name: u.username, exact: true })
+const actions = (page: Page, u: User) => hero(page, u).locator('a, button')
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/battles'
 const battlesOf = (u: User) => sql(`select count(*) from public.battles where challenger_id = :'uid'`, { uid: u.uid })
 const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
@@ -78,6 +80,9 @@ select card_id, 'Zz.jpg', 'Jean Dupont', 'CC BY-SA 4.0', 'https://creativecommon
   await open(page, owner.username)
   await expect(tabs(page).getByRole('tab', { name: 'Vitrine' })).toHaveAttribute('aria-selected', 'true')
   await expect(grid(page)).toHaveCount(1)
+  // Vitrine de M (profil--public) : la carte sur l'aura « vedette » de sa rareté, trois emplacements vides.
+  await expect(panel(page).locator('.aura[data-variant="vedette"]')).toHaveCount(1)
+  await expect(panel(page).getByRole('list', { name: 'Les 4 cartes de la vitrine' }).getByRole('listitem')).toHaveCount(4)
   const card = panel(page).getByRole('button', { name: title, exact: true })
   await card.focus()
   await page.keyboard.press('Enter')
@@ -91,21 +96,56 @@ select card_id, 'Zz.jpg', 'Jean Dupont', 'CC BY-SA 4.0', 'https://creativecommon
   await tabs(page).getByRole('tab', { name: 'Collection' }).click()
   await expect(grid(page)).toHaveCount(50)
   await expect(panel(page).getByText('Page 1 / 2', { exact: true })).toBeVisible()
-  await expect(panel(page).getByRole('searchbox', { name: 'Rechercher dans sa collection' })).toBeVisible()
+  await expect(panel(page).getByRole('searchbox', { name: 'Rechercher dans sa collection' })).toHaveAttribute('placeholder', 'Rechercher dans sa collection…')
+  // Raretés de la vue « collection » de M, à côté de la recherche.
+  await expect(panel(page).getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem')).toHaveCount(6)
 })
 
-test('inconnu public : aucun « Défier » ; « Ajouter en ami » au clavier → toast, le focus sur « Demande envoyée », toujours sans « Défier »', async ({ page, login }) => {
+test('inconnu public : aucun « Défier », ni « Ami » ; « Ajouter en ami » et « entre amis seulement » au clavier → toast, le focus sur « Demande envoyée », « En attente de sa réponse. », toujours sans « Défier »', async ({ page, login }) => {
   await viewer(login)
   const owner = player()
   await open(page, owner.username)
   await expect(page.getByRole('button', { name: 'Défier' })).toHaveCount(0)
+  await expect(hero(page, owner).getByText('Ami', { exact: true })).toHaveCount(0)
+  await expect(hero(page, owner).getByText('Messages, échanges et batailles : entre amis seulement.', { exact: true })).toBeVisible()
   const add = page.getByRole('button', { name: 'Ajouter en ami' })
   await add.focus()
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText(`Demande envoyée à ${owner.username}.`)
   await expect(add).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Demande envoyée')
+  await expect(hero(page, owner).getByText('En attente de sa réponse.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Défier' })).toHaveCount(0)
+})
+
+test('demande envoyée : « Annuler la demande » au clavier → toast « Demande retirée. », plus de demande en base, le focus sur « Ajouter en ami »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const owner = player()
+  ask(me, owner)
+  await open(page, owner.username)
+  await expect(actions(page, owner)).toHaveText(['Annuler la demande'])
+  await expect(hero(page, owner).getByText('Demande envoyée', { exact: true })).toBeVisible()
+  const cancel = page.getByRole('button', { name: 'Annuler la demande' })
+  await cancel.focus()
+  await page.keyboard.press('Enter')
+  await expect(toasts(page)).toContainText('Demande retirée.')
+  await expect(page.getByRole('button', { name: 'Ajouter en ami' })).toBeFocused()
+  expect(sql(`select count(*) from public.friendships where requester_id = :'me'`, { me: me.uid })).toBe('0')
+})
+
+test('demande reçue : « Accepter sa demande », « Refuser » et « <pseudo> t\'a demandé en ami. » ; « Refuser » au clavier → toast « Demande refusée. », plus de demande en base, le focus sur « Ajouter en ami »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const other = player()
+  ask(other, me)
+  await open(page, other.username)
+  await expect(actions(page, other)).toHaveText(['Accepter sa demande', 'Refuser'])
+  await expect(hero(page, other).getByText(`${other.username} t'a demandé en ami.`, { exact: true })).toBeVisible()
+  const refuse = page.getByRole('button', { name: 'Refuser' })
+  await refuse.focus()
+  await page.keyboard.press('Enter')
+  await expect(toasts(page)).toContainText('Demande refusée.')
+  await expect(page.getByRole('button', { name: 'Ajouter en ami' })).toBeFocused()
+  expect(sql(`select count(*) from public.friendships where requester_id = :'o'`, { o: other.uid })).toBe('0')
 })
 
 test('réponse perdue sur « Ajouter en ami » : la relecture montre la demande ; retirée ailleurs, relue au retour, une demande neuve part', async ({ page, login }) => {
@@ -202,6 +242,10 @@ test('inconnu privé : « Ce profil est réservé aux amis. », aucun onglet, ni
   await expect(page.getByText('Ce profil est réservé aux amis.', { exact: true })).toBeVisible()
   await expect(page.getByRole('tablist')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Ajouter en ami' })).toBeVisible()
+  // Héros réduit (M profil--prive) : la ligne « Profil réservé à ses amis » au lieu de « Membre depuis », sans bio.
+  await expect(hero(page, owner).getByText('Profil réservé à ses amis', { exact: true })).toBeVisible()
+  await expect(hero(page, owner).getByText(/^Membre depuis /)).toHaveCount(0)
+  await expect(hero(page, owner).getByText('Pas encore de bio.', { exact: true })).toHaveCount(0)
   // Le temps qu'une lecture de plus parte si la page la faisait ; la lecture du profil, vue, prouve l'écoute.
   await page.evaluate(() => new Promise((r) => setTimeout(r, 300)))
   expect(reads).toEqual([`/api/profile/${owner.username}`])
@@ -221,12 +265,16 @@ test('demande reçue d\'un joueur au profil privé : aucun onglet ; « Accepter 
   await expect(page.getByRole('link', { name: 'Message', exact: true })).toBeFocused()
 })
 
-test('ami : « Message » vers /dms?with=<id>, « Proposer un échange » vers /trades/new?with=<id>, « Défier » juste après, et « Signaler »', async ({ page, login }) => {
+test('ami : le héros au pseudo en h1 et « Ami », « Message » vers /dms?with=<id>, « Proposer un échange » vers /trades/new?with=<id>, « Défier » juste après ; « Signaler » dans l\'en-tête', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   await open(page, friend.username)
-  await expect(actions(page)).toHaveText(['Message', 'Proposer un échange', 'Défier', 'Signaler'])
+  await expect(hero(page, friend).getByRole('heading', { level: 1, name: friend.username, exact: true })).toBeVisible()
+  await expect(hero(page, friend).getByText('Ami', { exact: true })).toBeVisible()
+  await expect(hero(page, friend).getByText('Pas encore de bio.', { exact: true })).toBeVisible()
+  await expect(actions(page, friend)).toHaveText(['Message', 'Proposer un échange', 'Défier'])
+  await expect(hero(page, friend).getByRole('button', { name: 'Signaler' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Message', exact: true })).toHaveAttribute('href', `/dms?with=${friend.uid}`)
   await expect(page.getByRole('link', { name: 'Proposer un échange' })).toHaveAttribute('href', `/trades/new?with=${friend.uid}`)
   await expect(page.getByRole('button', { name: 'Signaler' })).toBeVisible()
@@ -349,7 +397,11 @@ test('signalement au clavier : un seul arrêt de tabulation pour le motif, flèc
   await read
   const reason = dialog.getByRole('group', { name: 'Motif' })
   await expect(reason).toBeVisible()
-  // Aucun motif coché : le groupe est un seul arrêt, sur « Triche ».
+  // Boîte « jeu » (SheetDialog, M .dlg-signaler) : la croix de l'en-tête, le corps qui défile, puis le groupe des motifs. Aucun motif
+  // coché : le groupe est un seul arrêt, sur « Triche ».
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Fermer le signalement' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(reason.getByRole('radio', { name: 'Triche' })).toBeFocused()
   // Dans un groupe de radios de même name, les flèches déplacent le focus en cochant.
@@ -362,6 +414,9 @@ test('signalement au clavier : un seul arrêt de tabulation pour le motif, flèc
   await expect(details).toBeFocused()
   await page.keyboard.type('pub')
   await expect(dialog.getByText('3 / 500', { exact: true })).toBeVisible()
+  // Pied de M : « Annuler », puis l'envoi.
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(dialog.getByRole('button', { name: 'Envoyer le signalement' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -372,6 +427,31 @@ test('signalement au clavier : un seul arrêt de tabulation pour le motif, flèc
   await page.keyboard.press('Enter')
   await expect(dialog.getByRole('radio', { name: 'Spam' })).toBeChecked()
   await expect(details).toHaveValue('pub')
+  await expect(dialog.getByRole('button', { name: 'Modifier le signalement' })).toBeVisible()
+})
+
+test('signalement : chaque motif nommé par son seul libellé, décrit par sa ligne de M ; la note d\'un seul signalement ; « Fermer le signalement » rend le focus ; déjà signalé (sql) → la note « Tu as déjà signalé … »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const target = player()
+  await open(page, target.username)
+  const report = page.getByRole('button', { name: 'Signaler' })
+  await report.click()
+  const dialog = dialogFor(page, target)
+  const reason = dialog.getByRole('group', { name: 'Motif' })
+  for (const [name, description] of [
+    ['Triche', 'Bots, scripts, comptes multiples, bug exploité'],
+    ['Contenu inapproprié', 'Pseudo, bio, avatar ou messages haineux, insultants, menaçants'],
+    ['Spam', 'Messages répétés, publicité, sollicitations'],
+  ]) await expect(reason.getByRole('radio', { name, exact: true })).toHaveAccessibleDescription(description)
+  await expect(dialog.getByText('Un seul signalement par joueur : tu peux le modifier. L\'équipe de modération l\'examine.', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Fermer le signalement' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(report).toBeFocused()
+  sql(`insert into public.reports (reporter_id, reported_user_id, reason) values (:'me', :'t', 'spam')`, { me: me.uid, t: target.uid })
+  await report.click()
+  await expect(dialog.getByText(`Tu as déjà signalé ${target.username}. Change le motif ou les détails : l'équipe de modération verra la version modifiée.`, { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Un seul signalement par joueur : tu peux le modifier. L\'équipe de modération l\'examine.', { exact: true })).toHaveCount(0)
+  await expect(reason.getByRole('radio', { name: 'Spam', exact: true })).toBeChecked()
   await expect(dialog.getByRole('button', { name: 'Modifier le signalement' })).toBeVisible()
 })
 
@@ -471,11 +551,14 @@ test('Review Focus, pseudo hérité : renommé Élise Ü, a%b puis x?y#z (sql) �
   }
 })
 
-test('/profile/<pseudo inconnu> → « Joueur introuvable » et « Retour aux amis »', async ({ page, login }) => {
+test('/profile/<pseudo inconnu> → « Joueur introuvable », le pseudo cherché, « Chercher un joueur » vers /friends', async ({ page, login }) => {
   await viewer(login)
-  await open(page, `x_${randomUUID().slice(-12)}`)
+  const name = `x_${randomUUID().slice(-12)}`
+  await open(page, name)
   await expect(h1(page)).toHaveText('Joueur introuvable')
-  await expect(page.getByRole('link', { name: 'Retour aux amis' })).toHaveAttribute('href', '/friends')
+  await expect(page.getByText(`Aucun joueur ne s'appelle « ${name} ». Vérifie l'orthographe : il a peut-être changé de pseudo.`, { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Chercher un joueur' })).toHaveAttribute('href', '/friends')
+  await expect(page.getByRole('link', { name: 'Retour aux amis' })).toHaveCount(0)
 })
 
 test('lecture en échec puis « Réessayer » sur un pseudo inconnu : le focus sur « Joueur introuvable »', async ({ page, login }) => {

@@ -30,7 +30,7 @@ import { toastWrite } from '@/components/ui/toast'
 import { api, userMessage } from '@/lib/api'
 import { challengeToast, readBattleList } from '@/lib/challenge'
 import { formatAgo, formatInt, plural } from '@/lib/format'
-import { friendAdd, friendAnswer, otherSide, relationOf, RELATION_STATUS, type Friendship as Row, type Player } from '@/lib/friends'
+import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -243,7 +243,7 @@ export function FriendsClient() {
   const answer = (f: Friendship, action: 'accept' | 'decline', name: string, focus: Focus) =>
     void act(...friendAnswer(f.id, action, name), focus).then(reload)
   const remove = (f: Friendship, part: Part, i: number, done: string, name: string) =>
-    act(`remove:${f.id}`, `/api/friends/${f.id}`, { method: 'DELETE' }, done, { part, row: i, name })
+    act(...friendRemove(f.id, done), { part, row: i, name })
 
   // « Défier » du menu (lobby, profil) : l'arène si la page est encore affichée et le toast ; un refus (quota, 429) ou une issue inconnue
   // en toast, le focus resté au « … ». Le quota est relu dans tous les cas.

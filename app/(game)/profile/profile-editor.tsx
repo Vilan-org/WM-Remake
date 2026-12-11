@@ -1,33 +1,31 @@
 'use client'
 
-import { ArrowRight, Calendar, Check, Eye, Globe, Layers, Lock, Medal, Pencil, Plus, Sparkles, TrendingUp, Trophy, X } from 'lucide-react'
+import { ArrowRight, Check, Eye, Globe, Lock, Medal, Pencil, Plus, Sparkles, TrendingUp, Trophy, X } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { AchievementRow, useAchievements } from '@/components/achievements/achievements'
 import { Card } from '@/components/card/Card'
 import type { OwnedItem } from '@/components/card/CardModal'
 import { SIZES } from '@/components/card/sizes'
-import { Aura } from '@/components/fx/Aura'
 import { CardPicker } from '@/components/profile/CardPicker'
+import { Hero, metaIcon, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
 import { copyFace, type ShowcaseItem } from '@/components/profile/types'
 import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
-import { Avatar } from '@/components/ui/Avatar'
-import { Badge, RarityCount } from '@/components/ui/Badge'
+import { Badge } from '@/components/ui/Badge'
 import { line, lineSm, link } from '@/components/ui/button'
 import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { subTitle, split } from '@/components/ui/panel'
+import { split } from '@/components/ui/panel'
 import { Stat } from '@/components/ui/Podium'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { carteWord, formatInt, formatMonthYear, ordinal, plural } from '@/lib/format'
-import { RARITY, rarityOf } from '@/lib/rarity'
+import { carteWord, formatInt, ordinal, plural } from '@/lib/format'
 import { ownRarityCounts, ownRow, readBoard, readProgress, type PlayerBoard, type RarityCounts } from '@/lib/reads'
 import { isPro } from '@/lib/shop'
 
@@ -182,7 +180,21 @@ export function ProfileEditor() {
           <ReadError onRetry={() => retry(h1, () => setRow(null), readRow)}>{LOAD_FAILED}</ReadError>
         </div>
       ) : (
-        <Hero id={id} row={row} pro={pro}>
+        <Hero
+          id={`${id}-name`}
+          name={row.username}
+          avatar={row.avatar_url}
+          badges={pro && <ProBadge />}
+          since={row.created_at}
+          meta={
+            // Visibilité, vers les préférences de /settings.
+            <Link href={`/settings#${SECTIONS.prefs.id}`} className="inline-flex min-h-11 items-center gap-1.5 hover:text-[var(--color-foreground)] hover:underline">
+              {row.is_public ? <Globe aria-hidden="true" className={metaIcon} /> : <Lock aria-hidden="true" className={metaIcon} />}
+              {row.is_public ? 'Profil public' : 'Réservé à tes amis'}
+            </Link>
+          }
+          bio={row.bio}
+        >
           {/* Rang (M .p-rang) : sous le héros au téléphone, le lien à droite du chiffre. */}
           <div className="grid gap-2 rounded-2xl bg-[var(--color-surface-light)] p-3.5 max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-0.5 max-md:py-2.5 max-md:pr-2.5">
             {rank === null ? (
@@ -207,13 +219,12 @@ export function ProfileEditor() {
         </Hero>
       )}
 
-      {/* Vitrine (M .vit) : fond plus sombre au centre, l'aura coupée au bord du panneau. */}
       <Section
         id={`${id}-showcase`}
         title={slots ? `Vitrine (${formatInt(slots.length)}/4)` : 'Vitrine'}
         icon={Sparkles}
         ref={head}
-        className="overflow-hidden bg-[radial-gradient(70%_80%_at_50%_62%,#0d0f0e_30%,var(--color-surface)_90%)]"
+        className={SHOWCASE_PANEL}
         action={slots && (
           <button type="button" onClick={openPicker} className={line}>
             <Pencil aria-hidden="true" className="size-[18px] shrink-0" />
@@ -226,30 +237,7 @@ export function ProfileEditor() {
         ) : slots === false ? (
           <ReadError onRetry={() => retry(head, () => setSlots(null), readSlots)}>{LOAD_FAILED}</ReadError>
         ) : (
-          // Quatre vedettes dès que la rangée a leur place (M .vit-stage), deux par ligne sinon ; chaque emplacement est le conteneur de
-          // sa carte (taille scene) et de son aura, posée derrière elle (Aura sans enfant : elle couvre l'emplacement).
-          <div className="@container">
-            <ol aria-label="Les 4 cartes de la vitrine" className="grid grid-cols-[repeat(2,minmax(0,196px))] justify-center gap-x-[34px] gap-y-[30px] pt-2 pb-1 md:pt-5 @min-[50rem]:grid-cols-[repeat(4,minmax(0,196px))] @min-[50rem]:gap-x-10 @min-[66rem]:gap-x-[60px]">
-              {[0, 1, 2, 3].map((position) => {
-                const s = at(position)
-                return (
-                  <li key={position} data-slot={position} className="relative isolate @container">
-                    {s ? (
-                      <>
-                        <Aura rarity={rarityOf(s.user_card.snapshot_rarity).css} variant="vedette" />
-                        <Card card={copyFace(s.user_card)} size="scene" count={s.user_card.count} isShiny={s.user_card.is_shiny} />
-                      </>
-                    ) : (
-                      <p className="grid aspect-[196/286] place-content-center justify-items-center gap-1.5 rounded-2xl border-[1.5px] border-dashed border-[var(--color-foreground)]/40 p-3 text-center text-[13px] text-[var(--color-foreground)]/70">
-                        <Plus aria-hidden="true" className="size-[26px]" />
-                        Emplacement libre
-                      </p>
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
-          </div>
+          <ShowcaseStage slots={slots} own />
         )}
       </Section>
 
@@ -267,20 +255,12 @@ export function ProfileEditor() {
                   <Stat n={formatInt(stats.cards)} label={carteWord(stats.cards)} />
                   <Stat n={formatInt(stats.distinct)} label={plural(stats.distinct, 'différente')} />
                 </div>
-                <div className="grid gap-2.5">
-                  <p id={`${id}-rar`} className={`${subTitle} flex items-center gap-1.5 text-[var(--color-foreground)]/60`}>
-                    <Layers aria-hidden="true" className="size-3.5 shrink-0 text-[var(--color-accent)]" />
-                    Cartes différentes par rareté
-                  </p>
-                  {/* Pastilles de M (.chip.r-x) ; trois par ligne au téléphone. */}
-                  <ul aria-labelledby={`${id}-rar`} className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-3">
-                    {RARITY.map((r) => <RarityCount key={r.code} code={r.code} n={stats.counts[r.code] ?? 0} />)}
-                  </ul>
+                <RarityStats counts={stats.counts}>
                   <Link href="/collection" className={`${link} gap-1 justify-self-start`}>
                     Voir ma collection
                     <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
                   </Link>
-                </div>
+                </RarityStats>
               </>
             )}
           </Section>
@@ -382,43 +362,5 @@ export function ProfileEditor() {
         />
       )}
     </div>
-  )
-}
-
-// En-tête du joueur (M .p-hero) : avatar (img, enfant direct du cadre : main .card-frame > img, R§6.8), pseudo (h2, qui nomme le bloc)
-// et PRO, ligne de méta (« Membre depuis », visibilité vers les préférences de /settings), bio ou « Pas encore de bio. », et `children`
-// (le rang) à droite ; au téléphone, la méta, la bio et le rang passent sous l'avatar et le pseudo.
-function Hero({ id, row, pro, children }: { id: string; row: Row; pro: boolean; children: ReactNode }) {
-  return (
-    <section
-      aria-labelledby={`${id}-name`}
-      className="card-frame panel grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 max-md:p-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:px-6 md:py-[22px]"
-    >
-      <Avatar url={row.avatar_url} name={row.username} size="xl" />
-      <div className="min-w-0 max-md:contents">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h2 id={`${id}-name`} className="min-w-0 font-[family-name:var(--font-heading)] text-2xl leading-[1.1] font-extrabold wrap-anywhere md:text-[30px]">
-            {row.username}
-          </h2>
-          {pro && <ProBadge />}
-        </div>
-        <p className="flex flex-wrap items-center gap-x-[18px] text-[13.5px] text-[var(--color-foreground)]/70 max-md:col-span-full max-md:gap-x-3.5 max-md:text-[13px] md:mt-1.5">
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar aria-hidden="true" className="size-4 shrink-0 text-[var(--color-foreground)]/60" />
-            {`Membre depuis ${formatMonthYear(row.created_at)}`}
-          </span>
-          <Link href={`/settings#${SECTIONS.prefs.id}`} className="inline-flex min-h-11 items-center gap-1.5 hover:text-[var(--color-foreground)] hover:underline">
-            {row.is_public
-              ? <Globe aria-hidden="true" className="size-4 shrink-0 text-[var(--color-foreground)]/60" />
-              : <Lock aria-hidden="true" className="size-4 shrink-0 text-[var(--color-foreground)]/60" />}
-            {row.is_public ? 'Profil public' : 'Réservé à tes amis'}
-          </Link>
-        </p>
-        <p className={`max-w-[64ch] text-[14.5px] leading-normal whitespace-pre-line wrap-anywhere max-md:col-span-full max-md:text-sm ${row.bio ? 'text-[var(--color-foreground)]/80' : 'text-[var(--color-foreground)]/70 italic'}`}>
-          {row.bio || 'Pas encore de bio.'}
-        </p>
-      </div>
-      <div className="min-w-0 max-md:col-span-full md:min-w-[236px] md:self-stretch md:content-center md:grid">{children}</div>
-    </section>
   )
 }

@@ -1,20 +1,28 @@
 'use client'
 
+import { Flag } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
-import { ghost, primary } from '@/components/ui/button'
+import { dangerLine, quiet } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { Modal } from '@/components/ui/Modal'
+import { Notice } from '@/components/ui/Notice'
+import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 
-// Motifs du D (enum report_reason, M4b-10), dans l'ordre affiché.
-export const REASONS = [['cheating', 'Triche'], ['inappropriate_content', 'Contenu inapproprié'], ['spam', 'Spam']] as const
+// Motifs du D (enum report_reason, M4b-10), dans l'ordre affiché, et leur description (M .motif small).
+export const REASONS = [
+  ['cheating', 'Triche', 'Bots, scripts, comptes multiples, bug exploité'],
+  ['inappropriate_content', 'Contenu inapproprié', 'Pseudo, bio, avatar ou messages haineux, insultants, menaçants'],
+  ['spam', 'Spam', 'Messages répétés, publicité, sollicitations'],
+] as const
 type Reason = (typeof REASONS)[number][0]
 type Report = { reason: Reason; details: string | null }
 
-// Signalement d'un joueur (M4b-24) : un par couple, prérempli par le sien à l'ouverture, modifiable.
+// Signalement d'un joueur (M4b-24) : un par couple, prérempli par le sien à l'ouverture, modifiable. Boîte « jeu » (SheetDialog, M
+// .dlg-signaler) : motifs en tuiles décrites, détails, note, puis « Annuler » et l'envoi au pied, relié au formulaire par son id.
 export function ReportModal({ user, onClose }: { user: { id: string; username: string }; onClose: () => void }) {
   const id = useId()
   // undefined : pas encore lu ; null : aucun signalement.
@@ -77,9 +85,26 @@ export function ReportModal({ user, onClose }: { user: { id: string; username: s
     }
   }
 
+  const ready = !failed && report !== undefined
   return (
-    <Modal onClose={close} labelledBy={`${id}-title`} className="card-frame relative w-full max-w-md animate-fade-in-up space-y-4 p-6 max-h-[90vh] overflow-y-auto">
-      <h2 ref={title} id={`${id}-title`} tabIndex={-1} className="text-xl font-bold outline-none wrap-anywhere">{`Signaler ${user.username}`}</h2>
+    <SheetDialog
+      onClose={close}
+      icon={Flag}
+      title={`Signaler ${user.username}`}
+      closeLabel="Fermer le signalement"
+      closeOff={busy}
+      titleRef={title}
+      body=""
+      footer={ready && (
+        <>
+          <button type="button" aria-disabled={busy || undefined} onClick={close} className={quiet}>Annuler</button>
+          <button type="submit" form={`${id}-form`} aria-disabled={!reason || busy || undefined} className={dangerLine}>
+            <Flag aria-hidden="true" className="size-[18px] shrink-0" />
+            {report ? 'Modifier le signalement' : 'Envoyer le signalement'}
+          </button>
+        </>
+      )}
+    >
       {failed ? (
         // « Réessayer » disparaît pendant la relecture : le focus passe au titre, jamais sur body.
         <LoadError onRetry={() => {
@@ -90,18 +115,27 @@ export function ReportModal({ user, onClose }: { user: { id: string; username: s
       ) : report === undefined ? (
         <Loading label="Chargement du signalement" />
       ) : (
-        <form onSubmit={send} className="space-y-4">
-          <p className="text-sm text-[var(--color-foreground)]/70">Un seul signalement par joueur : tu peux le modifier.</p>
-          {/* Radios natives de même name : un seul arrêt de tabulation, les flèches pour choisir. */}
-          <fieldset className="space-y-1">
-            <legend className="text-sm font-semibold">Motif</legend>
-            {REASONS.map(([value, label]) => (
-              <label key={value} className="flex min-h-11 items-center gap-3 text-sm">
+        <form id={`${id}-form`} onSubmit={send} className="grid gap-[18px]">
+          {/* Le pseudo, texte libre, n'est jamais passé à frenchSpaces : la typographie est celle de la phrase seule. */}
+          {report && (
+            <Notice kind="info" small>{`Tu as déjà signalé ${user.username}. Change le motif ou les détails\u00a0: l'équipe de modération verra la version modifiée.`}</Notice>
+          )}
+          {/* Radios natives de même name : un seul arrêt de tabulation, les flèches pour choisir. Chaque tuile (M .motif) est le label de sa
+              radio, nommée par son seul libellé (aria-labelledby) et décrite par sa ligne (aria-describedby). */}
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-semibold">Motif</legend>
+            {REASONS.map(([value, label, description]) => (
+              <label
+                key={value}
+                className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-light)] px-3.5 py-2.5 has-checked:border-[var(--color-accent)] has-checked:bg-[var(--color-accent)]/8 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--color-accent)]"
+              >
                 <input
                   type="radio"
                   name="reason"
                   value={value}
                   checked={reason === value}
+                  aria-labelledby={`${id}-${value}`}
+                  aria-describedby={`${id}-${value}-d`}
                   // Garde pendant l'envoi : une radio n'a pas de readOnly.
                   onChange={() => {
                     if (inflight.current) return
@@ -109,39 +143,42 @@ export function ReportModal({ user, onClose }: { user: { id: string; username: s
                     setError(null)
                     keys.current.clear()
                   }}
-                  className="size-5 accent-[var(--color-accent)]"
+                  className="size-5 shrink-0 accent-[var(--color-accent)] focus-visible:outline-none"
                 />
-                {label}
+                <span className="min-w-0 flex-1">
+                  <b id={`${id}-${value}`} className="block text-sm font-semibold">{label}</b>
+                  <small id={`${id}-${value}-d`} className="text-[12.5px] text-[var(--color-foreground)]/70">{description}</small>
+                </span>
               </label>
             ))}
           </fieldset>
-          <div className="space-y-1">
-            <label htmlFor={`${id}-details`} className="text-sm font-semibold">Détails (facultatif)</label>
+          <div className="grid gap-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor={`${id}-details`} className="text-sm font-semibold">
+                Détails <span className="font-normal text-[var(--color-foreground)]/70">(facultatif)</span>
+              </label>
+              <p id={`${id}-count`} className="text-xs tabular-nums text-[var(--color-foreground)]/70">{`${formatInt(details.length)} / 500`}</p>
+            </div>
             <textarea
               id={`${id}-details`}
               value={details}
               maxLength={500}
               rows={4}
               readOnly={busy}
+              placeholder="Ce qui s'est passé, où et quand…"
               aria-describedby={`${id}-count`}
               onChange={(e) => {
                 setDetails(e.target.value)
                 setError(null)
                 keys.current.clear()
               }}
-              className="block w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm"
+              className={`${control} block w-full py-2.5 placeholder:text-[var(--color-foreground)]/60`}
             />
-            <p id={`${id}-count`} className="text-right text-xs tabular-nums text-[var(--color-foreground)]/70">{`${formatInt(details.length)} / 500`}</p>
           </div>
+          {!report && <Notice kind="info" small>{'Un seul signalement par joueur\u00a0: tu peux le modifier. L\'équipe de modération l\'examine.'}</Notice>}
           {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-3">
-            <button type="submit" aria-disabled={!reason || busy || undefined} className={primary}>
-              {report ? 'Modifier le signalement' : 'Envoyer le signalement'}
-            </button>
-            <button type="button" aria-disabled={busy || undefined} onClick={close} className={ghost}>Annuler</button>
-          </div>
         </form>
       )}
-    </Modal>
+    </SheetDialog>
   )
 }
