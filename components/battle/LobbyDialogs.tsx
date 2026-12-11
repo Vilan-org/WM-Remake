@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Check, CircleX, Hourglass, Send, Swords, Timer } from 'lucide-react'
+import { Check, CircleX, Clock, Hourglass, Send, Swords, Target, Timer } from 'lucide-react'
 import { useId, type ReactNode, type Ref } from 'react'
 import { FormError } from '@/components/auth/Field'
 import { Avatar } from '@/components/ui/Avatar'
@@ -10,7 +10,7 @@ import { Countdown } from '@/components/ui/Countdown'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
-import { formatAgo, formatInt } from '@/lib/format'
+import { formatAgo, formatInt, formatTime } from '@/lib/format'
 import type { Player } from '@/lib/friends'
 import type { Battle, Quota, Rules } from './types'
 
@@ -30,6 +30,40 @@ export function QuotaLeft({ quota, id, className }: { quota: Quota; id: string; 
         `Il t'en reste ${formatInt(quota.limit - quota.used)}.`
       )}
     </p>
+  )
+}
+
+// Panneau « Défis du jour » (M .quota) du lobby et de /friends : le quota lu (rien tant qu'il ne l'est pas), ses segments et ce qui en
+// reste ; atteint, l'heure des nouveaux défis. `id` : base des ids du titre et de la raison (QuotaLeft), que les actions de children
+// (lobby : « Défier un ami », « Voir l'abonnement » ; /friends : l'échec de lecture) prennent pour aria-describedby.
+// titleRef : le titre, focalisable (tabIndex -1), où la page pose le focus quand son « Réessayer » disparaît.
+export function QuotaPanel({ quota, id, titleRef, children }: { quota?: Quota; id: string; titleRef?: Ref<HTMLHeadingElement>; children?: ReactNode }) {
+  const full = !!quota && quota.used >= quota.limit
+  return (
+    <section aria-labelledby={`${id}-quota`} className="card-frame panel">
+      <div className="panel-h">
+        <h2 ref={titleRef} id={`${id}-quota`} tabIndex={titleRef ? -1 : undefined} className={titleRef ? 'outline-none' : undefined}><Target />Défis du jour</h2>
+        {quota && full && (
+          <small className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{`Nouveaux défis à ${formatTime(quota.resets_at)}`}</span>
+          </small>
+        )}
+      </div>
+      {quota && (
+        <>
+          {/* Un seul nœud de texte, lu d'un tenant ; le chiffre du jour en grand (::first-letter) tant qu'il n'a qu'un chiffre. */}
+          <p className={`font-[family-name:var(--font-heading)] text-[15px] leading-none font-bold text-[var(--color-foreground)]/70 tabular-nums${quota.used < 10 ? ' first-letter:mr-1 first-letter:text-[40px] first-letter:font-extrabold first-letter:text-[var(--color-foreground)] max-md:first-letter:text-[34px]' : ''}`}>
+            {`${formatInt(quota.used)} / ${formatInt(quota.limit)} défis aujourd'hui`}
+          </p>
+          <div className="stock-segs mt-3" aria-hidden="true">
+            {Array.from({ length: quota.limit }, (_, i) => <span key={i} className={i < quota.used ? 'on' : undefined} />)}
+          </div>
+          <QuotaLeft quota={quota} id={`${id}-full`} className={children ? 'mt-3 mb-3.5' : 'mt-3'} />
+        </>
+      )}
+      {children}
+    </section>
   )
 }
 

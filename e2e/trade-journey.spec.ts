@@ -77,11 +77,13 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(results.getByRole('button', { name: 'Ajouter' }))
     await expect(toasts(ap)).toContainText(`Demande envoyée à ${b.username}.`)
     // Le toast part avant la relecture : la demande sous « Demandes envoyées » en est le signe.
+    await press(ap.getByRole('tab', { name: /^Demandes/ }))
     await expect(section(ap, 'Demandes envoyées').getByRole('listitem')).toContainText(b.username)
 
-    // 3. B accepte.
+    // 3. B accepte, sous l'onglet « Demandes ».
     await bp.goto('/friends')
     await ready(bp)
+    await press(bp.getByRole('tab', { name: /^Demandes/ }))
     const received = section(bp, 'Demandes reçues')
     await press(received.getByRole('listitem').filter({ hasText: a.username }).getByRole('button', { name: 'Accepter', exact: true }))
     await expect(toasts(bp)).toContainText(`${a.username} fait maintenant partie de tes amis.`)

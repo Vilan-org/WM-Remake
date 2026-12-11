@@ -446,7 +446,7 @@ delete from public.cards where id = :'card'`, { uid, s: seller.uid, b: bidder.ui
   }
 })
 
-test('axe /friends : une demande reçue et un ami, puis la modale de retrait', async ({ page, login }) => {
+test('axe /friends : un ami, son menu « … » ouvert, l\'onglet « Demandes » (une reçue), la recherche avec statut, puis la modale de retrait', async ({ page, login }) => {
   const me = await login()
   const [asker, friend] = [makePlayer(), makePlayer()]
   try {
@@ -454,9 +454,23 @@ test('axe /friends : une demande reçue et un ami, puis la modale de retrait', a
     befriend(friend, me)
     await page.goto('/friends')
     await page.locator(READY['/friends']).waitFor()
-    await expect(page.locator('main section li')).toHaveCount(2)
+    await expect(page.getByRole('tabpanel').locator('section li')).toHaveCount(1)
     await expectNoSeriousViolations(page)
-    await page.locator('main section li').filter({ hasText: friend.username }).getByRole('button', { name: 'Retirer' }).click()
+    const more = page.getByRole('button', { name: `Autres actions pour ${friend.username}`, exact: true })
+    await more.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('tab', { name: /^Demandes/ }).click()
+    await expect(page.getByRole('tabpanel').locator('section li')).toHaveCount(1)
+    const field = page.locator('#friend-list-search')
+    await field.fill(asker.username)
+    await field.press('Enter')
+    await expect(page.getByRole('list', { name: 'Résultats de la recherche' }).getByRole('listitem')).toContainText('Te demande en ami')
+    await expectNoSeriousViolations(page)
+    await page.getByRole('tab', { name: /^Mes amis/ }).click()
+    await more.click()
+    await page.getByRole('menuitem', { name: 'Retirer de mes amis' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {

@@ -14,7 +14,8 @@ import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { Bubble } from './Bubble'
 import type { GuildChat, Message, Thread as Data } from './types'
 
-const MAX = 2000
+// Plafond d'un message privé (wm.chat_send), repris par l'aide de /friends.
+export const DM_MAX = 2000
 const GUILD_MAX = 1000
 // Réponse perdue, 5xx ou corps illisible : le message a pu être créé ; renvoyé tel quel, il garde sa clé et le serveur rejoue sa réponse.
 const UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. La conversation se met à jour.'
@@ -35,7 +36,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const guild = channel.kind === 'guild'
   const peerId = channel.kind === 'dm' ? channel.peerId : ''
   const path = guild ? '/api/guilds/chat' : `/api/chat/${encodeURIComponent(peerId)}`
-  const max = guild ? GUILD_MAX : MAX
+  const max = guild ? GUILD_MAX : DM_MAX
   const id = useId()
   const [head, setHead] = useState<Omit<Data, 'messages'> | null>(null)
   const [messages, setMessages] = useState<Message[]>([])

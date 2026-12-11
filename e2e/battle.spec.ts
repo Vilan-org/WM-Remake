@@ -142,7 +142,8 @@ test('un ami, au clavier : « Défier un ami » → la modale, l\'ami coché, «
   await expect(page).toHaveURL('/battle')
   expect(await page.evaluate(() => '__spa' in window), 'rechargement complet : la page n\'est plus celle gardée par Activity').toBe(true)
   await reread
-  await expect(page.getByText('1 / 3 défis aujourd\'hui', { exact: true })).toBeVisible()
+  // /friends, gardée par Activity, a aussi son panneau « Défis du jour » (Task 15a du M6c) : seul le visible compte.
+  await expect(page.getByText('1 / 3 défis aujourd\'hui', { exact: true }).filter({ visible: true })).toBeVisible()
   await expect(tab(page, 'En cours')).toHaveAttribute('aria-selected', 'true')
   await expect(battles(page)).toHaveCount(1)
   await expect(battles(page)).toHaveAttribute('href', `/battle/${id}`)

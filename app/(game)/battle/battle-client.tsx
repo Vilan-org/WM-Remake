@@ -2,10 +2,10 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Clock, Hourglass, Swords, Target, Trophy } from 'lucide-react'
+import { ArrowRight, Castle, ChevronRight, CircleSlash, CircleX, Hourglass, Swords, Trophy } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { BattleRules } from '@/components/battle/BattleRules'
-import { ChallengeDialog, QuotaLeft, ReceivedDialog } from '@/components/battle/LobbyDialogs'
+import { ChallengeDialog, QuotaPanel, ReceivedDialog } from '@/components/battle/LobbyDialogs'
 import { battleLine, errorCost, forget, isOpen, myTurn, readable, sides, type Battle, type BattleList, type Reply } from '@/components/battle/types'
 import { Versus } from '@/components/battle/Versus'
 import { useShop } from '@/components/shop/ShopProvider'
@@ -23,7 +23,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
 import { serverNow } from '@/lib/clock'
-import { formatAgo, formatInt, formatTime } from '@/lib/format'
+import { formatAgo, formatInt } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -334,28 +334,7 @@ export function BattleClient() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">
-          <section aria-labelledby={`${id}-quota`} className="card-frame panel">
-            <div className="panel-h">
-              <h2 id={`${id}-quota`}><Target />Défis du jour</h2>
-              {quota && full && (
-                <small className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-                  <span>{`Nouveaux défis à ${formatTime(quota.resets_at)}`}</span>
-                </small>
-              )}
-            </div>
-            {shown && quota && (
-              <>
-                {/* Un seul nœud de texte, lu d'un tenant ; le chiffre du jour en grand (::first-letter) tant qu'il n'a qu'un chiffre. */}
-                <p className={`font-[family-name:var(--font-heading)] text-[15px] leading-none font-bold text-[var(--color-foreground)]/70 tabular-nums${quota.used < 10 ? ' first-letter:mr-1 first-letter:text-[40px] first-letter:font-extrabold first-letter:text-[var(--color-foreground)] max-md:first-letter:text-[34px]' : ''}`}>
-                  {`${formatInt(quota.used)} / ${formatInt(quota.limit)} défis aujourd'hui`}
-                </p>
-                <div className="stock-segs mt-3" aria-hidden="true">
-                  {Array.from({ length: quota.limit }, (_, i) => <span key={i} className={i < quota.used ? 'on' : undefined} />)}
-                </div>
-                <QuotaLeft quota={quota} id={`${id}-full`} className="mt-3 mb-3.5" />
-              </>
-            )}
+          <QuotaPanel quota={shown ? quota : undefined} id={id}>
             <button
               type="button"
               aria-haspopup="dialog"
@@ -374,7 +353,7 @@ export function BattleClient() {
                 <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
               </button>
             )}
-          </section>
+          </QuotaPanel>
 
           {list && (
             <section aria-labelledby={`${id}-rewards`} className="card-frame panel">

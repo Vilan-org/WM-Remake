@@ -8,6 +8,7 @@ import { GuildCrest } from './GuildCrest'
 import { HelpDialog } from './HelpDialog'
 import { Modal } from './Modal'
 import { TabLinks, Tabs } from './Tabs'
+import { keyIndex } from './tabs'
 
 // Sans DOM (comme Bell.test.tsx) : on lit le HTML rendu. Texte d'un fragment, balises retirées, entités décodées.
 const text = (html: string) => html.replace(/<[^>]*>/g, '').replaceAll('&#x27;', '\'').replaceAll('&amp;', '&')
@@ -86,6 +87,15 @@ describe('Tabs', () => {
     expect(links[1]).toContain('aria-current="page"')
     expect(links[1]).toContain('border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]')
   })
+})
+
+test('keyIndex : précédent et suivant en boucle, Début, Fin ; flèches haut et bas pour un menu ; autre touche ignorée', () => {
+  expect([keyIndex('ArrowRight', 2, 3), keyIndex('ArrowLeft', 0, 3), keyIndex('Home', 2, 3), keyIndex('End', 0, 3)]).toEqual([0, 2, 0, 2])
+  expect(keyIndex('ArrowDown', 0, 3)).toBeUndefined()
+  const menu = ['ArrowUp', 'ArrowDown'] as const
+  expect([keyIndex('ArrowDown', 2, 3, menu), keyIndex('ArrowUp', 0, 3, menu), keyIndex('ArrowRight', 0, 3, menu)]).toEqual([0, 2, undefined])
+  // Focus hors de la liste (rang -1) : Bas mène au premier élément.
+  expect(keyIndex('ArrowDown', -1, 3, menu)).toBe(0)
 })
 
 test('Amount : pièce, nombre à la française, « wikibidou » au singulier, « wikibidous » au pluriel (texte masqué)', () => {
