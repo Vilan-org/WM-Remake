@@ -201,6 +201,7 @@ export function ProfileView() {
   const ready = missing || failed || (allowed ? extra !== null : !!view)
   const shown = allowed && extra !== 'private'
   const p = view?.profile
+  const seen = p && seenText(p)
   const f = view?.friendship
   const stats = profileStatsOf(view?.stats)
   // Pseudo cherché, tel que tapé : l'adresse le porte encodé ; un encodage invalide reste tel quel.
@@ -258,8 +259,8 @@ export function ProfileView() {
             meta={shown ? (
               <>
                 {/* Présence (M profil d'un ami : « ● En ligne » en tête de la méta, le point pour icône ; « Vu il y a 2 h » avec l'horloge, comme
-                    les autres éléments), servie aux amis et à la guilde seulement. */}
-                {p.online ? seenLine(p) : seenText(p) && <MetaItem icon={Clock}>{seenText(p)}</MetaItem>}
+                    les autres éléments), servie à un ami, ou à un membre de sa guilde quand le profil est public. */}
+                {p.online ? seenLine(p) : seen && <MetaItem icon={Clock}>{seen}</MetaItem>}
                 <GuildMeta guild={p.guild} />
                 {/* Rang au classement des victoires de la semaine (M « 7ᵉ au classement »), rien hors classement. */}
                 {view.rank ? <MetaItem icon={Medal}>{`${ordinal(view.rank)} au classement`}</MetaItem> : null}

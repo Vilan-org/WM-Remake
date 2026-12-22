@@ -36,7 +36,7 @@ type Key = keyof Prefs
 const TOGGLES: [Key, string, string, LucideIcon][] = [
   ['hide_sensitive', 'Masquer les images sensibles', 'Une image signalée comme sensible laisse place à l\'emblème du jeu.', EyeOff],
   ['is_public', 'Profil public', 'Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.', Globe],
-  // O8 : la présence n'est montrée qu'aux amis et à la guilde ; cochée, à personne.
+  // O8 : la présence n'est montrée qu'aux amis et, quand le profil est public, aux membres de sa guilde ; cochée, à personne.
   ['hide_presence', 'Masquer ma présence', 'Tes amis et ta guilde ne voient plus si tu es en ligne, ni quand tu es passé.', Ghost],
   ['sounds', 'Sons', 'Ouverture des paquets et révélation des cartes.', Volume2],
   // O10 : appliquée à tout le jeu par la classe reduce-motion de html (lib/prefs.ts), en plus de la préférence de l'appareil.

@@ -1,6 +1,7 @@
 import { formatAgo, formatShortDate } from '@/lib/format'
 
-// Présence d'un joueur (wm.presence, 2500, O8, V9) : servie à ses amis et aux membres de sa guilde, absente ailleurs ou s'il la masque.
+// Présence d'un joueur (wm.presence, 2500, O8, V9) : servie à ses amis et, quand son profil est public, aux membres de sa
+// guilde (wm.presence_seen_by) ; absente ailleurs ou s'il la masque.
 // online : vu depuis moins de 10 min, décidé par le serveur.
 export type Presence = { online?: boolean; last_seen_at?: string | null }
 

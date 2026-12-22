@@ -14,20 +14,26 @@ cleanup() {
 }
 trap cleanup EXIT
 fail() { echo "$1" >&2; cat "$tmp"/* >&2; exit 1; }
-# Attend qu'une seule session de la base remplisse la condition $1 (pg_stat_activity).
-waiting() { until [[ "$(q -c "select count(*) from pg_stat_activity where datname = current_database() and $1")" == 1 ]]; do sleep 0.05; done; }
+# Attend qu'une seule session de la base remplisse la condition $2 (pg_stat_activity) tant que l'appel $1 tourne : fini avant (erreur,
+# verrou accordé d'emblée), le test échoue au lieu de tourner sans fin sous le verrou du banc.
+waiting() {
+  until [[ "$(q -c "select count(*) from pg_stat_activity where datname = current_database() and $2")" == 1 ]]; do
+    kill -0 "$1" 2>/dev/null || fail "attente sans fin : $2"
+    sleep 0.05
+  done
+}
 
 q -c "update public.profiles set last_seen_at = now() - interval '1 hour' where id = '$uid'" >/dev/null
 name="$(q -c "select username from public.profiles where id = '$uid'")"
 # Suppression du compte, validée 2 s après la pierre tombale.
 q -c "begin; select wm.account_delete('$uid', '$name'); select pg_sleep(2); commit;" >/dev/null 2>"$tmp/delete" & del=$!
-waiting "wait_event = 'PgSleep'"
+waiting "$del" "wait_event = 'PgSleep'"
 # SHARE sur public.profiles : attend la suppression, puis tenu 1 s ; une écriture demandée entre-temps passe après lui.
 q -c "begin; lock table public.profiles in share mode; select pg_sleep(1); commit;" >/dev/null 2>"$tmp/share" & share=$!
-waiting "wait_event_type = 'Lock' and query like 'begin; lock table%'"
+waiting "$share" "wait_event_type = 'Lock' and query like 'begin; lock table%'"
 # La lecture connectée (route() → accessDenied) : son écriture attend derrière le SHARE.
 q -c "set role service_role; select wm.access_seen('$uid')" >/dev/null 2>"$tmp/seen" & seen=$!
-waiting "wait_event_type = 'Lock' and query like 'set role service_role;%'"
+waiting "$seen" "wait_event_type = 'Lock' and query like 'set role service_role;%'"
 wait "$del" || fail "suppression en erreur"
 wait "$share" || fail "SHARE en erreur"
 ! wait "$seen" || fail "access_seen servi après la suppression"
