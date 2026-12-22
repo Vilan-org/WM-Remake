@@ -556,6 +556,59 @@ update public.trades set expires_at = now() + interval '1 day' where id = :'id'`
   await expect(page.locator('main')).not.toContainText('verrouillée')
 })
 
+test('O5 : vraies cartes (image, catégorie, ATK, DEF) au face-à-face et dans la liste, avatars des deux joueurs ; « Tu en as N » sous mes cartes seulement, mes ventes en cours dites, ma seule copie dite', async ({ page, login }) => {
+  const me = await login({ balance: 1000, humanVerified: true })
+  trash.push(me.uid)
+  const other = player({ balance: 1000 })
+  befriend(me, other)
+  // Images en data: (aucune requête vers Commons) ; un avatar par joueur, distincts.
+  const IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+  const avatar = (n: string) => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' id='${n}'/%3E`
+  sql(`update public.profiles set avatar_url = case when id = :'me' then :'a' else :'b' end where id in (:'me', :'o')`,
+    { me: me.uid, o: other.uid, a: avatar('moi'), b: avatar('ami') })
+  const [theirTitle, myTitle] = [`Zz O5 ami ${randomUUID()}`, `Zz O5 moi ${randomUUID()}`]
+  const [theirCard, myCard] = [makeCard(theirTitle, 'R'), makeCard(myTitle)]
+  cards.push(theirCard, myCard)
+  sql(`update public.cards set image_url = :'img' where id in (:'a', :'b')`, { img: IMG, a: theirCard, b: myCard })
+  const grant = (u: User, card: string) => sql(`select id from wm.grant_copy(:'u', :'card', false)`, { u: u.uid, card })
+  // Une copie de ma carte au marché avant l'offre (le verrou d'échange refuserait la vente après), puis deux piles : trois exemplaires.
+  sql(`select wm.create_auction(:'u', (wm.grant_copy(:'u', :'card', false)).id, 10, 60) \\g /dev/null`, { u: me.uid, card: myCard })
+  const mine = grant(me, myCard)
+  grant(me, myCard)
+  const received = proposeTrade(other, me, [grant(other, theirCard), mine])
+
+  await open(page, `/trades/${received}`)
+  const scene = page.getByRole('region', { name: 'Contenu de l\'offre' })
+  await expect(scene.locator(`img[src="${avatar('ami')}"][alt=""]`)).toHaveCount(1)
+  await expect(scene.locator(`img[src="${avatar('moi')}"][alt=""]`)).toHaveCount(1)
+  for (const title of [theirTitle, myTitle]) {
+    const card = scene.locator('div[class*="glow-"]').filter({ has: page.getByRole('heading', { name: title }) })
+    await expect(card.locator(`img[src="${IMG}"]`)).toBeVisible()
+    await expect(card).toContainText('Essai')
+    await expect(card.getByText('ATK', { exact: true })).toHaveCount(1)
+    await expect(card.getByText('DEF', { exact: true })).toHaveCount(1)
+    await expect(card.getByText(/inconnue$/)).toHaveCount(0)
+  }
+  await expect(scene.getByText('Tu en as 3, dont 1 en vente', { exact: true })).toBeVisible()
+  await expect(scene.getByText(/^Tu (en as|n'en as plus)/)).toHaveCount(1)
+
+  // Liste : l'avatar de l'initiateur, les vignettes à l'image de leur carte.
+  await open(page)
+  const offer = offers(page).filter({ hasText: theirTitle })
+  await expect(offer.locator(`img[src="${avatar('ami')}"][alt=""]`)).toHaveCount(1)
+  await expect(offer.locator(`span[role="img"] img[src="${IMG}"]`)).toHaveCount(2)
+
+  // Offre envoyée : ma seule copie (une PC du catalogue d'essai) est dite ; la carte de l'ami n'a pas de compte.
+  await open(page, `/trades/${proposeTrade(me, other, [giveCopies(me, 'PC', 1)[0], grant(other, theirCard)])}`)
+  await expect(scene.getByText('Tu en as 1 : ta seule copie', { exact: true })).toBeVisible()
+  await expect(scene.getByText(/^Tu (en as|n'en as plus)/)).toHaveCount(1)
+  // Close, l'offre ne dit plus mes exemplaires.
+  tradeAction(other, received, 'cancel')
+  await open(page, `/trades/${received}`)
+  await expect(status(page)).toHaveText('Annulé')
+  await expect(scene.getByText(/^Tu (en as|n'en as plus)/)).toHaveCount(0)
+})
+
 test('/trades/<uuid inconnu> : « Échange introuvable » et « Retour aux échanges »', async ({ page, login }) => {
   trash.push((await login()).uid)
   await open(page, `/trades/${randomUUID()}`)

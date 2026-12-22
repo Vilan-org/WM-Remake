@@ -14,12 +14,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 const item = (offered_by: string, title: string, rarity: TradeItem['snapshot_rarity']): TradeItem => ({
   offered_by, card_id: `c-${title}`, user_card_id: `u-${title}`, snapshot_rarity: rarity, is_shiny: false,
-  card: { id: `c-${title}`, wikipedia_title: title, image_url: null, rarity },
+  card: { id: `c-${title}`, wikipedia_title: title, image_url: null, rarity, category: null, atk: 10, def: 10, hide_image: false, nsfw_image: false },
 })
 const base: Trade = {
   id: '0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e', status: 'pending', initiator_id: A, recipient_id: B, initiator_wikibidous: 300,
   recipient_wikibidous: 0, parent_trade_id: null, created_at: AT, updated_at: AT, accepted_at: null, completed_at: null, closed_at: null,
-  expires_at: '2026-09-27T12:00:00Z', initiator: { id: A, username: 'Alice' }, recipient: { id: B, username: 'Bob' },
+  expires_at: '2026-09-27T12:00:00Z', initiator: { id: A, username: 'Alice', avatar_url: null }, recipient: { id: B, username: 'Bob', avatar_url: null },
   items: [item(A, 'Théorème de Pythagore', 'SR'), item(B, 'Électricité statique', 'C')], counter_trade_id: null,
 }
 // Vue de Bob (destinataire) par défaut.
@@ -80,13 +80,21 @@ describe('TradeCard (DOM du contrat, R§6.8)', () => {
     expect(h.match(/<span title=/g)).toHaveLength(2)
   })
 
-  test('mini-carte par élément (role=img « titre, Rareté »), sans image tant que l\'échange ne porte pas ses drapeaux de modération', () => {
-    const h = html({ items: [{ ...base.items[0], card: { ...base.items[0].card, image_url: 'https://upload.wikimedia.org/x.jpg' } }, base.items[1]] })
+  test('mini-carte par élément (role=img « titre, Rareté ») à l\'image de la carte (O5), sauf une image masquée par la modération', () => {
+    const shown = { ...base.items[0], card: { ...base.items[0].card, image_url: 'https://upload.wikimedia.org/x.jpg' } }
+    const hidden = { ...base.items[1], card: { ...base.items[1].card, image_url: 'https://upload.wikimedia.org/y.jpg', hide_image: true } }
+    const h = html({ items: [shown, hidden] })
     expect(h).toContain('role="img" aria-label="Théorème de Pythagore, Super rare"')
     expect(h).toContain('role="img" aria-label="Électricité statique, Commune"')
-    expect(h).not.toContain('<img')
+    expect(h.match(/<img [^>]*src="[^"]*"/g)).toEqual([expect.stringContaining('src="https://upload.wikimedia.org/x.jpg"')])
     // Phrasé seulement dans le bouton (MDN, button) : la vignette est faite de span.
     expect(inside(h)).not.toMatch(/<div\b/)
+  })
+
+  test('avatar de l\'initiateur à côté de « De Alice » (O5), décoratif ; l\'initiale sans image', () => {
+    expect(html({ initiator: { ...base.initiator, avatar_url: 'https://upload.wikimedia.org/a.png' } }))
+      .toMatch(/<img src="https:\/\/upload.wikimedia.org\/a.png" alt=""/)
+    expect(html()).not.toContain('<img')
   })
 
   test('wikibidous dans la colonne de leur côté, seulement au-dessus de 0', () => {

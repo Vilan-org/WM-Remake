@@ -182,8 +182,8 @@ export function CardView({ card, size = 'lg', owned, starred, onToggleStar, star
               </span>
             </Link>
           )}
-          {/* svg puis span.font-bold, côte à côte (R§6.4) : l'étiquette sr-only passe avant l'icône. Stat inconnue (carte d'un échange, sans
-              ses stats avant la Task 21) : « — », jamais un 0 inventé, caché aux lecteurs d'écran, qui lisent « ATK inconnue ». */}
+          {/* svg puis span.font-bold, côte à côte (R§6.4) : l'étiquette sr-only passe avant l'icône. Stat inconnue (face sans stats ; un
+              échange les porte depuis 2450) : « — », jamais un 0 inventé, caché aux lecteurs d'écran, qui lisent « ATK inconnue ». */}
           <div className={`flex w-full items-center justify-between border-t border-black/20 pt-1 py-1 ${s.stats}`}>
             <span className="inline-flex items-center gap-1">
               <span className="sr-only">{card.atk == null ? 'ATK inconnue' : 'ATK'}</span>

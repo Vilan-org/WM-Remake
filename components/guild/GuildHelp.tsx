@@ -11,7 +11,7 @@ import { split, stack } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { formatDay, formatInt, plural } from '@/lib/format'
+import { formatDay, formatInt, plural, youHave } from '@/lib/format'
 import { CatalogPicker } from './CatalogPicker'
 import { rankClass, ROW } from './GuildBoard'
 import { isNoGuild, keepOnly, type GuildHome, type Wish } from './types'
@@ -23,10 +23,7 @@ const FAILED = 'L\'entraide n\'a pas pu être chargée.'
 // « depuis hier » (M .panel-h small) : le jour de la demande, en clair.
 const since = (w: Wish) => `depuis ${formatDay(w.created_at).toLowerCase()}`
 // Mes copies libres de la carte demandée (M .don-n) : la dernière est dite, la donner la retire de ma collection.
-function have(w: Wish): string {
-  const n = w.my_copies.reduce((s, c) => s + c.count, 0)
-  return n === 1 ? 'Tu en as 1\u00a0: ta seule copie' : `Tu en as ${formatInt(n)}`
-}
+const have = (w: Wish): string => youHave(w.my_copies.reduce((s, c) => s + c.count, 0))
 // Où le focus va quand l'élément qui le tenait disparaît à la relecture : « Retirer ma demande » (demande posée), « Demander une carte »
 // (demande retirée), le « Donner » du souhait qui prend le rang du souhait donné.
 type Target = 'clear' | 'ask' | { donate: number }

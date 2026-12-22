@@ -7,14 +7,22 @@ export type TradeStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'e
 export const MAX_CARDS = 100
 export const MAX_WB = 10_000
 
+// card : la carte du catalogue, complète depuis 2450 (O5). my_count, my_on_sale : mes exemplaires de la carte, dont ceux en vente, sur mes
+// éléments seulement et dans le détail seulement (wm.trade_detail, 2450).
 export type TradeItem = {
   offered_by: string
   card_id: string
   user_card_id: string
   snapshot_rarity: RarityCode
   is_shiny: boolean
-  card: { id: string; wikipedia_title: string; image_url: string | null; rarity: RarityCode }
+  card: {
+    id: string; wikipedia_title: string; image_url: string | null; rarity: RarityCode; category: string | null; atk: number; def: number
+    hide_image: boolean; nsfw_image: boolean
+  }
+  my_count?: number
+  my_on_sale?: number
 }
+type Player = { id: string; username: string; avatar_url: string | null }
 
 export type Trade = {
   id: string
@@ -30,8 +38,8 @@ export type Trade = {
   completed_at: string | null
   closed_at: string | null
   expires_at: string
-  initiator: { id: string; username: string }
-  recipient: { id: string; username: string }
+  initiator: Player
+  recipient: Player
   items: TradeItem[]
   counter_trade_id: string | null
 }

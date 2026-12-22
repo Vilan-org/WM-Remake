@@ -81,7 +81,7 @@ export function TradeCard({ trade: t, me, onOpen, onAct, busy }: {
     <div className="card-frame p-4 grid gap-3.5 transition-colors hover:bg-[var(--color-surface-light)] max-md:gap-3 max-md:px-3 max-md:py-3.5">
       <button type="button" aria-label="Voir le détail de l'échange" aria-describedby={id} onClick={onOpen} className="grid w-full gap-3.5 rounded-xl text-left max-md:gap-3">
         <span className="flex min-w-0 items-center gap-3 max-md:gap-2.5">
-          <Avatar url={null} name={t.initiator.username} size="md" />
+          <Avatar url={t.initiator.avatar_url} name={t.initiator.username} size="md" />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[var(--color-foreground)]/70">
             <span className="basis-full font-[family-name:var(--font-heading)] text-base leading-tight font-bold text-[var(--color-foreground)] wrap-anywhere">
               {`De ${t.initiator.username}`}

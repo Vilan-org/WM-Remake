@@ -93,6 +93,14 @@ export const carteWord = (n: number): string => plural(n, 'carte')
 // « 1 carte », « 5 cartes » : paquets offerts, catalogue, récapitulatif d'un paquet.
 export const cartes = (n: number): string => `${formatInt(n)} ${carteWord(n)}`
 
+// Mes exemplaires d'une carte (M .don-n) : la dernière est dite (la donner la retire de ma collection), ceux de mes ventes en cours en plus
+// (« Tu en as 3, dont 1 en vente »), aucun : « Tu n'en as plus ». Entraide de la guilde ; mes cartes du face-à-face d'un échange (O5).
+export function youHave(n: number, onSale = 0): string {
+  if (!n) return 'Tu n\'en as plus'
+  if (onSale) return `Tu en as ${formatInt(n)}, dont ${formatInt(onSale)} en vente`
+  return n === 1 ? 'Tu en as 1\u00a0: ta seule copie' : `Tu en as ${formatInt(n)}`
+}
+
 // Durée en secondes dans son unité (féminine) : minutes entières, sinon secondes ; lue par every et antisnipe.
 const span = (s: number): [n: number, unit: string] => (s % 60 ? [s, 'seconde'] : [s / 60, 'minute'])
 

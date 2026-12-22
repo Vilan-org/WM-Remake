@@ -119,6 +119,13 @@ test('frenchSpaces (V11) : espace normale devant ; ! ? → U+202F, devant : → 
   expect(frenchSpaces('Bravo!')).toBe('Bravo!') // aucune espace ajoutée
 })
 
+import { youHave } from './format'
+
+test('youHave : la seule copie dite, mes ventes en cours en plus, aucune ; milliers en espace fine', () => {
+  expect([[1], [3], [1500], [3, 1], [1, 1], [0]].map(([n, s]) => youHave(n, s))).toEqual(['Tu en as 1\u00a0: ta seule copie', 'Tu en as 3',
+    'Tu en as 1\u202f500', 'Tu en as 3, dont 1 en vente', 'Tu en as 1, dont 1 en vente', 'Tu n\'en as plus'])
+})
+
 test('cartes : singulier pour 0 et 1, milliers en espace fine', () => {
   expect([0, 1, 5, 1500].map(cartes)).toEqual(['0 carte', '1 carte', '5 cartes', `1\u202f500 cartes`])
   expect([0, 1, 2].map(carteWord)).toEqual(['carte', 'carte', 'cartes'])

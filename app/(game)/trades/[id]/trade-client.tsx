@@ -8,10 +8,10 @@ import { Card } from '@/components/card/Card'
 import { Bubble } from '@/components/dms/Bubble'
 import type { Thread } from '@/components/dms/types'
 import type { Mine } from '@/components/market/types'
+import { copyFace } from '@/components/profile/types'
 import { PageHeader } from '@/components/shell/PageHeader'
-import { useShop } from '@/components/shop/ShopProvider'
 import { navEntry } from '@/components/shell/nav'
-import { Chip, itemFace } from '@/components/trades/ItemChips'
+import { Chip } from '@/components/trades/ItemChips'
 import { Swap } from '@/components/trades/parts'
 import { STATUS_ICON, statusPill } from '@/components/trades/TradeCard'
 import { TradeDetailRules } from '@/components/trades/TradeRules'
@@ -29,7 +29,7 @@ import { Notice } from '@/components/ui/Notice'
 import { split } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { api, ApiError } from '@/lib/api'
-import { formatAgo, formatW, wikibidous } from '@/lib/format'
+import { formatAgo, formatW, wikibidous, youHave } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -91,8 +91,6 @@ export function TradeClient() {
   const chatRetried = useRef(false)
   // Lectures parties avant cet instant (performance.now) jetées : un poll en vol déferait la réponse d'une écriture (auction-client.tsx).
   const hold = useRef(0)
-  // Mon avatar : celui de la coquille (nav de la boutique) ; celui de l'autre joueur vient de son fil.
-  const { state: shop } = useShop()
 
   const read = () => {
     const started = performance.now()
@@ -227,11 +225,7 @@ export function TradeClient() {
           {/* Scène à gauche, aparté de 372 px à droite dès 1180 px (M .ech-lay), dessous avant. */}
           <div className={split}>
             <section aria-label="Contenu de l'offre" className="duel trade-scene min-w-0">
-              <Scene
-                trade={trade}
-                me={uid ?? undefined}
-                avatar={(who) => (who === uid ? shop?.nav.avatar_url : who === peer?.id ? chat?.peer.avatar_url : null) ?? null}
-              />
+              <Scene trade={trade} me={uid ?? undefined} />
               {pending && peer && uid && (
                 <Notices trade={trade} me={uid} peer={peer.username} sold={sold?.id === trade.id ? sold.titles : []} />
               )}
@@ -302,7 +296,7 @@ export function TradeClient() {
                   {chat?.isFriend && <small>Ami</small>}
                 </div>
                 <div className="mb-3.5 flex items-center gap-3">
-                  <Avatar url={chat?.peer.avatar_url ?? null} name={peer.username} size="ml" />
+                  <Avatar url={peer.avatar_url} name={peer.username} size="ml" />
                   <b className="min-w-0 font-[family-name:var(--font-heading)] text-[17px] leading-tight font-bold wrap-anywhere">{peer.username}</b>
                 </div>
                 {chat ? (
@@ -375,8 +369,9 @@ function Subtitle({ trade: t, me, statusRef }: { trade: Trade; me: string | null
 
 // Face-à-face (M .scene-b) : l'initiateur à gauche (« X offre »), le destinataire à droite (« En échange de »), libellés de l'app ;
 // en-têtes sur une rangée, cartes sur la suivante, la flèche centrée sur la hauteur d'une carte (0,7 × sa largeur). Une carte de 196 px,
-// 140 px dès qu'un côté en a plusieurs ; au téléphone, la largeur de la colonne (160 px au plus). Sous chaque carte, sa puce (R§6.8).
-function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined; avatar: (who: string) => string | null }) {
+// 140 px dès qu'un côté en a plusieurs ; au téléphone, la largeur de la colonne (160 px au plus). Sous chaque carte, sa puce (R§6.8), puis,
+// sur une offre en attente, mes exemplaires de mes cartes (my_count du détail, 2450, O5). Avatars de l'objet Trade (2450).
+function Scene({ trade: t, me }: { trade: Trade; me: string | undefined }) {
   const sides = [
     { who: t.initiator, label: `${t.initiator.username} offre`, wb: t.initiator_wikibidous, col: 'col-start-1' },
     { who: t.recipient, label: 'En échange de', wb: t.recipient_wikibidous, col: 'col-start-3' },
@@ -387,7 +382,7 @@ function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined;
       {sides.map((s) => (
         <Fragment key={s.col}>
           <div className={`${s.col} row-start-1 flex min-h-11 min-w-0 items-center gap-2.5 justify-self-center max-md:min-h-0 max-md:items-start max-md:gap-2 max-md:justify-self-start`}>
-            <Avatar url={avatar(s.who.id)} name={s.who.username} size="md" />
+            <Avatar url={s.who.avatar_url} name={s.who.username} size="md" />
             <div className="min-w-0">
               <h2 className="font-[family-name:var(--font-heading)] text-base leading-tight font-bold wrap-anywhere max-md:text-sm">{s.label}</h2>
               {s.sens && (
@@ -403,8 +398,11 @@ function Scene({ trade: t, me, avatar }: { trade: Trade; me: string | undefined;
                 {s.items.map((i, n) => (
                   // Une unité par élément : la même copie peut revenir, l'ordre de la réponse (P7) est la seule clé stable.
                   <div key={n} className={`@container grid gap-2 ${several ? 'w-[140px]' : 'w-[196px]'} max-md:mx-auto max-md:w-full max-md:max-w-40`}>
-                    <Card card={itemFace(i)} size="scene" isShiny={i.is_shiny} />
+                    <Card card={copyFace(i)} size="scene" isShiny={i.is_shiny} />
                     <Chip item={i} className="text-center" />
+                    {t.status === 'pending' && i.my_count != null && (
+                      <p className="text-center text-[12.5px] text-[var(--color-foreground)]/70 wrap-anywhere">{youHave(i.my_count, i.my_on_sale)}</p>
+                    )}
                   </div>
                 ))}
               </div>

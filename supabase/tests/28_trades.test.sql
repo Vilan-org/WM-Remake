@@ -165,8 +165,9 @@ do $$ declare a uuid := pg_temp.player('Defausse3'); b uuid := pg_temp.player('D
   perform pg_temp.inv('discard');
 end $$;
 
--- trade_json (P7) : 13 colonnes + initiator, recipient, items, counter_trade_id ; éléments à six clés, carte à quatre ; ceux de l'initiateur
--- d'abord, puis rareté desc ; status lu expired pour une ligne pending échue (P3).
+-- trade_json (P7) : 13 colonnes + initiator, recipient, items, counter_trade_id ; éléments à six clés, carte à neuf (quatre, plus
+-- catégorie, stats et drapeaux de l'image de 2450) ; joueurs avec leur avatar (2450) ; ceux de l'initiateur d'abord, puis rareté desc ;
+-- status lu expired pour une ligne pending échue (P3).
 do $$ declare a uuid := pg_temp.player('Objet1'); b uuid := pg_temp.player('Objet2');
   kb uuid := pg_temp.copy(b, pg_temp.card('Objet B', 'L')); kc uuid := pg_temp.copy(a, pg_temp.card('Objet C', 'C'));
   ku uuid := pg_temp.copy(a, pg_temp.card('Objet U', 'UR')); t uuid; c uuid; j jsonb; begin
@@ -175,17 +176,19 @@ do $$ declare a uuid := pg_temp.player('Objet1'); b uuid := pg_temp.player('Obje
   assert (select array_agg(k order by k collate "C") from jsonb_object_keys(j) k) = '{accepted_at,closed_at,completed_at,counter_trade_id,
     created_at,expires_at,id,initiator,initiator_id,initiator_wikibidous,items,parent_trade_id,recipient,recipient_id,recipient_wikibidous,
     status,updated_at}', (select string_agg(k, ',') from jsonb_object_keys(j) k);
-  assert j -> 'initiator' = jsonb_build_object('id', a, 'username', 'Objet1') and j -> 'recipient' = jsonb_build_object('id', b, 'username', 'Objet2'),
+  assert j -> 'initiator' = jsonb_build_object('id', a, 'username', 'Objet1', 'avatar_url', null)
+    and j -> 'recipient' = jsonb_build_object('id', b, 'username', 'Objet2', 'avatar_url', null),
     'participants';
   assert j ->> 'status' = 'pending' and j -> 'counter_trade_id' = 'null', j::text;
   assert (select bool_and((select array_agg(k order by k collate "C") from jsonb_object_keys(i) k)
             = '{card,card_id,is_shiny,offered_by,snapshot_rarity,user_card_id}'
-          and (select array_agg(k order by k collate "C") from jsonb_object_keys(i -> 'card') k) = '{id,image_url,rarity,wikipedia_title}')
+          and (select array_agg(k order by k collate "C") from jsonb_object_keys(i -> 'card') k) = '{atk,category,def,hide_image,id,image_url,nsfw_image,rarity,wikipedia_title}')
           from jsonb_array_elements(j -> 'items') i), j ->> 'items';
   assert jsonb_path_query_array(j -> 'items', '$[*].user_card_id') = jsonb_build_array(ku, kc, kb), j ->> 'items';
   assert j -> 'items' -> 0 = jsonb_build_object('offered_by', a, 'card_id', (select card_id from public.user_cards where id = ku), 'user_card_id', ku,
     'snapshot_rarity', 'UR', 'is_shiny', false, 'card', (select jsonb_build_object('id', id, 'wikipedia_title', wikipedia_title,
-    'image_url', image_url, 'rarity', rarity) from public.cards where wikipedia_title = 'Objet U')), j -> 'items' ->> 0;
+    'image_url', image_url, 'rarity', rarity, 'category', category, 'atk', atk, 'def', def, 'hide_image', hide_image, 'nsfw_image', nsfw_image)
+    from public.cards where wikipedia_title = 'Objet U')), j -> 'items' ->> 0;
   -- Lien enfant : la contre-offre dont t est le parent.
   insert into public.trades (initiator_id, recipient_id, parent_trade_id, expires_at) values (b, a, t, clock_timestamp() + interval '1 hour')
   returning id into c;

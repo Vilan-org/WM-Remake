@@ -8,6 +8,7 @@ import { Card, type CardFace } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
 import { PickBox } from '@/components/card/PickBox'
 import { SIZES } from '@/components/card/sizes'
+import { copyFace } from '@/components/profile/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
@@ -29,7 +30,6 @@ import { cartes, formatAgo, formatInt, formatW } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { buildBody, invertTrade, sideCount, type Picks } from './compose'
-import { itemFace } from './ItemChips'
 import { Swap } from './parts'
 import { TradeRules } from './TradeRules'
 import { MAX_CARDS, MAX_WB, type Trade } from './types'
@@ -254,7 +254,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
         prefilled.current = true
         const inv = invertTrade(parent, me)
         // Copies du parent hors des pages lues comprises : leur card_id et leur face viennent de lui.
-        learn(inv.cardOf, Object.fromEntries(parent.items.map((i) => [i.user_card_id, itemFace(i)])))
+        learn(inv.cardOf, Object.fromEntries(parent.items.map((i) => [i.user_card_id, copyFace(i)])))
         setPicks({ offer: inv.offer, ask: inv.ask })
         setWb({ offer: inv.wbOffer ? String(inv.wbOffer) : '', ask: inv.wbAsk ? String(inv.wbAsk) : '' })
       }
