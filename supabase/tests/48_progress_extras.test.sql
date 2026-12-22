@@ -151,8 +151,9 @@ do $$ declare u uuid := pg_temp.player('NotifA'); r jsonb; n int; d jsonb; begin
   perform pg_temp.inv('notifications');
 end $$;
 
--- Ta guilde : sans guilde, sans point, classée (rang, ahead, my_score), en tête, au-delà du top ; d'accord avec guild_leaderboard ;
--- my_score depuis l'entrée dans la guilde et dans la semaine, au barème courant, borné au total.
+-- Ta guilde : sans guilde, sans point, classée (rang, ahead, ta part), en tête, au-delà du top ; d'accord avec guild_leaderboard ; ta part
+-- (my_wins, my_wb, my_score) depuis l'entrée dans la guilde et dans la semaine, points crédités à la fin de chaque victoire (un barème changé
+-- depuis n'y change rien), bornée au total.
 do $$ declare ws timestamptz := wm.week_start(now()); g1 uuid; ga uuid; gb uuid; g uuid; lone uuid := pg_temp.player('GbmSeul');
   l uuid := pg_temp.player('GbmChef', 1000); u uuid := pg_temp.player('GbmMembre', 1000); o uuid := pg_temp.player('GbmAutre', 1000);
   buyer uuid := pg_temp.player('GbmAcheteur', 5000); m jsonb; r jsonb; e jsonb; x uuid; begin
@@ -179,11 +180,13 @@ do $$ declare ws timestamptz := wm.week_start(now()); g1 uuid; ga uuid; gb uuid;
   m := wm.guild_board_me(u);
   assert m ->> 'user_guild_id' = g::text, m::text;
   e := (select k from jsonb_array_elements(wm.guild_leaderboard() -> 'entries') k where k ->> 'guild_id' = g::text);
-  assert (m -> 'mine') - 'my_score' - 'ahead' = e, 'mêmes clés et valeurs qu''une entrée : ' || m::text || ' / ' || e::text;
+  assert (m -> 'mine') - array['my_score', 'my_wins', 'my_wb', 'ahead'] = e, 'mêmes clés et valeurs qu''une entrée : ' || m::text || ' / ' || e::text;
   assert m -> 'mine' ->> 'rank' = '3' and m -> 'mine' ->> 'total_score' = '1070' and m -> 'mine' ->> 'member_count' = '2', m::text;
   assert m -> 'mine' -> 'ahead' = '{"guild_name": "Gbm B", "total_score": 2000}', 'devant : ' || (m -> 'mine' -> 'ahead')::text;
-  assert m -> 'mine' ->> 'my_score' = '570', 'part du membre (victoire d''avant exclue) : ' || m::text;
-  assert wm.guild_board_me(l) -> 'mine' ->> 'my_score' = '500', 'part du chef';
+  assert jsonb_build_array(m -> 'mine' -> 'my_wins', m -> 'mine' -> 'my_wb', m -> 'mine' -> 'my_score') = '[1, 70, 570]',
+    'part du membre (victoire d''avant exclue) : ' || m::text;
+  m := wm.guild_board_me(l);
+  assert jsonb_build_array(m -> 'mine' -> 'my_wins', m -> 'mine' -> 'my_wb', m -> 'mine' -> 'my_score') = '[1, 0, 500]', 'part du chef : ' || m::text;
   assert wm.guild_board_me(lone) = '{"user_guild_id": null, "mine": null}', 'sans guilde, toujours';
   -- En tête : aucune guilde devant.
   update public.guild_weekly_scores set score_battles = 5000 where guild_id = g and week_start = ws;
@@ -200,17 +203,22 @@ do $$ declare ws timestamptz := wm.week_start(now()); g1 uuid; ga uuid; gb uuid;
   -- Une victoire de la semaine passée ne compte pas dans la part (ni dans le total de la semaine, rangé le lundi).
   x := pg_temp.win(u, o);
   update public.battles set updated_at = ws - interval '1 second' where id = x;
-  assert wm.guild_board_me(u) -> 'mine' ->> 'my_score' = '570', 'semaine passée exclue';
-  -- Barème relu à la lecture : borné au total de la guilde (shortcut de 2470).
-  update wm.config set value = jsonb_set(value, '{guild_points_win}', '100000') where key = 'battle';
   m := wm.guild_board_me(u);
-  assert m -> 'mine' ->> 'my_score' = m -> 'mine' ->> 'total_score', 'borné au total : ' || m::text;
+  assert m -> 'mine' ->> 'my_wins' = '1' and m -> 'mine' ->> 'my_score' = '570', 'semaine passée exclue : ' || m::text;
+  -- Points crédités à la fin de la victoire (game_state.guildPoints) : un barème changé depuis ne change pas la part.
+  update wm.config set value = jsonb_set(value, '{guild_points_win}', '100000') where key = 'battle';
+  assert wm.guild_board_me(u) -> 'mine' ->> 'my_score' = '570', 'barème changé après coup';
   update wm.config set value = jsonb_set(value, '{guild_points_win}', '500') where key = 'battle';
+  -- Bornée au total de la guilde (shortcut de 2470).
+  update public.guild_weekly_scores set score_battles = 0 where guild_id = g and week_start = ws;
+  m := wm.guild_board_me(u);
+  assert m -> 'mine' ->> 'total_score' = '70' and m -> 'mine' ->> 'my_score' = '70', 'borné au total : ' || m::text;
+  update public.guild_weekly_scores set score_battles = 1500 where guild_id = g and week_start = ws;
   perform pg_temp.inv('guildes');
 end $$;
 
 -- Défaites (classement des victoires) : perdues sur la même période que les victoires ; aucune clé losses aux autres classements ; nul à 0.
-do $$ declare a uuid := pg_temp.player('LossA'); b uuid := pg_temp.player('LossB'); x uuid; me jsonb; begin
+do $$ declare a uuid := pg_temp.player('LossA'); b uuid := pg_temp.player('LossB'); x uuid; z uuid; me jsonb; begin
   perform pg_temp.win(a, b);
   x := pg_temp.win(a, b);
   perform pg_temp.win(b, a);
@@ -226,7 +234,9 @@ do $$ declare a uuid := pg_temp.player('LossA'); b uuid := pg_temp.player('LossB
   perform pg_temp.copies(a, 'C', 1);
   assert not (wm.leaderboard_me(a, 'collection', 'all') ? 'losses'), 'pas de défaites hors des victoires';
   -- Aucune victoire : nul, même avec des défaites (D-C14).
-  assert wm.leaderboard_me(pg_temp.player('LossZ'), 'battles', 'all') is null, 'nul à 0';
+  z := pg_temp.player('LossZ');
+  perform pg_temp.win(b, z);
+  assert wm.leaderboard_me(z, 'battles', 'all') is null and wm.leaderboard_me(z, 'battles', 'week') is null, 'nul à 0';
   perform pg_temp.inv('défaites');
 end $$;
 

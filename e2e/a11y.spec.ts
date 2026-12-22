@@ -892,7 +892,7 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
     await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
       entries: [{ rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
       week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild,
-      mine: { rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507, my_score: 500, ahead: null } } }))
+      mine: { rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507, my_wins: 1, my_wb: 0, my_score: 500, ahead: null } } }))
     await page.goto('/guild')
     await page.locator(READY['/guild']).waitFor()
     // Deux messages ; le séparateur du jour est hors des li (Task 15b).
@@ -949,7 +949,7 @@ test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur, ses défaites),
     entries: [{ rank: 1, guild_id: '00000000-0000-4000-8000-000000000002', guild_name: 'Les Sages', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
     week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000,
     user_guild_id: '00000000-0000-4000-8000-000000000003', mine: { rank: 7, guild_id: '00000000-0000-4000-8000-000000000003', guild_name: 'Les Petits',
-      member_count: 3, score_battles: 0, score_wb: 40, total_score: 40, my_score: 40, ahead: { guild_name: 'Les Moyens', total_score: 60 } } } }))
+      member_count: 3, score_battles: 0, score_wb: 40, total_score: 40, my_wins: 0, my_wb: 40, my_score: 40, ahead: { guild_name: 'Les Moyens', total_score: 60 } } } }))
   await page.goto('/leaderboard')
   await page.locator(READY['/leaderboard']).waitFor()
   await expect(page.getByRole('table')).toBeVisible()

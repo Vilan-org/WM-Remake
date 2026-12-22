@@ -100,7 +100,7 @@ export function AchievementsClient() {
                   </div>
                   <ul className="[&>li+li]:border-t">
                     {items.map((a) => (
-                      <AchievementRow key={a.id} a={a} state={stateOf(a)} alert={alerts[a.id]?.text} progress={progress.data?.[a.id]}
+                      <AchievementRow key={a.id} a={a} state={stateOf(a)} alert={alerts[a.id]?.text} progress={progress.failed ? undefined : progress.data?.[a.id]}
                         busy={busy} onClaim={() => void claim(a)} titleId={`${id}-${a.id}`} />
                     ))}
                   </ul>

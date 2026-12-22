@@ -12,14 +12,16 @@ import { Loading } from '@/components/ui/Loading'
 import { Place, Podium, Stat } from '@/components/ui/Podium'
 import { ReadError } from '@/components/ui/Section'
 import { api } from '@/lib/api'
-import { formatInt, formatWeek, ordinal } from '@/lib/format'
+import { formatInt, formatW, formatWeek, ordinal, plural } from '@/lib/format'
 import { membersLabel, type GuildBoardData } from './types'
 
 const MAX_TIMEOUT = 2_147_483_647
 const MIN_WAIT = 5_000
-const readable = (r: GuildBoardData | null): GuildBoardData | null =>
-  (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string'
-    && (r.mine === null || (typeof r.mine?.rank === 'number' && typeof r.mine.my_score === 'number')) ? r : null)
+const readable = (r: GuildBoardData | null): GuildBoardData | null => {
+  const m = r?.mine
+  return Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string'
+    && (m === null || (!!m && [m.rank, m.my_score, m.my_wins, m.my_wb].every((n) => typeof n === 'number') && 'ahead' in m)) ? r : null
+}
 const hide = 'hidden sm:table-cell'
 export const pts = (n: number) => `${formatInt(n)}\u202fpts`
 export const EMPTY = 'Aucune guilde classée cette semaine.'
@@ -98,11 +100,13 @@ export function BoardView({ board: { data, failed, retry }, onTab, full = false 
     )
   }
   const { entries, season, week_start: start, week_end: end, user_guild_id: mine, mine: row } = data
+  // Sa ligne au-delà du top, en fin de table ; pas une guilde qui vient d'y entrer (entries vient du cache, 60 s ; mine est frais).
+  const beyond = row && !entries.some((e) => e.guild_id === row.guild_id) && row.rank >= (entries.at(-1)?.rank ?? 0)
   const table = (
     <DataTable
       look="list"
       caption={`Classement des guildes, saison ${season}`}
-      rows={row && !entries.some((e) => e.guild_id === row.guild_id) ? [...entries, row] : entries}
+      rows={beyond ? [...entries, row] : entries}
       rowKey={(e) => e.guild_id}
       current={(e) => e.guild_id === mine}
       columns={[
@@ -149,6 +153,7 @@ export function BoardView({ board: { data, failed, retry }, onTab, full = false 
             <p className="mt-3 flex gap-2 text-[13px] text-[var(--color-foreground)]/70">
               <TrendingUp aria-hidden="true" className="mt-px size-4 shrink-0 text-[var(--color-accent)]" />
               <span className="min-w-0 wrap-anywhere">
+                {`Ta part\u00a0: ${formatInt(row.my_wins)} ${plural(row.my_wins, 'victoire')} et ${formatW(row.my_wb)} ${plural(row.my_wb, 'gagné')} aux enchères. `}
                 {row.ahead ? (
                   // Passer, c'est dépasser : à l'écart exact, les deux guildes seraient à égalité (points entiers).
                   <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(row.ahead.total_score - row.total_score + 1)}</b> pour passer {row.ahead.guild_name}.</>

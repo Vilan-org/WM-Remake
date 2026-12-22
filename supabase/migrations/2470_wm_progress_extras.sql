@@ -2,7 +2,7 @@
 -- barres de /achievements) ; notification achievement_unlocked de chaque succès débloqué par le check (achievements_check redéfinie ;
 -- cloche seulement : le type n'est pas dans push_types) ; ta guilde de la semaine hors cache, rang compris au-delà du top et « ta part »
 -- (guild_board_me, servie avec le classement partagé) ; agrégat des guildes de la semaine partagé par guild_leaderboard (redéfinie) et
--- guild_board_me (C12) ; défaites du lecteur au classement des victoires (leaderboard_me redéfinie). Revient sur G16 du M5b par V7
+-- guild_board_me (D-C12) ; défaites du lecteur au classement des victoires (leaderboard_me redéfinie). Revient sur G16 du M5b par V7
 -- (docs/decisions-graphify.md). Effet sur les règles du jeu : aucun (lectures, et une notification de plus). Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
@@ -61,7 +61,7 @@ begin
 end $$;
 
 -- Guildes classées de la semaine en cours (lignes de ws seulement, D:575) et leur rang : agrégat unique de guild_leaderboard (le top) et de
--- guild_board_me (la guilde du lecteur, où qu'elle soit), qui ne peuvent donc pas diverger (C12, comme leaderboard_values).
+-- guild_board_me (la guilde du lecteur, où qu'elle soit), qui ne peuvent donc pas diverger (D-C12, comme leaderboard_values).
 create or replace function wm.guild_week_values()
 returns table (guild_id uuid, name text, score_battles bigint, score_wb bigint, total_score bigint, rnk bigint)
 language sql stable security definer set search_path = '' as $$
@@ -70,8 +70,8 @@ language sql stable security definer set search_path = '' as $$
   where s.week_start = wm.week_start(now())
 $$;
 
--- Redéfinie de 2060 : même signature et même réponse qu'en 2060 (déployée, non retouchée), corps repris en entier, le top lu de
--- wm.guild_week_values au lieu de sa propre agrégation (même filtre de semaine, même rang).
+-- Redéfinie de 2060 : même signature et même réponse qu'en 2060 (déployée, non retouchée) ; le corps s'écarte de 2060 en un seul point,
+-- voulu : le top est lu de l'agrégat partagé wm.guild_week_values au lieu de sa propre agrégation (même filtre de semaine, même rang).
 -- Guildes de la semaine en cours : seules les lignes de ws sont lues (aucune remise à zéro, D:575). week_end exclusif ; season et week_end
 -- en UTC quel que soit le TimeZone de session (C3) : to_char(timestamptz) lirait la zone de session.
 create or replace function wm.guild_leaderboard()
@@ -93,29 +93,30 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- GET /api/guilds/leaderboard, hors cache (G11) : { user_guild_id, mine }. user_guild_id : la guilde du lecteur (guild_of), sinon nul.
--- mine : sa ligne du classement de la semaine, mêmes clés qu'une entrée de guild_leaderboard, rang réel même au-delà du top, plus my_score
--- (« ta part » : les points que le lecteur a rapportés à cette guilde cette semaine) et ahead (la guilde de devant : le plus petit total
--- au-dessus du sien, la dernière de l'ordre de la table à ce total ; nul en tête) ; nul sans guilde ou pour une guilde sans point cette
--- semaine (non classée). my_score relit les sources de guild_score_add (2040) depuis son entrée dans la guilde ou le lundi : victoires
--- (completed, winner) au barème courant, prix final de ses ventes réglées.
--- shortcut: barème relu à la lecture (guild_points_win courant) et départ à joined_at (quitter puis revenir dans la même semaine efface
--- la part d'avant) ; borné au total de la guilde ; une table des points par membre (Task 24, O9) si l'écart se voit.
+-- mine : sa ligne du classement de la semaine, mêmes clés qu'une entrée de guild_leaderboard, rang réel même au-delà du top, plus « ta
+-- part » (my_score : les points que le lecteur a rapportés à cette guilde cette semaine ; my_wins et my_wb : ses victoires et les W de ses
+-- ventes, dont elle est faite) et ahead (la guilde de devant : le plus petit total au-dessus du sien, la dernière de l'ordre de la table à ce
+-- total ; nul en tête) ; nul sans guilde ou pour une guilde sans point cette semaine (non classée). La part relit les sources de
+-- guild_score_add (2040) depuis son entrée dans la guilde ou le lundi : victoires finies (completed, winner) et les points crédités à leur
+-- fin (game_state.guildPoints, écrit par battle_finish : exact même si le barème a changé depuis), prix final de ses ventes réglées.
+-- shortcut: départ à joined_at (quitter puis revenir dans la même semaine efface la part d'avant), borné au total de la guilde ; une table
+-- des points par membre (Task 24, O9) si l'écart se voit.
 create or replace function wm.guild_board_me(p_uid uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('user_guild_id', gm.guild_id, 'mine', (
-    select jsonb_build_object('rank', v.rnk, 'guild_id', v.guild_id, 'guild_name', v.name,
-      'member_count', (select count(*) from public.guild_members m where m.guild_id = v.guild_id),
-      'score_battles', v.score_battles, 'score_wb', v.score_wb, 'total_score', v.total_score,
-      'my_score', least(v.total_score,
-        (select count(*) from public.battles b where b.status = 'completed' and b.winner_id = p_uid
-          and b.updated_at >= greatest(wm.week_start(now()), gm.joined_at))
-        * (select (value ->> 'guild_points_win')::bigint from wm.config where key = 'battle')
-        + (select coalesce(sum(a.final_price), 0) from public.auctions a where a.status = 'settled_sold' and a.seller_id = p_uid
-          and a.settled_at >= greatest(wm.week_start(now()), gm.joined_at))),
-      'ahead', (select jsonb_build_object('guild_name', o.name, 'total_score', o.total_score) from wm.guild_week_values() o
-        where o.total_score > v.total_score order by o.total_score, o.name desc, o.guild_id desc limit 1))
-    from wm.guild_week_values() v where v.guild_id = gm.guild_id))
-  from (select null) x left join public.guild_members gm on gm.user_id = p_uid
+  with v as (select * from wm.guild_week_values()),
+  gm as (select m.guild_id, greatest(wm.week_start(now()), m.joined_at) since from public.guild_members m where m.user_id = p_uid),
+  w as (select count(*) n, coalesce(sum((b.game_state ->> 'guildPoints')::int), 0) pts from gm join public.battles b
+    on b.status = 'completed' and b.winner_id = p_uid and b.updated_at >= gm.since),
+  s as (select coalesce(sum(a.final_price), 0) wb from gm join public.auctions a
+    on a.status = 'settled_sold' and a.seller_id = p_uid and a.settled_at >= gm.since)
+  select jsonb_build_object('user_guild_id', (select guild_id from gm), 'mine', (
+    select jsonb_build_object('rank', x.rnk, 'guild_id', x.guild_id, 'guild_name', x.name,
+      'member_count', (select count(*) from public.guild_members m where m.guild_id = x.guild_id),
+      'score_battles', x.score_battles, 'score_wb', x.score_wb, 'total_score', x.total_score,
+      'my_wins', w.n, 'my_wb', s.wb, 'my_score', least(x.total_score, w.pts + s.wb),
+      'ahead', (select jsonb_build_object('guild_name', o.name, 'total_score', o.total_score) from v o
+        where o.total_score > x.total_score order by o.total_score, o.name desc, o.guild_id desc limit 1))
+    from v x join gm on gm.guild_id = x.guild_id cross join w cross join s))
 $$;
 
 -- Redéfinie de 2060 : même signature, même corps et même réponse qu'en 2060 (déployée, non retouchée), plus losses au classement des

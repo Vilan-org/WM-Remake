@@ -10,11 +10,12 @@ const GuildEntry = {
   rank: z.int().min(1), guild_id: z.uuid(), guild_name: z.string(), member_count: z.int().min(0), score_battles: z.int().min(0),
   score_wb: z.int().min(0), total_score: z.int().min(1),
 }
-// mine (2470, hors cache) : sa ligne, rang réel même au-delà du top, « ta part » et la guilde de devant ; nulle sans guilde ou sans point.
+// mine (2470, hors cache) : sa ligne, rang réel même au-delà du top, « ta part » (ses victoires, ses W de ventes) et la guilde de devant ;
+// nulle sans guilde ou sans point.
 const GuildBoard = z.strictObject({
   entries: z.array(z.strictObject(GuildEntry)),
   week_start: Iso, week_end: Iso, season: z.string().regex(/^S\d{2}$/), reset_in_ms: z.int().min(0), user_guild_id: z.uuid().nullable(),
-  mine: z.strictObject({ ...GuildEntry, my_score: z.int().min(0),
+  mine: z.strictObject({ ...GuildEntry, my_score: z.int().min(0), my_wins: z.int().min(0), my_wb: z.int().min(0),
     ahead: z.strictObject({ guild_name: z.string(), total_score: z.int().min(1) }).nullable() }).nullable(),
 })
 // me.losses (2470) : au classement des victoires seulement.
@@ -50,7 +51,7 @@ export const leaderboards: RouteSpec[] = [
       noSession('GET', '/api/guilds/leaderboard'),
       {
         name: 'GuildBoard : entries, season et week_end = ceux de psql ; user_guild_id = G pour un membre, nul sans guilde ; reset_in_ms à 5 s près ; '
-          + 'mine = wm.guild_board_me en psql, ta part du membre (une victoire : 500), nulle sans guilde',
+          + 'mine = wm.guild_board_me en psql, ta part du membre (une victoire, aucune vente : 500), nulle sans guilde',
         run: async (env) => {
           const [leader, member, loner, rival] = [1, 2, 3, 4].map(() => makeUser(env.backend.databaseUrl))
           const g = guildWith(env, leader.uid, [member.uid])
@@ -61,7 +62,7 @@ export const leaderboards: RouteSpec[] = [
           assert.deepEqual(body.entries, db.entries)
           assert.ok(body.entries.some((e) => e.guild_id === g && e.total_score === 1_200 && e.member_count === 2))
           assert.deepEqual(body.mine, json(env, `select wm.guild_board_me(:'u') -> 'mine'`, { u: member.uid }))
-          assert.deepEqual([body.mine?.guild_id, body.mine?.total_score, body.mine?.my_score], [g, 1_200, 500])
+          assert.deepEqual([body.mine?.guild_id, body.mine?.total_score, body.mine?.my_wins, body.mine?.my_wb, body.mine?.my_score], [g, 1_200, 1, 0, 500])
           assert.equal(body.season, db.season)
           assert.equal(Date.parse(body.week_end), Date.parse(db.week_end))
           assert.equal(body.user_guild_id, g)

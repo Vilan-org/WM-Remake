@@ -25,9 +25,9 @@ export type GuildEntry = {
 export type GuildBoardData = {
   entries: GuildEntry[]
   week_start: string; week_end: string; season: string; reset_in_ms: number; user_guild_id: string | null
-  // Sa guilde classée cette semaine, rang réel même au-delà du top, « ta part » (my_score) et la guilde de devant (nulle en tête) ; null
-  // sans guilde ou sans point cette semaine (wm.guild_board_me, 2470, hors cache).
-  mine: (GuildEntry & { my_score: number; ahead: { guild_name: string; total_score: number } | null }) | null
+  // Sa guilde classée cette semaine, rang réel même au-delà du top, « ta part » (my_score, faite de my_wins victoires et de my_wb W de
+  // ventes) et la guilde de devant (nulle en tête) ; null sans guilde ou sans point cette semaine (wm.guild_board_me, 2470, hors cache).
+  mine: (GuildEntry & { my_score: number; my_wins: number; my_wb: number; ahead: { guild_name: string; total_score: number } | null }) | null
 }
 
 export const membersLabel = (n: number): string => (n === 1 ? '1 membre' : `${formatInt(n)} membres`)

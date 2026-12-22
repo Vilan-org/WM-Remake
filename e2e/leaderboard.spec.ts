@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request, Route } from '@playwright/test'
-import { expect, giveCopies, makePlayer, MIN_TARGET, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, makePlayer, MIN_TARGET, routeOnce, sql, test } from './fixtures'
 
 // Les corps de la lecture des joueurs sont posés (fulfill) là où le classement réel est partagé en cache entre les tests et les workers ;
 // seul `me` (par requête, exact) se lit en vrai (cas « Lecture réelle »). Les comptes créés sont supprimés dans un finally.
@@ -90,7 +90,7 @@ test('lecture réelle : deux victoires et une défaite cette semaine → « Ton 
   try {
     // a défie b, b accepte, deux decks, `quits` abandonne : l'autre gagne.
     for (const [a, b, quits] of [[me, loser, loser], [me, other, other], [winner, me, me]]) {
-      sql(`insert into public.friendships (requester_id, addressee_id, status) values (:'a', :'b', 'accepted')`, { a: a.uid, b: b.uid })
+      befriend(a, b)
       const id = sql(`select wm.battle_create(:'a', :'b') ->> 'id'`, { a: a.uid, b: b.uid })
       sql(`select from wm.battle_action(:'b', :'id', 'accept');
 select from wm.battle_action(:'a', :'id', 'submit_deck', jsonb_build_object('card_ids', string_to_array(:'ca', ',')));
@@ -152,23 +152,25 @@ test('« Guildes » → GuildBoard (corps posé)', async ({ page, login }) => {
   await expect(page.locator('main').getByText('Saison S53', { exact: true })).toHaveCount(0)
 })
 
-test('« Ta guilde » 2e : points de la guilde et ta part, écart avec la guilde de devant (lus hors cache), « Ta guilde » sur sa ligne et son podium (lien vers /guild)', async ({ page, login }) => {
+test('« Ta guilde » 2e : points de la guilde, ta part et son détail, écart avec la guilde de devant (lus hors cache), « Ta guilde » sur sa ligne et son podium (lien vers /guild)', async ({ page, login }) => {
   await login()
   await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
   const mine = randomUUID()
-  const ours = { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 500, score_wb: 5, total_score: 505 }
+  const ours = { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 1_500, score_wb: 140, total_score: 1_640 }
   await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
     entries: [{ rank: 1, guild_id: randomUUID(), guild_name: 'Les Rivaux', member_count: 5, score_battles: 1_500, score_wb: 525, total_score: 2_025 }, ours],
     week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: mine,
-    mine: { ...ours, my_score: 205, ahead: { guild_name: 'Les Rivaux', total_score: 2_025 } } } }))
+    mine: { ...ours, my_wins: 2, my_wb: 140, my_score: 1_140, ahead: { guild_name: 'Les Rivaux', total_score: 2_025 } } } }))
   await open(page)
   await page.getByRole('tab', { name: 'Guildes' }).click()
   const panel = page.getByRole('region', { name: 'Ta guilde' })
   await expect(panel).toContainText('2e')
   await expect(panel).toContainText('Notre Guilde')
-  await expect(panel.locator('p').filter({ hasText: 'points de la guilde' })).toHaveText('505points de la guilde')
-  await expect(panel.locator('p').filter({ hasText: 'ta part' })).toHaveText('205ta part')
-  await expect(panel).toContainText('Il manque 1\u202f521\u202fpts pour passer Les Rivaux.')
+  await expect(panel.locator('p').filter({ hasText: 'points de la guilde' })).toHaveText('1\u202f640points de la guilde')
+  await expect(panel.locator('p').filter({ hasText: /ta part$/ })).toHaveText('1\u202f140ta part')
+  // Planche 03, cadre 6 : le détail de ta part, puis l'écart (386 = 2 025 - 1 640 + 1).
+  await expect(panel.locator('p').filter({ hasText: /^Ta part/ })).toHaveText(
+    'Ta part\u00a0: 2 victoires et 140\u202fW gagnés aux enchères. Il manque 386\u202fpts pour passer Les Rivaux.')
   await expect(panel.getByRole('link', { name: 'Voir ta guilde' })).toHaveAttribute('href', '/guild')
   const row = page.getByRole('table').getByRole('row').filter({ hasText: 'Notre Guilde' })
   await expect(row).toHaveAttribute('aria-current', 'true')
@@ -188,7 +190,7 @@ test('« Ta guilde » au-delà du top : sa place réelle et l\'écart lus hors c
   const body = {
     entries: ['Les Rivaux', 'Les Sages', 'Les Autres'].map((n, i) => ({ rank: i + 1, guild_id: randomUUID(), guild_name: n, member_count: 4, score_battles: 900 - i, score_wb: 0, total_score: 900 - i })),
     week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: mine,
-    mine: { rank: 154, guild_id: mine, guild_name: 'Loin Derrière', member_count: 2, score_battles: 0, score_wb: 12, total_score: 12, my_score: 12,
+    mine: { rank: 154, guild_id: mine, guild_name: 'Loin Derrière', member_count: 2, score_battles: 0, score_wb: 12, total_score: 12, my_wins: 0, my_wb: 1, my_score: 1,
       ahead: { guild_name: 'Juste Devant', total_score: 13 } },
   }
   await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: body }))
@@ -196,7 +198,7 @@ test('« Ta guilde » au-delà du top : sa place réelle et l\'écart lus hors c
   await page.getByRole('tab', { name: 'Guildes' }).click()
   const panel = page.getByRole('region', { name: 'Ta guilde' })
   await expect(panel).toContainText('154e')
-  await expect(panel).toContainText('Il manque 2\u202fpts pour passer Juste Devant.')
+  await expect(panel).toContainText('Ta part\u00a0: 0 victoire et 1\u202fW gagné aux enchères. Il manque 2\u202fpts pour passer Juste Devant.')
   const rows = page.getByRole('table').getByRole('row')
   await expect(rows).toHaveCount(5)
   await expect(rows.last()).toContainText('Loin Derrière')
@@ -207,6 +209,13 @@ test('« Ta guilde » au-delà du top : sa place réelle et l\'écart lus hors c
   await page.getByRole('tab', { name: 'Joueurs' }).click()
   await page.getByRole('tab', { name: 'Guildes' }).click()
   await expect(panel).toContainText('Ta guilde n\'est pas dans ce classement cette semaine.')
+  await expect(rows).toHaveCount(4)
+  // Entrée dans le top depuis la table du cache (60 s) : sa place fraîche dans « Ta guilde », aucune ligne ajoutée sous un rang plus grand.
+  await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: { ...body, mine: { ...body.mine, rank: 2, total_score: 899, ahead: { guild_name: 'Les Rivaux', total_score: 900 } } } }))
+  await page.getByRole('tab', { name: 'Joueurs' }).click()
+  await page.getByRole('tab', { name: 'Guildes' }).click()
+  await expect(panel).toContainText('Il manque 2\u202fpts pour passer Les Rivaux.')
+  await expect(panel).toContainText('2e')
   await expect(rows).toHaveCount(4)
 })
 
@@ -270,7 +279,8 @@ test('360 px, pseudos et noms de guilde de 24 caractères : aucun défilement ho
   await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
     entries: long.map((n, i) => ({ rank: i + 1, guild_id: i === 2 ? mine : randomUUID(), guild_name: n, member_count: 12, score_battles: 1_234_000, score_wb: 56_789, total_score: 1_290_789 - i })),
     week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: mine,
-    mine: { rank: 3, guild_id: mine, guild_name: long[2], member_count: 12, score_battles: 1_234_000, score_wb: 56_789, total_score: 1_290_787, my_score: 1_234_567,
+    mine: { rank: 3, guild_id: mine, guild_name: long[2], member_count: 12, score_battles: 1_234_000, score_wb: 56_789, total_score: 1_290_787,
+      my_wins: 2_400, my_wb: 34_567, my_score: 1_234_567,
       ahead: { guild_name: long[1], total_score: 1_290_788 } } } }))
   await open(page)
   const fits = async () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
+import type { GuildEntry } from '../components/guild/types.ts'
 import { befriend, cookieFor, expect, giveCopies, longGuildName, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin. Leurs guildes (posées par makeGuild ou créées dans
@@ -673,7 +674,6 @@ test('entraide, exclu qui retire sa demande (C6) → la vue sans guilde et le to
 
 // --- Task 16 : classement ---
 
-type Entry = { rank: number; guild_id: string; guild_name: string; member_count: number; score_battles: number; score_wb: number; total_score: number }
 const boardBody = (mine: string, over: Record<string, unknown> = {}) => {
   const body = {
     entries: [
@@ -684,8 +684,8 @@ const boardBody = (mine: string, over: Record<string, unknown> = {}) => {
     week_start: '2026-10-26T00:00:00.000Z', week_end: new Date(Date.now() + 2 * 86_400_000).toISOString(), season: 'S53', reset_in_ms: 2_000, user_guild_id: mine, ...over,
   }
   // Sa ligne hors cache (mine, wm.guild_board_me, 2470) : celle de la table, sans part ; nulle sans guilde ou hors du classement.
-  const row = (body.entries as Entry[]).find((e) => e.guild_id === body.user_guild_id)
-  return { mine: row ? { ...row, my_score: 0, ahead: null } : null, ...body }
+  const row = (body.entries as GuildEntry[]).find((e) => e.guild_id === body.user_guild_id)
+  return { mine: row ? { ...row, my_score: 0, my_wins: 0, my_wb: 0, ahead: null } : null, ...body }
 }
 const isBoard = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/guilds/leaderboard'
 const goBoard = async (page: Page) => {

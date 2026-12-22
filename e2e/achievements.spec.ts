@@ -198,6 +198,23 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
   })
 }
 
+test('O7 : la relecture de la progression au retour sur la page (Activity) échoue → « Progression indisponible. », plus aucune jauge de la lecture d\'avant', async ({ page, login }) => {
+  const me = await login()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  giveCopies(me, 'C', 3)
+  await open(page)
+  await expect(item(page, 'Débutant')).toContainText('3 / 50')
+  await routeOnce(page, (u) => u.pathname === '/api/achievements/progress', (r) => r.fulfill({ status: 500 }))
+  const link = page.locator('nav.hidden a[href="/battle"]')
+  await hydrated(link)
+  await link.click()
+  await expect(page).toHaveURL(/\/battle/)
+  await page.locator('nav.hidden a[href="/achievements"]').click()
+  await expect(page.locator('main').getByRole('alert')).toHaveText('Progression indisponible.')
+  await expect(item(page, 'Débutant')).toContainText('Pas encore atteint')
+  await expect(item(page, 'Débutant')).not.toContainText('3 / 50')
+})
+
 test('O7 : un succès débloqué par le check → « Succès atteint : Première commune » dans la cloche, lien vers /achievements', async ({ page, login }) => {
   const me = await login()
   giveCopies(me, 'C', 1)
