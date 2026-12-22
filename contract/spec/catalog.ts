@@ -19,8 +19,13 @@ const FriendOwners = z.record(z.uuid(), z.array(z.strictObject({ id: z.uuid(), u
 const Overlay = { cards: z.array(Card).max(50), ownedCardIds: z.array(z.uuid()), wishlistCardIds: z.array(z.uuid()), friendOwners: FriendOwners }
 const Page = z.strictObject({ ...Overlay, total: z.int(), rarityCounts: z.record(Rarity, z.int()) })
 const Search = z.strictObject({ ...Overlay, total: z.null(), searchHasMore: z.boolean() })
-const Filtered = z.strictObject({ ...Overlay, total: z.int() })
+// Liste de souhaits et « Pas encore à moi » sans recherche (2460) : total des raretés demandées et décompte de chaque rareté de la liste ;
+// « Pas encore à moi » garde son searchHasMore.
+const Filtered = z.strictObject({ ...Overlay, total: z.int(), rarityCounts: z.record(Rarity, z.int()) })
+const Missing = Filtered.extend({ searchHasMore: z.boolean() })
 
+const poolCounts = (env: ContractEnv) =>
+  JSON.parse(psql(env.backend.databaseUrl, 'select json_object_agg(rarity, n) from wm.catalog_stats')) as Record<string, number>
 const firstCard = async (env: ContractEnv, uid: string) => (await ok(await api(env, '/api/cards', { uid }), Page)).cards[0]
 const revalidate = (env: ContractEnv) => fetch(`${env.plain}/api/cron/revalidate`, { method: 'POST', headers: { 'x-cron-secret': CRON_SECRET } })
 
@@ -39,7 +44,7 @@ export const cards: RouteSpec = {
         assert.equal(page.cards.length, 50)
         assert.equal(page.cards[0].rarity, 'L')
         assert.deepEqual(Object.keys(page.cards[0]).sort(), CARD_COLUMNS.split(',').sort())
-        const pool = JSON.parse(psql(env.backend.databaseUrl, 'select json_object_agg(rarity, n) from wm.catalog_stats')) as Record<string, number>
+        const pool = poolCounts(env)
         assert.deepEqual(page.rarityCounts, pool)
         assert.equal(page.total, Object.values(pool).reduce((a, b) => a + b))
         assert.deepEqual([page.ownedCardIds, page.wishlistCardIds, page.friendOwners], [[], [], {}])
@@ -72,11 +77,11 @@ export const cards: RouteSpec = {
       },
     },
     {
-      name: 'ownedCardIds et wishlistCardIds reflètent une copie et un souhait de la page ; wishlist=1 ne rend que le souhait',
+      name: 'ownedCardIds et wishlistCardIds reflètent une copie et un souhait de la page ; wishlist=1 ne rend que le souhait, compté dans sa rareté',
       run: async (env) => {
         const { uid } = makeUser(env.backend.databaseUrl)
         // Cartes prises dans la page demandée : le cas tient avec n'importe quel catalogue.
-        const [owned, wished] = (await ok(await api(env, '/api/cards', { uid }), Page)).cards.map((c) => c.id)
+        const [{ id: owned }, { id: wished, rarity }] = (await ok(await api(env, '/api/cards', { uid }), Page)).cards
         psql(env.backend.databaseUrl, `insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
 select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards where id = :'owned';
 insert into public.wishlist_items (user_id, card_id) values (:'uid', :'wished')`, { uid, owned, wished })
@@ -84,6 +89,22 @@ insert into public.wishlist_items (user_id, card_id) values (:'uid', :'wished')`
         assert.deepEqual([page.ownedCardIds, page.wishlistCardIds], [[owned], [wished]])
         const wish = await ok(await api(env, '/api/cards?wishlist=1', { uid }), Filtered)
         assert.deepEqual([wish.total, wish.cards.map((c) => c.id), wish.wishlistCardIds], [1, [wished], [wished]])
+        assert.deepEqual(wish.rarityCounts, { C: 0, PC: 0, R: 0, SR: 0, UR: 0, L: 0, [rarity]: 1 })
+      },
+    },
+    {
+      name: 'missing=1 → total et rarityCounts : le pool moins mes cartes différentes (deux piles d\'une carte comptent une fois), searchHasMore ; rarity filtre le total',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        const pool = poolCounts(env)
+        const { id, rarity } = await firstCard(env, uid)
+        psql(env.backend.databaseUrl, `select wm.grant_copy(:'uid', :'id', false), wm.grant_copy(:'uid', :'id', true)`, { uid, id })
+        const missing = await ok(await api(env, '/api/cards?missing=1', { uid }), Missing)
+        const left = { ...pool, [rarity]: pool[rarity] - 1 }
+        assert.deepEqual([missing.rarityCounts, missing.total, missing.searchHasMore, missing.cards.some((c) => c.id === id)],
+          [left, Object.values(left).reduce((a, b) => a + b), true, false])
+        const one = await ok(await api(env, `/api/cards?missing=1&rarity=${rarity}`, { uid }), Missing)
+        assert.deepEqual([one.rarityCounts, one.total], [left, left[rarity]])
       },
     },
     {

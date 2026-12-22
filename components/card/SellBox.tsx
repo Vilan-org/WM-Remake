@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Turnstile } from '@/components/auth/Turnstile'
-import type { Summary } from '@/components/market/MarketPanel'
+import { marketLine, type SalesSummary } from '@/components/market/MarketPanel'
 import { useShop } from '@/components/shop/ShopProvider'
 import { DURATIONS, type Mine } from '@/components/market/types'
 import { Bar } from '@/components/ui/Bar'
@@ -58,14 +58,11 @@ export function SellBox({ copy, onListed, onCancel, onUnsure, onBusy }: Props) {
     return () => { mounted.current = false }
   }, [])
 
-  // Prix du marché de la rareté figée de la copie (P21).
+  // Prix du marché de la rareté figée de la copie (P21) et son nombre de ventes (2460).
   useEffect(() => {
     let live = true
-    api<{ summary: Summary }>(`/api/marketplace/cards/${copy.card_id}/sales?scope=summary`).then(
-      (r) => {
-        const s = r.summary[face.rarity]
-        if (live) setMarket(`Marché · ${label}\u00a0: ${s ? `${formatInt(s.average)} ${wikibidous(s.average)}` : 'aucune vente récente'}`)
-      },
+    api<SalesSummary>(`/api/marketplace/cards/${copy.card_id}/sales?scope=summary`).then(
+      (r) => { if (live) setMarket(marketLine(label, r.summary[face.rarity])) },
       (e) => { if (live) setMarket(userMessage(e, 'Le résumé du marché n\'a pas pu être lu.')) },
     )
     return () => { live = false }

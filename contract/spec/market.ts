@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { api, created, failed, giveCards, Iso, makeUser, noSession, ok, psql, Rarity } from '../users.ts'
 
-// Objet Auction de wm.auction_json (M3-19, P5) : les 21 colonnes de public.auctions et 7 clés calculées.
+// Objet Auction de wm.auction_json (M3-19, P5) : les 21 colonnes de public.auctions et 7 clés calculées ; avatars du vendeur et du meneur (2460).
 const Auction = z.object({
   id: z.uuid(), seller_id: z.uuid(), card_id: z.uuid(), user_card_id: z.uuid(),
   snapshot_rarity: Rarity, snapshot_atk: z.int().nullable(), snapshot_def: z.int().nullable(), snapshot_search_document: z.string().nullable(),
@@ -13,8 +13,8 @@ const Auction = z.object({
   current_bid: z.int().nullable(), current_bidder_id: z.uuid().nullable(), bids_count: z.int(), final_price: z.int().nullable(),
   status: z.enum(['active', 'settled_sold', 'settled_unsold', 'cancelled']), end_at: Iso, created_at: Iso, settled_at: Iso.nullable(),
   winner_id: z.uuid().nullable(),
-  seller: z.object({ id: z.uuid(), username: z.string() }),
-  current_bidder: z.object({ username: z.string() }).nullable(),
+  seller: z.object({ id: z.uuid(), username: z.string(), avatar_url: z.string().nullable() }),
+  current_bidder: z.object({ username: z.string(), avatar_url: z.string().nullable() }).nullable(),
   card: z.object({
     id: z.uuid(), wikipedia_title: z.string(), wikipedia_url: z.string(), rarity: Rarity, category: z.string().nullable(),
     image_url: z.string().nullable(), hide_image: z.boolean(), nsfw_image: z.boolean(), atk: z.int(), def: z.int(),
@@ -338,7 +338,7 @@ export const marketWrites: RouteSpec[] = [createAuction, placeBid, cancelAuction
 const List = z.object({ auctions: z.array(AuctionOwned), hasMore: z.boolean(), total: z.int() })
 const Detail = z.object({
   auction: AuctionOwned,
-  bids: z.array(z.object({ amount: z.int(), placed_at: Iso, created_at: Iso, bidder: z.object({ username: z.string() }) })),
+  bids: z.array(z.object({ amount: z.int(), placed_at: Iso, created_at: Iso, bidder: z.object({ username: z.string(), avatar_url: z.string().nullable() }) })),
 })
 const Sale = z.strictObject({ id: z.uuid(), rarity: Rarity, is_shiny: z.boolean(), final_price: z.int(), settled_at: Iso })
 const Mine = z.object({
@@ -346,6 +346,8 @@ const Mine = z.object({
   bidding: z.array(AuctionOwned.extend({ my_last_bid: z.int(), my_state: z.enum(['leading', 'outbid', 'won', 'lost']) })),
   counts: z.object({ selling: z.int(), bidding: z.int(), won: z.int(), history: z.int() }),
   wonHasMore: z.boolean(), historyHasMore: z.boolean(), sellingCount: z.int(), maxConcurrentAuctions: z.int(),
+  // Somme de mes mises en tête des enchères actives, toutes pages (2460).
+  reserved: z.int(),
 })
 
 const title = () => `Zz marché contrat ${randomUUID().slice(-12)}`
@@ -469,7 +471,7 @@ select count(wm.create_auction(user_id, id, 100, 60)) from public.user_cards whe
       },
     },
     {
-      name: 'mine=1 → mine, selling, bidding (my_state leading puis outbid, won), won, history, counts, *HasMore, sellingCount, max',
+      name: 'mine=1 → mine, selling, bidding (my_state leading puis outbid, won), won, history, counts, *HasMore, sellingCount, max, reserved',
       run: async (env) => {
         const other = seller(env, { cards: 2 })
         const [x, y] = other.copies.map((copy) => listed(env, other.uid, copy))
@@ -485,8 +487,11 @@ select count(wm.create_auction(user_id, id, 100, 60)) from public.user_cards whe
         assert.deepEqual([ids(m.selling), ids(m.won), ids(m.history), m.counts, m.wonHasMore, m.historyHasMore, m.sellingCount, m.maxConcurrentAuctions],
           [[selling], [y], [cancelled], { selling: 1, bidding: 2, won: 1, history: 1 }, false, false, 1, 5])
         assert.deepEqual(m.bidding.map((a) => [a.id, a.my_state, a.my_last_bid]), [[y, 'won', 100], [x, 'leading', 100]])
+        // Réservé : ma mise en tête sur x ; celle de y, gagnée, est réglée.
+        assert.equal(m.reserved, 100)
         await bid(env, bidder(env), x, 110)
-        assert.deepEqual((await mine()).bidding.map((a) => a.my_state), ['won', 'outbid'])
+        const after = await mine()
+        assert.deepEqual([after.bidding.map((a) => a.my_state), after.reserved], [['won', 'outbid'], 0])
       },
     },
     {
@@ -534,16 +539,19 @@ export const auctionDetail: RouteSpec = {
   cases: [
     noSession('GET', at(randomUUID())),
     {
-      name: '→ { auction, bids } : plus récente d\'abord, bidder.username du miseur, created_at = placed_at',
+      name: '→ { auction, bids } : plus récente d\'abord, bidder.username et avatar_url du miseur, created_at = placed_at ; avatars du vendeur et du meneur',
       run: async (env) => {
         const s = seller(env)
         const id = listed(env, s.uid, s.copies[0])
         const [a, b] = [0, 1].map(() => makeUser(db(env), { balance: 1000, humanVerified: true }))
+        sql(env, `update public.profiles set avatar_url = 'https://upload.wikimedia.org/b.png' where id = :'uid'`, { uid: b.uid })
         await bid(env, a.uid, id, 100)
         await bid(env, b.uid, id, 110)
         const { auction, bids } = await ok(await api(env, at(id), { uid: a.uid }), Detail)
-        assert.deepEqual([auction.id, auction.current_bid, auction.current_bidder?.username, auction.owned], [id, 110, b.username, false])
-        assert.deepEqual(bids.map((x) => [x.amount, x.bidder.username]), [[110, b.username], [100, a.username]])
+        assert.deepEqual([auction.id, auction.current_bid, auction.current_bidder, auction.owned, auction.seller.avatar_url],
+          [id, 110, { username: b.username, avatar_url: 'https://upload.wikimedia.org/b.png' }, false, null])
+        assert.deepEqual(bids.map((x) => [x.amount, x.bidder]),
+          [[110, { username: b.username, avatar_url: 'https://upload.wikimedia.org/b.png' }], [100, { username: a.username, avatar_url: null }]])
         assert.ok(bids.every((x) => x.created_at === x.placed_at))
       },
     },
@@ -588,11 +596,11 @@ export const cardSales: RouteSpec = {
   cases: [
     noSession('GET', salesOf(randomUUID(), 'summary')),
     {
-      name: 'scope=summary après deux ventes R à 11 et 12 → { summary: { R: { average: 12, count: 2 } } } (round(11,5) = 12)',
+      name: 'scope=summary après deux ventes R à 11 et 12 → { summary: { R: { average: 12, count: 2 } }, window: 200 } (round(11,5) = 12 ; window : sales_summary_window, 2460)',
       run: async (env) => {
         const card = await twoSales(env)
         assert.deepEqual(await ok(await api(env, salesOf(card, 'summary'), { uid: makeUser(db(env)).uid }), z.unknown()),
-          { summary: { R: { average: 12, count: 2 } } })
+          { summary: { R: { average: 12, count: 2 } }, window: 200 })
       },
     },
     {

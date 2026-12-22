@@ -23,14 +23,18 @@ import { saveWished, WISH_FAILED } from '@/lib/wishlist'
 
 const LIMIT = 50
 
-// Réponse de wm.cards_page (R§3.4) : total null et pas de rarityCounts pendant une recherche ou « Pas encore à moi » ; friendOwners par id de
-// carte (M4b-21) ; wishlistCardIds : les cartes de la page dans ma liste de souhaits (overlay, 1520).
+// Réponse de wm.cards_page (R§3.4) : total null et pas de rarityCounts pendant une recherche ; liste de souhaits et « Pas encore à moi » :
+// le total et le décompte par rareté de la liste (2460) ; friendOwners par id de carte (M4b-21) ; wishlistCardIds : les cartes de la page
+// dans ma liste de souhaits (overlay, 1520).
 type CardsPage = {
   cards: CatalogCard[]; total: number | null; rarityCounts?: Partial<Record<RarityCode, number>>; searchHasMore?: boolean
   friendOwners: Record<string, { id: string; username: string }[]>
   wishlistCardIds?: string[]
 }
 type Query = { q?: string; rarity?: RarityCode[]; wishlist?: boolean; missing?: boolean }
+// Ce que compte le total du bandeau : le catalogue, ma liste de souhaits, ce qui me manque, ou ce qui me manque de ma liste.
+const totalOf = ({ wishlist, missing }: Query) =>
+  wishlist ? (missing ? 'de ta liste de souhaits pas encore à toi' : 'dans ta liste de souhaits') : missing ? 'pas encore à toi' : 'au total'
 
 // Catalogue complet (R§2.2, M toutes-les-cartes) : bandeau des totaux avec « n à toi », recherche serveur, raretés, liste de souhaits,
 // « Pas encore à moi », signet par carte, 50 cartes par page.
@@ -55,7 +59,7 @@ export function GlobalClient() {
   const query = sp.toString()
   const key = `${query}#${reload}`
 
-  const [data, setData] = useState<(CardsPage & { key: string; page: number; q: string }) | null>(null)
+  const [data, setData] = useState<(CardsPage & { key: string; page: number } & Query) | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [open, setOpen] = useState<CatalogCard | null>(null)
   // undefined : lecture en cours ; null : en échec, aucun « à toi » (jamais un 0 inventé).
@@ -89,14 +93,14 @@ export function GlobalClient() {
   useEffect(() => {
     let live = true
     api<CardsPage>(`/api/cards?${query}`)
-      .then((r) => { if (live) setData({ ...r, key, page, q }) })
+      .then((r) => { if (live) setData({ ...r, key, page, q, wishlist, missing }) })
       .catch(() => { if (live) setFailedKey(key) })
     // Nouvelle requête : l'échec d'avant s'efface.
     return () => {
       live = false
       setFailedKey(null)
     }
-  }, [key, query, page, q])
+  }, [key, query, page, q, wishlist, missing])
 
   // Relue à chaque affichage (Activity) et à chaque retour au bandeau des raretés, une fois le pseudo connu de la boutique.
   useEffect(() => {
@@ -198,19 +202,17 @@ export function GlobalClient() {
           <span aria-hidden="true" className={picAccent}>
             <Info className="size-5" />
           </span>
-          {/* Liste blanche (V11, filet) pendant une recherche : texte exact, d'un seul nœud, espace normale avant « : ». Sans recherche,
-              c'est « Pas encore à moi » seul (la liste de souhaits a un total). */}
-          <p className="text-sm text-[var(--color-foreground)]/80">
-            {data.q ? 'Recherche active : pas de décompte par rareté ni de total exact' : 'Cartes qui te manquent\u00a0: pas de décompte par rareté ni de total exact'}
-          </p>
+          {/* Liste blanche (V11, filet) : texte exact, d'un seul nœud, espace normale avant « : » ; seule une recherche n'a pas de total. */}
+          <p className="text-sm text-[var(--color-foreground)]/80">Recherche active : pas de décompte par rareté ni de total exact</p>
         </div>
       ) : (
         // Totaux (M .tot, gabarit du bandeau de la Collection) : le total, puis les six raretés avec « n à toi » ; sur une ligne dès 1 440 px.
+        // Liste de souhaits, « Pas encore à moi » (M en-tête du mode) : le total et les raretés de la liste (2460), sans « à toi ».
         <div className={`${bandeau} gap-x-7 min-[90rem]:grid-cols-[auto_minmax(0,1fr)]`}>
           <p className={`flex flex-wrap items-baseline gap-x-2 min-[90rem]:block ${data.rarityCounts ? 'border-b border-[var(--color-border)] pb-3 min-[90rem]:border-r min-[90rem]:border-b-0 min-[90rem]:pr-7 min-[90rem]:pb-0' : ''}`}>
             <b className="big min-[90rem]:block">{formatInt(data.total)}</b>{' '}
             <span className="text-sm text-[var(--color-foreground)]/70 min-[90rem]:mt-2 min-[90rem]:block">
-              {`${carteWord(data.total)} ${data.rarityCounts ? 'au total' : 'dans ta liste de souhaits'}`}
+              {`${carteWord(data.total)} ${totalOf(data)}`}
             </span>
           </p>
           {data.rarityCounts && (
@@ -219,7 +221,7 @@ export function GlobalClient() {
             // (absolus) restent dans le bandeau.
             <ul
               aria-label="Cartes par rareté"
-              data-ready={mine !== undefined || shopFailed ? '' : undefined}
+              data-ready={data.wishlist || data.missing || mine !== undefined || shopFailed ? '' : undefined}
               className="relative grid min-w-0 grid-cols-3 gap-y-3 min-[73.75rem]:grid-cols-[repeat(6,auto)] min-[73.75rem]:justify-between"
             >
               {RARITY.map((r) => (
@@ -234,7 +236,7 @@ export function GlobalClient() {
                   <b className="font-[family-name:var(--font-heading)] text-[17px] leading-none font-extrabold tabular-nums md:text-xl">
                     {formatInt(data.rarityCounts?.[r.code] ?? 0)}
                   </b>
-                  {mine && (
+                  {!data.wishlist && !data.missing && mine && (
                     <>
                       {' '}
                       <small className="text-[11.5px] whitespace-nowrap text-[var(--color-foreground)]/70 md:text-xs">
@@ -345,7 +347,7 @@ export function GlobalClient() {
           // État vide (M .empty) ; le focus va au cadre (jamais sur body), qui le nomme par son texte.
           <div ref={empty} tabIndex={-1} className="card-frame outline-none">
             {missing ? (
-              // M toutes-les-cartes--manquantes, sans nombre (aucun total pendant « Pas encore à moi »).
+              // M toutes-les-cartes--manquantes, sans nombre (le total est au bandeau).
               <Empty
                 title="Pas de carte à montrer ici"
                 art={<EmptyIcon icon={CircleDashed} />}

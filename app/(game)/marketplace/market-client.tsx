@@ -101,9 +101,10 @@ export function MarketClient() {
     return { items: t === 'won' ? r.won.map((a) => ({ ...a, my_state: 'won' as const })) : r[t], more: page * PAGE < r.counts[t] }
   }
 
-  // Mes mises (page 1 : les 50 dernières) : réservé = mes mises en tête, débitées à la mise (wm.place_bid) ; surenchéri, en alerte.
+  // Mes mises (page 1 : les 50 dernières) : surenchéri, en alerte. Réservé : mes mises en tête, débitées à la mise (wm.place_bid), toutes
+  // pages, sommées par le serveur (2460).
   const bids = mine?.bidding ?? []
-  const reserved = bids.reduce((t, a) => t + (a.my_state === 'leading' ? a.my_last_bid ?? 0 : 0), 0)
+  const reserved = mine?.reserved ?? 0
   const outbid = bids.filter((a) => a.my_state === 'outbid').length
   const myBids = new Map(bids.map((a) => [a.id, a]))
   // Tuile de Parcourir : la plus fraîche des deux lectures (liste en cache jusqu'à 3 s, mes mises non ; le prix d'une enchère misée ne fait

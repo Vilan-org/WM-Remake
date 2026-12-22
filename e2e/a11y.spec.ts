@@ -444,7 +444,7 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
 })
 
 // Téléphone (M6c, Task 13c) : bandeau des totaux avec « n à toi » (scrollable-region-focusable : aucune rangée qui défile sans élément
-// focalisable), puis le bandeau de « Pas encore à moi ».
+// focalisable), puis le bandeau de « Pas encore à moi », compté depuis la Task 22 (ses raretés, sans « à toi »).
 test('axe /global-collection à 360 px : bandeau des totaux, « Pas encore à moi »', async ({ page, login }) => {
   await login()
   await page.setViewportSize({ width: 360, height: 800 })
@@ -453,7 +453,8 @@ test('axe /global-collection à 360 px : bandeau des totaux, « Pas encore à mo
   await expect(rarities).toHaveAttribute('data-ready', '')
   await expectNoSeriousViolations(page)
   await page.getByRole('button', { name: 'Pas encore à moi', exact: true }).click()
-  await expect(rarities).toHaveCount(0)
+  await expect(page.locator('main .card-frame').filter({ hasText: 'cartes pas encore à toi' }).locator('ul[aria-label="Cartes par rareté"]'))
+    .toHaveAttribute('data-ready', '')
   await expectNoSeriousViolations(page)
 })
 

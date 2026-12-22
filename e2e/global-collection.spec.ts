@@ -154,6 +154,10 @@ test('liste de souhaits : ajout depuis la modale, bascule, retrait, focus jamais
   await expect(cards(page)).toHaveCount(1)
   await expect(cards(page).locator('h3')).toHaveText(name)
   await expect(page.getByText('1 carte dans ta liste de souhaits', { exact: true })).toBeVisible()
+  // Raretés de la liste (O6) : la carte comptée dans la sienne, les autres à 0 ; sans « à toi ».
+  const code = (await cards(page).locator('div.absolute.top-2.left-2').textContent())!
+  await expect(page.locator('main .card-frame').filter({ hasText: 'dans ta liste de souhaits' }).locator('li'))
+    .toHaveText(COUNTS.map(([c]) => new RegExp(`^${c} [^\\d]* ${c === code ? 1 : 0}$`)))
   // Rappel de l'alerte (M toutes-les-cartes--souhaits), sans enchère inventée.
   await expect(reminder).toBeVisible()
 
@@ -324,7 +328,7 @@ test('signet : une écriture refusée (RLS, aucune ligne renvoyée) est dite, le
   expect(sql(`select count(*) from public.wishlist_items where user_id = :'uid'`, { uid })).toBe('0')
 })
 
-test('« Pas encore à moi » : les cartes possédées sortent, total inconnu ; rien à montrer, « Voir les cartes » rend la recherche', async ({ page, login }) => {
+test('« Pas encore à moi » : les cartes possédées sortent, en-tête compté ; rien à montrer, « Voir les cartes » rend la recherche', async ({ page, login }) => {
   const { uid } = await login()
   sql(`select from wm.grant_copy(:'uid', (select id from public.cards where wikipedia_title = 'Article d''essai n° 0001'), false)`, { uid })
   const asked: string[] = []
@@ -341,8 +345,11 @@ test('« Pas encore à moi » : les cartes possédées sortent, total inconnu ; 
   await expect(grid(page)).toHaveAttribute('aria-busy', 'false')
   await expect(opener(page, title(1))).toHaveCount(0)
   await expect(cards(page).locator('div.absolute.top-2.left-2')).toHaveText([...Array(5).fill('L'), ...Array(24).fill('UR'), ...Array(21).fill('SR')])
-  // Lecture par joueur sans total (wm.cards_list) : un bandeau sans total ni décompte, qui ne parle pas d'une recherche absente.
-  await expect(page.getByText('Cartes qui te manquent : pas de décompte par rareté ni de total exact', { exact: true })).toBeVisible()
+  // En-tête du mode compté (O6, wm.cards_list) : le catalogue moins mes cartes différentes (n° 0001, une L), par rareté, sans « à toi » ; il ne
+  // parle pas d'une recherche absente.
+  const banner = page.locator('main .card-frame').filter({ hasText: 'cartes pas encore à toi' })
+  await expect(banner).toContainText(`${formatInt(1999)} cartes pas encore à toi`)
+  await expect(banner.locator('li')).toHaveText(COUNTS.map(([code, n]) => new RegExp(`^${code} [^\\d]* ${formatInt(code === 'L' ? n - 1 : n)}$`)))
   await expect(page.getByText(/^Recherche active/)).toHaveCount(0)
   expect(asked.at(-1)).toBe('?page=0&sort=rarity&missing=1')
 

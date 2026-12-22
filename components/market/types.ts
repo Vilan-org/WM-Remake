@@ -27,8 +27,8 @@ export type Auction = {
   created_at: string
   settled_at: string | null
   winner_id: string | null
-  seller: { id: string; username: string }
-  current_bidder: { username: string } | null
+  seller: { id: string; username: string; avatar_url: string | null }
+  current_bidder: { username: string; avatar_url: string | null } | null
   card: {
     id: string
     wikipedia_title: string
@@ -52,7 +52,7 @@ export type Auction = {
   my_state?: 'leading' | 'outbid' | 'won' | 'lost'
 }
 
-// ?mine=1&page=n (wm.market_mine_lists) : bidding, won et history par pages de 50, selling entier.
+// ?mine=1&page=n (wm.market_mine_lists) : bidding, won et history par pages de 50, selling entier ; reserved : mes mises en tête, toutes pages.
 export type MineLists = {
   mine: true
   selling: Auction[]
@@ -64,6 +64,7 @@ export type MineLists = {
   historyHasMore: boolean
   sellingCount: number
   maxConcurrentAuctions: number
+  reserved: number
 }
 
 // GET /api/marketplace/mine (wm.market_mine) : ventes en cours du joueur (carte et pile vendue) et son plafond (gratuit ou Pro).

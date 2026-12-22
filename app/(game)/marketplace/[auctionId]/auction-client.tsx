@@ -32,7 +32,7 @@ import { rarityOf } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { readWished, saveWished, WISH_FAILED } from '@/lib/wishlist'
 
-type Bid = { amount: number; placed_at: string; bidder: { username: string } }
+type Bid = { amount: number; placed_at: string; bidder: { username: string; avatar_url: string | null } }
 type Detail = { auction: Auction; bids: Bid[] }
 
 const entry = navEntry('/marketplace')
@@ -324,7 +324,7 @@ export function AuctionClient() {
               </span>
             )}
             <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-              <Avatar url={null} name={a.seller.username} size="xs" />
+              <Avatar url={a.seller.avatar_url} name={a.seller.username} size="xs" />
               {seller ? <span>Mise en vente par toi</span> : (
                 <span className="min-w-0 wrap-anywhere">
                   {'Vendu par '}
@@ -463,7 +463,7 @@ export function AuctionClient() {
                         href={toi ? '/profile' : `/profile/${encodeURIComponent(b.bidder.username)}`}
                         className="flex min-h-14 items-center gap-3 rounded-xl p-2 transition-colors hover:bg-[var(--color-surface-light)]"
                       >
-                        <Avatar url={null} name={b.bidder.username} size="md" />
+                        <Avatar url={b.bidder.avatar_url} name={b.bidder.username} size="md" />
                         <span className="grid min-w-0 flex-1">
                           <b className="flex min-w-0 items-baseline gap-1.5 font-semibold">
                             <span className="min-w-0 wrap-anywhere">{b.bidder.username}</span>

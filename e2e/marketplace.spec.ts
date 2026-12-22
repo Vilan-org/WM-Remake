@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import { formatInt } from '../lib/format.ts'
+import { formatInt, formatW } from '../lib/format.ts'
 import { expect, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
@@ -365,6 +365,20 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
     await expect(page.locator('body')).not.toBeFocused()
   })
 }
+
+test('O6 : « réservés » compte toutes mes mises en tête, au-delà des 50 dernières que « Mes enchères » lit (somme du serveur)', async ({ page, login }) => {
+  const me = await login({ humanVerified: true, balance: 6000 })
+  trash.uids.push(me.uid)
+  const { ids } = listAuctions(51, title())
+  // 100 sur chacune, dans l'ordre : la page 1 de « Mes enchères » (les 50 dernières mises) laisse la première de côté.
+  sql(`\\o /dev/null
+select format('select from wm.place_bid(%L, %L, 100)', :'me', id), format('update wm.user_state set bid_window_count = 0 where user_id = %L', :'me')
+from unnest(string_to_array(:'ids', ',')::uuid[]) with ordinality x (id, o) order by o \\gexec
+\\o`, { me: me.uid, ids: ids.join(',') })
+  await page.goto('/marketplace')
+  await expect(page.locator('main').getByText(formatW(900), { exact: true })).toBeVisible()
+  await expect(page.locator('main').getByText(`disponibles · ${formatW(5100)} réservés`, { exact: true })).toBeVisible()
+})
 
 test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban « Gagnée » ; « Historique » en lignes : « Vendue » et l\'acheteur, « Retirée », « Invendue »', async ({ page, login }) => {
   const me = await login()
@@ -915,6 +929,32 @@ values (:'s', :'card', gen_random_uuid(), 'C', 10, 10, 12, :'w', 1, 12, 'settled
   await expect(page.getByRole('button', { name: 'Analyse du marché' })).toBeFocused()
 })
 
+test('O6 : avatars du vendeur (tuile, détail) et des miseurs (historique des mises), décoratifs ; l\'initiale sans image', async ({ page, login }) => {
+  const me = await login({ balance: 100, humanVerified: true })
+  const seller = makePlayer({ humanVerified: true })
+  const rival = makePlayer({ balance: 100, humanVerified: true })
+  trash.uids.push(me.uid, seller.uid, rival.uid)
+  // Images en data: (aucune requête vers Commons) ; une par joueur, distinctes ; moi sans avatar.
+  const avatar = (n: string) => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' id='${n}'/%3E`
+  sql(`update public.profiles set avatar_url = case when id = :'s' then :'a' else :'b' end where id in (:'s', :'r')`,
+    { s: seller.uid, r: rival.uid, a: avatar('vendeur'), b: avatar('rival') })
+  const t = title()
+  const { id } = sellOne(seller.uid, t)
+  sql(`select from wm.place_bid(:'me', :'id', 10) \\g /dev/null
+select from wm.place_bid(:'r', :'id', 11) \\g /dev/null`, { me: me.uid, r: rival.uid, id })
+  await search(page, t)
+  await expect(tile(page, id).locator(`img[src="${avatar('vendeur')}"][alt=""]`)).toHaveCount(1)
+  await expect(tile(page, id).locator('a p.truncate')).toHaveText(/^Vendu par /)
+
+  await page.goto(`/marketplace/${id}`)
+  await expect(page.locator(`main img[src="${avatar('vendeur')}"][alt=""]`).filter({ visible: true })).toHaveCount(1)
+  const bids = page.getByRole('list', { name: 'Historique des mises' }).getByRole('listitem')
+  await expect(bids).toHaveCount(2)
+  await expect(bids.nth(0).locator(`img[src="${avatar('rival')}"][alt=""]`)).toHaveCount(1)
+  await expect(bids.nth(1)).toContainText(me.username)
+  await expect(bids.nth(1).locator('img')).toHaveCount(0)
+})
+
 test('liste affichée : le prefetch des tuiles ne lit ni ne règle aucune enchère, même échue ; après le clic, une seule lecture', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   const seller = makePlayer({ humanVerified: true })
@@ -1297,7 +1337,7 @@ test('/collection cachée par Activity pendant la vente : refus BUSY en toast, e
   await expect(dialog.getByRole('alert')).toHaveText(BUSY)
 })
 
-test('boîte de vente : « Marché · Rare : 12 wikibidous », moyenne arrondie des ventes de la carte en R (11 et 12)', async ({ page, login }) => {
+test('boîte de vente : « Marché · Rare : 12 wikibidous (2 ventes) », moyenne arrondie et nombre des ventes de la carte en R (11 et 12)', async ({ page, login }) => {
   const me = await login({ humanVerified: true })
   const seller = makePlayer()
   trash.uids.push(me.uid, seller.uid)
@@ -1305,7 +1345,7 @@ test('boîte de vente : « Marché · Rare : 12 wikibidous », moyenne arrondie 
   sold(card, 'R', [11, 12], seller.uid, me.uid)
   const dialog = await openCopy(page, t)
   await dialog.getByRole('button', { name: 'Mettre aux enchères' }).click()
-  await expect(dialog.getByText('Marché · Rare : 12 wikibidous', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Marché · Rare : 12 wikibidous (2 ventes)', { exact: true })).toBeVisible()
 })
 
 test('clavier : Tab jusqu\'à « Mettre aux enchères », Entrée, mise, Tab vers « 3 h », Entrée, Tab vers « Lancer l\'enchère », Entrée → l\'enchère', async ({ page, login }) => {
@@ -1345,6 +1385,8 @@ test('onglet « Marché » de la modale : résumé pour tous ; joueur gratuit �
   }
   let dialog = await market()
   await expect(dialog.getByText('Marché · Commune : 12 wikibidous (1 vente)', { exact: true })).toBeVisible()
+  // Fenêtre de la moyenne lue du serveur (sales_summary_window, 2460 ; M carte--marche), jamais écrite dans l'interface.
+  await expect(dialog.getByText('Moyenne des 200 dernières ventes de chaque rareté', { exact: true })).toBeVisible()
   await expect(dialog.getByText('Fonction réservée aux membres Pro', { exact: true })).toBeVisible()
   await expect(dialog.getByText('Arrive bientôt')).toHaveCount(0)
   // Le lien ouvre la boutique par-dessus la modale de la carte ; Échap ne ferme que la boutique.
