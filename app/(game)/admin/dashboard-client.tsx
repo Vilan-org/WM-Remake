@@ -4,7 +4,8 @@ import { ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ActionModal } from '@/components/admin/ActionModal'
-import type { Dashboard, StaffRole } from '@/components/admin/types'
+import type { ContactMessage, Dashboard, StaffRole } from '@/components/admin/types'
+import { CONTACT_SUBJECTS } from '@/components/settings/Contact'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { ghost, link } from '@/components/ui/button'
 import { LoadError } from '@/components/ui/LoadError'
@@ -15,10 +16,10 @@ import { formatDateTime, formatInt } from '@/lib/format'
 import { formatPrice, SHOP } from '@/lib/shop'
 
 const COUNTS = ['open_reports', 'image_reports', 'auto_hidden_cards', 'active_sanctions', 'removed_cards', 'auth_pending', 'stripe_disputes_open', 'stripe_pending',
-  'purchases_on_deleted'] as const
+  'purchases_on_deleted', 'contact_open'] as const
 const readable = (d: Dashboard | null): Dashboard | null => (
   d && COUNTS.every((k) => Number.isFinite(d[k])) && d.health && typeof d.health === 'object' && Array.isArray(d.stripe_disputes) && Array.isArray(d.stripe_pending_users)
-    && Array.isArray(d.purchases_on_deleted_list) ? d : null
+    && Array.isArray(d.purchases_on_deleted_list) && Array.isArray(d.contact_messages) ? d : null
 )
 // Identifiant de session Checkout raccourci (assez pour le retrouver dans Stripe).
 const shortId = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}…${s.slice(-8)}` : s)
@@ -30,6 +31,8 @@ export function DashboardClient({ role }: { role: StaffRole }) {
   const [data, setData] = useState<Dashboard | null>(null)
   // Compte supprimé dont l'abonnement est à résilier (modale ouverte).
   const [cancel, setCancel] = useState<{ id: string; username: string } | null>(null)
+  // Message de contact à marquer comme traité (modale ouverte).
+  const [answered, setAnswered] = useState<ContactMessage | null>(null)
   const keys = useRef(new Map<string, string>())
   const [failed, setFailed] = useState(false)
   const retry = useRef<HTMLButtonElement>(null)
@@ -54,6 +57,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
     ...(data.stripe_disputes_open > 0 ? [['Litiges Stripe ouverts', data.stripe_disputes_open, '#admin-disputes', false] as [string, number, string, boolean]] : []),
     ...(data.stripe_pending > 0 ? [['Résiliations Stripe en attente', data.stripe_pending, '#admin-stripe-pending', false] as [string, number, string, boolean]] : []),
     ...(data.purchases_on_deleted > 0 ? [['Achats sur comptes supprimés', data.purchases_on_deleted, '#admin-deleted-purchases', false] as [string, number, string, boolean]] : []),
+    ...(data.contact_open > 0 ? [['Messages de contact', data.contact_open, '#admin-contact', false] as [string, number, string, boolean]] : []),
   ] : []
   const h = data?.health
 
@@ -138,6 +142,29 @@ export function DashboardClient({ role }: { role: StaffRole }) {
               </ul>
             </section>
           )}
+          {/* File des messages de contact (O10) : on répond par courriel à l'adresse de l'auteur, puis on marque le message traité (motif, audit). */}
+          {data.contact_messages.length > 0 && (
+            <section aria-labelledby="admin-contact" className="card-frame space-y-3 p-4">
+              <h2 id="admin-contact" tabIndex={-1} className="text-lg font-bold outline-none">Messages de contact</h2>
+              {data.contact_open > data.contact_messages.length && (
+                <p className="text-sm text-[var(--color-foreground)]/70">Les {formatInt(data.contact_messages.length)} plus anciens sur {formatInt(data.contact_open)}.</p>
+              )}
+              <ul className="divide-y divide-[var(--color-border)]">
+                {data.contact_messages.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-2">
+                    <div className="min-w-0 flex-1 space-y-1 text-sm">
+                      <p className="font-medium">{CONTACT_SUBJECTS[m.subject] ?? m.subject}</p>
+                      <p className="wrap-anywhere text-[var(--color-foreground)]/70">{m.username} · {m.email ?? 'adresse inconnue'} · {formatDateTime(m.created_at)}</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere">{m.body}</p>
+                    </div>
+                    <button type="button" aria-label={`Marquer comme traité le message de ${m.username}`} onClick={() => setAnswered(m)} className={`${ghost} justify-center`}>
+                      Marquer comme traité
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section aria-labelledby="admin-health" className="card-frame space-y-3 p-4">
             <h2 id="admin-health" className="text-lg font-bold">Santé</h2>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -153,6 +180,25 @@ export function DashboardClient({ role }: { role: StaffRole }) {
             </dl>
           </section>
         </>
+      )}
+      {answered && (
+        <ActionModal
+          title={'Marquer le message comme traité\u202f?'}
+          consequence={'Le message quitte la file\u202f; la réponse se fait par courriel, à l\'adresse de son auteur.'}
+          action="Marquer comme traité"
+          tone="primary"
+          onClose={() => setAnswered(null)}
+          onConfirm={async (reason) => {
+            const res = await apiOnce<{ ok?: unknown } | null>(keys.current, `contact-done:${answered.id}:${reason}`,
+              `/api/admin/contact/${answered.id}/done`, { method: 'POST', body: JSON.stringify({ reason }) })
+            if (res?.ok !== true) throw new Error('unreadable')
+            toast('Message marqué comme traité.')
+            setAnswered(null)
+            // La ligne disparaît de la relecture : le focus attend sur le titre.
+            refocus.current = true
+            void read()
+          }}
+        />
       )}
       {cancel && (
         <ActionModal

@@ -1,12 +1,12 @@
 'use client'
 
-import { ArrowRightLeft, Check, Flag, Hourglass, Lock, MessageCircle, Pencil, Search, Sparkles, Swords, TrendingUp, UserPlus, Users, X } from 'lucide-react'
+import { ArrowRightLeft, Check, Flag, Hourglass, Lock, Medal, MessageCircle, Pencil, Search, Sparkles, Swords, TrendingUp, Trophy, UserPlus, Users, X } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card, copyFace } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
-import { GuildMeta, Hero, MetaItem, RarityList, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
+import { GuildMeta, Hero, MetaItem, RarityList, RarityStats, RecentAchievements, SHOWCASE_PANEL, ShowcaseStage, StatTiles } from '@/components/profile/parts'
 import { ReportModal } from '@/components/profile/ReportModal'
 import { type CopyFace, type ProfileView as View, type ShowcaseItem } from '@/components/profile/types'
 import { SECTIONS } from '@/components/settings/sections'
@@ -15,6 +15,7 @@ import { navEntry } from '@/components/shell/nav'
 import { Badge, chip } from '@/components/ui/Badge'
 import { line, playSm, playSmIdle, quiet, softTone } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { split } from '@/components/ui/panel'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -25,9 +26,9 @@ import { Tabs } from '@/components/ui/Tabs'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
-import { formatAgo, formatInt, plural } from '@/lib/format'
+import { formatAgo, formatInt, ordinal, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS, sentSince } from '@/lib/friends'
-import { rarityCountsOf, type RarityCounts } from '@/lib/reads'
+import { profileStatsOf, rarityCountsOf, type RarityCounts } from '@/lib/reads'
 
 const entry = navEntry('/profile')
 type Tab = 'showcase' | 'collection'
@@ -49,8 +50,8 @@ const follow = <T,>(path: string) => api<T | null>(path).catch((e) => (e instanc
 
 // /profile/[username] (M4b-24 ; dessin « jeu » de M profil.html, Task 16c du M6c) : ligne d'en-tête « Profil » et « Signaler » ; héros (le
 // pseudo en h1, « Ami », méta, bio, actions d'amitié) ; onglets Vitrine (vitrine sur l'aura, raretés) et Collection quand la vue est
-// permise, sinon le bloc « réservé aux amis » ; « Joueur introuvable ». Rang, PRO, guilde, présence, statistiques et succès des autres :
-// variante sans donnée (Tasks 24 à 26). Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
+// permise, sinon le bloc « réservé aux amis » ; « Joueur introuvable ». PRO et guilde (Task 24) ; rang, statistiques et succès récents lus
+// avec le profil (wm.profile_get, Task 25) ; présence : variante sans donnée (Task 26). Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
 export function ProfileView() {
   // Cachée par Activity, la page se rend avec les paramètres de la page visible : son pseudo est figé au montage. Il arrive encodé
   // (get-dynamic-param.js) et va tel quel dans les URL de l'API ; l'écran prend profile.username de la réponse.
@@ -199,6 +200,7 @@ export function ProfileView() {
   const shown = allowed && extra !== 'private'
   const p = view?.profile
   const f = view?.friendship
+  const stats = profileStatsOf(view?.stats)
   // Pseudo cherché, tel que tapé : l'adresse le porte encodé ; un encodage invalide reste tel quel.
   const asked = () => {
     try {
@@ -251,7 +253,13 @@ export function ProfileView() {
             h1={title}
             badges={<>{view.isFriend && <Badge tone="accent">Ami</Badge>}{p.pro && <ProBadge />}</>}
             since={shown ? p.created_at : undefined}
-            meta={shown ? <GuildMeta guild={p.guild} /> : <MetaItem icon={Lock}>Profil réservé à ses amis</MetaItem>}
+            meta={shown ? (
+              <>
+                <GuildMeta guild={p.guild} />
+                {/* Rang au classement des victoires de la semaine (M « 7ᵉ au classement »), rien hors classement. */}
+                {view.rank ? <MetaItem icon={Medal}>{`${ordinal(view.rank)} au classement`}</MetaItem> : null}
+              </>
+            ) : <MetaItem icon={Lock}>Profil réservé à ses amis</MetaItem>}
             bio={shown ? p.bio ?? null : undefined}
           >
             {!view.isOwn && (
@@ -347,12 +355,20 @@ export function ProfileView() {
                       <p className="py-6 text-center text-sm text-[var(--color-foreground)]/70">Aucune carte en vitrine.</p>
                     )}
                   </Section>
-                  {/* Paquets, batailles, ventes et succès d'un autre joueur : à venir (Task 25, O10) ; ses raretés seulement. */}
-                  {extra && extra !== 'failed' && (
-                    <Section id={`${id}-stats`} title="Statistiques" icon={TrendingUp}>
-                      <RarityStats counts={extra.counts} contract />
-                    </Section>
-                  )}
+                  {/* Compteurs (wm.profile_get, O10) et raretés (lues avec la vitrine) ; succès récents à droite, comme /profile. */}
+                  <div className={split}>
+                    {(stats || (extra && extra !== 'failed')) && (
+                      <Section id={`${id}-stats`} title="Statistiques" icon={TrendingUp}>
+                        {stats && <StatTiles stats={stats} />}
+                        {extra && extra !== 'failed' && <RarityStats counts={extra.counts} contract />}
+                      </Section>
+                    )}
+                    {view.recent_achievements && (
+                      <Section id={`${id}-ach`} title="Succès récents" icon={Trophy}>
+                        <RecentAchievements list={view.recent_achievements} />
+                      </Section>
+                    )}
+                  </div>
                 </div>
               )}
             </Tabs>

@@ -16,6 +16,9 @@ const BY_CODE = new Map([
   ['otp_expired', 'Code invalide ou expiré.'],
   ['weak_password', 'Mot de passe trop faible.'],
   ['same_password', 'Choisis un mot de passe différent de l\'ancien.'],
+  // Changement d'adresse (POST /api/account/email, O10).
+  ['email_exists', 'Cette adresse courriel est déjà utilisée.'],
+  ['email_address_invalid', 'Adresse courriel invalide.'],
   // Aussi le plafond horaire du projet (SMTP personnalisé) : pas « dans une minute ».
   ['over_email_send_rate_limit', 'Trop d\'e-mails envoyés, réessaie un peu plus tard.'],
   // Projet hébergé : clés Turnstile dépareillées ou jeton déjà servi ; SMTP pas encore configuré (l'expéditeur intégré ne sert que l'organisation).

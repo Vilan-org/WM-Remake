@@ -22,8 +22,9 @@ const ShopState = z.strictObject({
   }),
   me: z.strictObject({
     balance: z.int(), is_pro: z.boolean(), is_vip: z.boolean(), pack_cap: z.int(), has_customer: z.boolean(),
-    subscription: z.strictObject({ status: z.string(), current_period_end: Iso.nullable(), cancel_at_period_end: z.boolean(), cancel_at: Iso.nullable() })
-      .nullable(),
+    // started_at : « Pro depuis » (2490, O10), nul pour une ligne d'avant 2490 sans pro_started.
+    subscription: z.strictObject({ status: z.string(), current_period_end: Iso.nullable(), cancel_at_period_end: z.boolean(), cancel_at: Iso.nullable(),
+      started_at: Iso.nullable() }).nullable(),
   }),
   purchase: z.strictObject({ item: z.enum(['pro_monthly', 'wb_2500']), created_at: Iso }).nullable(),
   maintenance: z.boolean(),

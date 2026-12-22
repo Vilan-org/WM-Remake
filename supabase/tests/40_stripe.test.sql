@@ -94,6 +94,7 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2440_wm_daily_quests.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -112,7 +113,7 @@ do $$ declare bad text; begin
   select string_agg(v.t, ', ') into bad from (values
     ('stripe_events', 'id text NO , type text NO , created timestamptz NO , livemode bool NO , outcome text NO ''applied''::text, received_at timestamptz NO now()'),
     ('stripe_customers', 'customer_id text NO , user_id uuid NO , created_at timestamptz NO now()'),
-    ('subscriptions', 'id text NO , user_id uuid NO , customer_id text NO , status text NO , price_id text YES , current_period_end timestamptz YES , cancel_at_period_end bool NO false, cancel_at timestamptz YES , canceled_at timestamptz YES , latest_invoice_status text YES , latest_invoice_at timestamptz YES , event_created timestamptz NO , updated_at timestamptz NO now()'),
+    ('subscriptions', 'id text NO , user_id uuid NO , customer_id text NO , status text NO , price_id text YES , current_period_end timestamptz YES , cancel_at_period_end bool NO false, cancel_at timestamptz YES , canceled_at timestamptz YES , latest_invoice_status text YES , latest_invoice_at timestamptz YES , event_created timestamptz NO , updated_at timestamptz NO now(), started_at timestamptz YES now()'),
     ('purchases', 'session_id text NO , user_id uuid NO , item text NO , amount int4 NO , currency text NO , consent text YES , wb int4 NO 0, created_at timestamptz NO now()'),
     ('stripe_disputes', 'id text NO , charge_id text YES , amount int4 NO , currency text NO , reason text YES , status text NO , created_at timestamptz NO , event_created timestamptz NO , updated_at timestamptz NO now()')) v (t, cols)
   where v.cols is distinct from (select string_agg(format('%s %s %s %s', column_name, udt_name, is_nullable, coalesce(column_default, '')), ', '
@@ -208,7 +209,7 @@ do $$ declare u uuid := tests.make_user('StrShop', 120); o uuid := tests.make_us
   insert into wm.stripe_customers (customer_id, user_id) values ('cus_bench_shop', u);
   r := wm.shop_state(u) -> 'me';
   assert r -> 'subscription' = jsonb_build_object('status', 'active', 'current_period_end', now() + interval '30 days',
-    'cancel_at_period_end', true, 'cancel_at', now() + interval '30 days'), r::text;
+    'cancel_at_period_end', true, 'cancel_at', now() + interval '30 days', 'started_at', now()), r::text;  -- started_at : 2490 (O10)
   assert r -> 'has_customer' = 'true' and r -> 'is_pro' = 'true', r::text;
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k)
     = array['balance', 'has_customer', 'is_pro', 'is_vip', 'pack_cap', 'subscription'], 'clés de me';
@@ -403,7 +404,7 @@ do $$ declare a uuid := tests.make_user('StrOnA'); b uuid := tests.make_user('St
   assert (select to_jsonb(s) - 'updated_at' from wm.subscriptions s where id = 'sub_bench_p1') = jsonb_build_object('id', 'sub_bench_p1',
     'user_id', a, 'customer_id', pg_temp.cus(a), 'status', 'active', 'price_id', 'price_test_bench_pro', 'current_period_end',
     to_timestamp(P), 'cancel_at_period_end', false, 'cancel_at', null, 'canceled_at', null, 'latest_invoice_status', null,
-    'latest_invoice_at', null, 'event_created', to_timestamp(T)), 'ligne subscriptions';
+    'latest_invoice_at', null, 'event_created', to_timestamp(T), 'started_at', now()), 'ligne subscriptions';  -- started_at : défaut de 2490
   assert (select user_id from wm.stripe_customers where customer_id = pg_temp.cus(a)) = a, 'lien Customer posé';
   -- Le Checkout arrive ensuite : achat, Pro gardé, aucune notification de plus.
   assert pg_temp.ap(pg_temp.ev('evt_bench_p1b', 'checkout.session.completed', T + 1, pg_temp.cs('cs_test_bench_p1', a, 'subscription')))
@@ -784,7 +785,7 @@ do $$ declare a uuid := tests.make_user('StrExp'); b uuid := tests.make_user('St
   assert x -> 'stripe_customer_id' = to_jsonb(pg_temp.cus(a)), 'stripe_customer_id';
   assert x -> 'subscriptions' = jsonb_build_array(jsonb_build_object('id', 'sub_bench_e3', 'status', 'active',
     'current_period_end', to_timestamp(P), 'cancel_at_period_end', true, 'cancel_at', to_timestamp(P), 'canceled_at', null,
-    'latest_invoice_status', null, 'updated_at', now())), x -> 'subscriptions';
+    'latest_invoice_status', null, 'updated_at', now(), 'started_at', now())), x -> 'subscriptions';  -- started_at : 2490 (O10)
   assert x -> 'purchases' = jsonb_build_array(
     jsonb_build_object('session_id', 'cs_test_bench_e1', 'item', 'wb_2500', 'amount', 499, 'currency', 'cad', 'consent', 'accepted',
       'wb', 2500, 'created_at', now()),
@@ -818,8 +819,8 @@ do $$ declare st uuid := tests.make_user('StrDashM'); dl uuid := tests.make_user
     = 'applied', 'achat sur pierre tombale';
   r := wm.staff_dashboard(st);
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['active_sanctions', 'auth_pending', 'auto_hidden_cards',
-    'health', 'image_reports', 'open_reports', 'purchases_on_deleted', 'purchases_on_deleted_list', 'removed_cards', 'stripe_disputes',
-    'stripe_disputes_open', 'stripe_pending', 'stripe_pending_users'], 'clés';
+    'contact_messages', 'contact_open', 'health', 'image_reports', 'open_reports', 'purchases_on_deleted', 'purchases_on_deleted_list',
+    'removed_cards', 'stripe_disputes', 'stripe_disputes_open', 'stripe_pending', 'stripe_pending_users'], 'clés';  -- contact_* : 2490
   assert jsonb_build_object('stripe_disputes_open', (r ->> 'stripe_disputes_open')::int - (r0 ->> 'stripe_disputes_open')::int,
     'stripe_pending', (r ->> 'stripe_pending')::int - (r0 ->> 'stripe_pending')::int,
     'purchases_on_deleted', (r ->> 'purchases_on_deleted')::int - (r0 ->> 'purchases_on_deleted')::int)

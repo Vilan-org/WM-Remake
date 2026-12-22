@@ -861,6 +861,7 @@ test('/profile, vitrine : deux emplacements posés sur l\'aura « vedette » de 
   sql(`update public.user_cards set count = 4 where id = :'c'`, { c })
   showcase(me, r, 0)
   showcase(me, c, 2)
+  sql(`update wm.user_stats set packs_opened = 4 where user_id = :'u'`, { u: me.uid })
   await edit(page)
   const vitrine = region(page, 'Vitrine (2/4)')
   await expect(vitrine.locator('div[class*="glow-"]')).toHaveCount(2)
@@ -868,10 +869,11 @@ test('/profile, vitrine : deux emplacements posés sur l\'aura « vedette » de 
   await expect(vitrine.locator('[data-slot="0"] .aura')).toHaveAttribute('data-rarete', 'r')
   await expect(vitrine.locator('[data-slot="2"] .aura')).toHaveAttribute('data-rarete', 'c')
   await expect(vitrine.getByText('Emplacement libre', { exact: true })).toHaveCount(2)
-  // Statistiques lues de la collection (copies, cartes différentes, différentes par rareté) ; « Voir ma collection ».
+  // Statistiques (wm.profile_get, O10 : copies, cartes différentes, paquets ouverts, batailles, ventes, échanges, enchères) et différentes
+  // par rareté ; « Voir ma collection ».
   const stats = region(page, 'Statistiques')
-  await expect(stats.getByText('6', { exact: true })).toBeVisible()
-  await expect(stats.getByText('3', { exact: true })).toBeVisible()
+  await expect(stats.locator('p:has(> b.stat)')).toHaveText(['6cartes', '3différentes', '4paquets ouverts', '0 / 0bataille gagnée', '0vente',
+    '0échange', '0enchère remportée'])
   // Pastille partagée avec le récapitulatif d'un paquet (RarityCount) : code visible, nom accordé pour les lecteurs d'écran.
   await expect(stats.getByRole('list', { name: 'Cartes différentes par rareté' }).getByRole('listitem'))
     .toHaveText(['L0 légendaire', 'UR0 ultra rare', 'SR0 super rare', 'R1 rare', 'PC0 peu commune', 'C2 communes'])
@@ -1137,7 +1139,8 @@ const READS: { what: string; url: (u: URL) => boolean; scope: (page: Page, me: U
     done: (page, me) => region(page, me.username).getByText('Tu n\'es pas encore classé.'), focus: (page) => h1(page) },
   { what: 'de la vitrine', url: (u) => u.pathname === '/api/showcase', scope: (page) => region(page, /^Vitrine/),
     done: (page) => region(page, 'Vitrine (0/4)').getByText('Emplacement libre').first(), focus: (page) => page.getByRole('heading', { name: 'Vitrine (0/4)' }) },
-  { what: 'des statistiques', url: (u) => u.pathname === '/api/my-collection/progress', scope: (page) => region(page, 'Statistiques'),
+  // Compteurs lus avec le profil (wm.profile_get, O10), à l'adresse /api/profile/<pseudo>.
+  { what: 'des statistiques', url: (u) => /^\/api\/profile\/[^/]+$/.test(u.pathname), scope: (page) => region(page, 'Statistiques'),
     done: (page) => region(page, 'Statistiques').getByRole('link', { name: 'Voir ma collection' }), focus: (page) => page.getByRole('heading', { name: 'Statistiques' }) },
   { what: 'des raretés', url: (u) => u.pathname.endsWith('/collection') && u.searchParams.get('stats') === '1', scope: (page) => region(page, 'Statistiques'),
     done: (page) => region(page, 'Statistiques').getByRole('link', { name: 'Voir ma collection' }), focus: (page) => page.getByRole('heading', { name: 'Statistiques' }) },
@@ -1200,4 +1203,56 @@ test('/profile à 360 px, un emplacement posé, une bio d\'un seul mot de 280 ca
     const box = (await target.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   }
+})
+
+// Profil d'un autre (O10, M profil?u=Colibri) : statistiques, rang de la semaine dans la ligne de méta et succès récents, lus avec le profil.
+test('profil public d\'un autre : rang « Ne au classement », statistiques (dont 1 / 1 bataille gagnée), succès récents du plus récent', async ({ page, login }) => {
+  const me = await viewer(login)
+  const owner = player()
+  giveCopies(owner, 'C', 2)
+  sql(`update wm.user_stats set packs_opened = 9, battles_won = 1 where user_id = :'o';
+insert into public.battles (challenger_id, opponent_id, status, winner_id, game_state) values (:'o', :'m', 'completed', :'o', '{}');
+insert into public.user_achievements (user_id, achievement_id, unlocked_at) values (:'o', md5('wm-ach:first_c')::uuid, now() - interval '2 days'),
+  (:'o', md5('wm-ach:first_r')::uuid, now() - interval '1 hour')`, { o: owner.uid, m: me.uid })
+  const titles = sql(`select string_agg(title, '|' order by sort_order) from public.achievements
+where id in (md5('wm-ach:first_r')::uuid, md5('wm-ach:first_c')::uuid)`).split('|')
+  await open(page, owner.username)
+  await expect(hero(page, owner).getByText(/^[\d\u202f]+(er|e) au classement$/)).toBeVisible()
+  const stats = region(page, 'Statistiques')
+  await expect(stats.locator('p:has(> b.stat)')).toHaveText(['2cartes', '2différentes', '9paquets ouverts', '1 / 1bataille gagnée', '0vente',
+    '0échange', '0enchère remportée'])
+  await expect(stats.getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem')).toHaveCount(6)
+  const recent = region(page, 'Succès récents')
+  await expect(recent.getByRole('listitem')).toHaveCount(2)
+  // Du plus récent : « Rare » (il y a une heure), puis « Commune » (avant-hier).
+  const [c, r] = titles
+  await expect(recent.getByRole('listitem').first()).toContainText(r)
+  await expect(recent.getByRole('listitem').last()).toContainText(c)
+  await expect(recent.locator('time')).toHaveCount(2)
+})
+
+test('profil privé d\'un autre : ni statistiques ni succès récents pour un inconnu (vue réduite, O10) ; devenu ami, les deux', async ({ page, login }) => {
+  const me = await viewer(login)
+  const owner = player()
+  hide(owner)
+  sql(`insert into public.user_achievements (user_id, achievement_id) values (:'o', md5('wm-ach:first_c')::uuid)`, { o: owner.uid })
+  await open(page, owner.username)
+  await expect(page.getByText(/au classement$/)).toHaveCount(0)
+  await expect(region(page, 'Statistiques')).toHaveCount(0)
+  await expect(region(page, 'Succès récents')).toHaveCount(0)
+  befriend(me, owner)
+  await open(page, owner.username)
+  await expect(region(page, 'Statistiques').getByText('paquet ouvert', { exact: true })).toBeVisible()
+  await expect(region(page, 'Succès récents').getByRole('listitem')).toHaveCount(1)
+})
+
+test('profil d\'un autre à 360 px, statistiques et succès récents : aucun défilement horizontal', async ({ page, login }) => {
+  await viewer(login)
+  const owner = player({ username: longUsername() })
+  sql(`update wm.user_stats set packs_opened = 123456 where user_id = :'o';
+insert into public.user_achievements (user_id, achievement_id) values (:'o', md5('wm-ach:first_c')::uuid)`, { o: owner.uid })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await open(page, owner.username)
+  await expect(region(page, 'Succès récents').getByRole('listitem')).toHaveCount(1)
+  await noSideScroll(page)
 })

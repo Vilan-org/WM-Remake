@@ -103,6 +103,7 @@ select pg_temp.inv('début de 44');
 \ir ../migrations/2440_wm_daily_quests.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ begin
   assert (select string_agg(format('%s.%s %s %s %s', table_schema, column_name, udt_name, is_nullable, coalesce(column_default, '-')), ', '
       order by table_schema)

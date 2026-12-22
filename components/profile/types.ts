@@ -5,12 +5,19 @@ import type { RarityCode } from '@/lib/rarity'
 // Profil de wm.profile_json (B2) : sans bio ni PlayerTags quand il est privé et lu par un non-ami (M4b-5, O9).
 export type Profile = { id: string; username: string; avatar_url: string | null; bio?: string | null; is_public: boolean; created_at: string } & PlayerTags
 
-// GET /api/profile/{username} ; friendship : la ligne de la paire, quel qu'en soit le statut.
+// Succès atteint d'un joueur (recent_achievements de wm.profile_get, 2490).
+export type RecentAchievement = { id: string; title: string; description: string; unlocked_at: string }
+
+// GET /api/profile/{username} ; friendship : la ligne de la paire, quel qu'en soit le statut. stats (compteurs bruts, lus par profileStatsOf),
+// rank (classement des victoires de la semaine) et recent_achievements (2490, O10) : nuls pour une vue réduite.
 export type ProfileView = {
   profile: Profile
   isOwn: boolean
   isFriend: boolean
   friendship: { id: string; status: 'pending' | 'accepted'; requester_id: string; created_at: string } | null
+  stats?: unknown
+  rank?: number | null
+  recent_achievements?: RecentAchievement[] | null
 }
 
 // Copie d'un autre joueur (B2), dans sa vitrine ou sa collection : card est l'objet card de wm.my_collection.

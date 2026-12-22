@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
-  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, titleOf,
+  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, titleOf,
   toasts,
 } from './fixtures'
 import { UNSURE as UNSURE_TEXT } from '../lib/api.ts'
+import { latestLink } from '../contract/mail.ts'
 import { stubPush } from './push-stub'
 
 const fresh = (prefix: string) => `${prefix}_${randomUUID().slice(-12)}`
@@ -228,7 +229,8 @@ const trash: string[] = []
 test.afterEach(() => void sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: trash.splice(0).join(',') }))
 const PREFS = '/api/settings/notifications'
 const SUBSCRIBE = '/api/push/subscribe'
-const FAMILIES = ['Messages', 'Échanges', 'Amis', 'Marché']
+// Batailles, Succès et Guilde : 2490 (O10).
+const FAMILIES = ['Messages', 'Échanges', 'Amis', 'Marché', 'Batailles', 'Succès', 'Guilde']
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const ACTIVE = 'Notifications activées sur cet appareil.'
 const FAILED = 'L\'activation a échoué, réessaie.'
@@ -261,7 +263,7 @@ async function toggle(page: Page, name: string, on: boolean): Promise<unknown> {
   return (await sent).request().postDataJSON()
 }
 
-test('push : quatre familles décochées, « Activer » inactif ; « Messages » puis « Activer » → un abonnement, aucune préférence de plus ; « Désactiver » → DELETE ; cibles ≥ 44 px', async ({ page, login }) => {
+test('push : sept familles décochées, « Activer » inactif ; « Messages » puis « Activer » → un abonnement, aucune préférence de plus ; « Désactiver » → DELETE ; cibles ≥ 44 px', async ({ page, login }) => {
   const { uid } = await login()
   trash.push(uid)
   const endpoint = await stubPush(page)
@@ -289,7 +291,7 @@ test('push : quatre familles décochées, « Activer » inactif ; « Messages »
   expect(rows(endpoint)).toBe(uid)
   await big(deactivate(page))
   for (const label of await push(page).locator('label').all()) await big(label)
-  await expect(push(page).locator('label')).toHaveCount(4)
+  await expect(push(page).locator('label')).toHaveCount(FAMILIES.length)
 
   const removed = page.waitForRequest(is('DELETE', SUBSCRIBE))
   await deactivate(page).click()
@@ -757,7 +759,7 @@ test('abonnement à 360 px : aucun défilement horizontal, boutons de 44 px', as
 })
 
 // Paramètres au dessin « jeu » (Task 16a du M6c, E11) : sommaire, bloc « Compte », contact, « Se déconnecter » en échec.
-test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse de la session, « Vérifiée », sans « Modifier », la note et ses liens ; « Contact » : l\'adresse de l\'éditeur', async ({ page, login }) => {
+test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse du compte, « Vérifiée », « Modifier » replié, la note et ses liens ; « Contact » : le formulaire vers le staff', async ({ page, login }) => {
   const { uid } = await login()
   await page.goto('/settings')
   await page.locator(READY).waitFor()
@@ -778,14 +780,15 @@ test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse de la se
   await expect(page.locator('section[aria-labelledby="settings-account"][data-ready]')).toBeAttached()
   await expect(account.getByText(`${uid}@test.local`, { exact: true })).toBeVisible()
   await expect(account.getByText('Vérifiée', { exact: true })).toBeVisible()
-  // Pas de changement d'adresse avant la Task 25 (O10).
-  await expect(account.getByRole('button', { name: 'Modifier' })).toHaveCount(0)
+  // Changement d'adresse (Task 25, O10) : replié sous « Modifier », comme le mot de passe sous « Changer ».
+  await expect(account.getByText('Modifier', { exact: true })).toBeVisible()
+  await expect(account.getByLabel('Nouvelle adresse courriel')).toBeHidden()
   await expect(account).toContainText('Un seul compte par personne, réservé aux 18 ans et plus.')
   await expect(account.getByRole('link', { name: 'Conditions d\'utilisation', exact: true })).toHaveAttribute('href', '/terms#inscription')
   await expect(account.getByRole('link', { name: 'Règles de la communauté', exact: true })).toHaveAttribute('href', '/rules#un-compte')
-  // Banc sans LEGAL_CONTACT : l'adresse « à compléter » des pages légales, sans formulaire vers une adresse fausse.
-  await expect(region(page, 'Contact')).toContainText('à compléter')
-  await expect(region(page, 'Contact').locator('form')).toHaveCount(0)
+  // Contact (Task 25, O10) : un formulaire vers POST /api/contact, plus de mailto: (ni l'adresse de l'éditeur, « à compléter » au banc).
+  await expect(region(page, 'Contact').locator('form[method="post"]')).toHaveCount(1)
+  await expect(region(page, 'Contact').locator('[action^="mailto:"]')).toHaveCount(0)
 })
 
 // Revue 0 de la Task 16a : une ancre native pose une entrée d'historique sans état, que le routeur de Next ignore au Retour (l'adresse
@@ -1075,3 +1078,148 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
   await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
 })
+
+// Ajouts de la Task 25 (O10) : familles push en plus, « Réduire les animations », « Pro depuis », contact au staff, changement d'adresse.
+test('push : « Batailles », « Succès » et « Guilde » (O10) écrivent leurs types en bloc ; cibles ≥ 44 px', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  await stubPush(page)
+  await openPush(page)
+  const battles = ['battle_accepted', 'battle_attacked', 'battle_declined', 'battle_invite', 'battle_lost', 'battle_started', 'battle_won']
+  expect(await toggle(page, 'Batailles', true)).toEqual({ push_types: battles })
+  expect(await toggle(page, 'Succès', true)).toEqual({ push_types: ['achievement_unlocked', ...battles] })
+  expect(await toggle(page, 'Guilde', true)).toEqual({ push_types: ['achievement_unlocked', ...battles, 'guild_donation', 'guild_invite', 'guild_kicked'] })
+  await expect(family(page, 'Guilde')).toBeChecked()
+  expect(pushTypes(uid)).toBe(`{achievement_unlocked,${battles.join(',')},guild_donation,guild_invite,guild_kicked}`)
+  for (const f of ['Batailles', 'Succès', 'Guilde']) await big(push(page).locator('label').filter({ has: page.getByRole('checkbox', { name: f, exact: true }) }))
+})
+
+test('« Réduire les animations » (O10) : cochée → enregistrée, html.reduce-motion, une animation infinie figée à une itération ; relue sur une autre page du jeu ; décochée → la classe tombe', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  await page.goto('/settings')
+  const box = page.getByRole('checkbox', { name: 'Réduire les animations', exact: true })
+  await expect(box).not.toBeChecked()
+  await expect(page.locator('html')).not.toHaveClass(/\breduce-motion\b/)
+  const saved = prefsSaved(page)
+  await box.check()
+  expect((await saved).request().postDataJSON()).toEqual({ reduce_motion: true })
+  await expect(page.locator('html')).toHaveClass(/\breduce-motion\b/)
+  expect(sql(`select reduce_motion from wm.user_prefs where user_id = :'u'`, { u: uid })).toBe('t')
+  // Chargement neuf d'une autre page : la coquille relit la préférence (PrefsSync) ; la règle de globals.css fige le mouvement.
+  await page.goto('/pulls')
+  await expect(page.locator('html')).toHaveClass(/\breduce-motion\b/)
+  expect(await page.evaluate(() => {
+    const d = document.createElement('div')
+    d.style.animation = 'x 2s linear infinite'
+    document.body.append(d)
+    const { animationIterationCount, animationDuration } = getComputedStyle(d)
+    d.remove()
+    return [animationIterationCount, animationDuration]
+  })).toEqual(['1', '0.001s'])
+  await page.goto('/settings')
+  const off = prefsSaved(page)
+  await box.uncheck()
+  expect((await off).request().postDataJSON()).toEqual({ reduce_motion: false })
+  await expect(page.locator('html')).not.toHaveClass(/\breduce-motion\b/)
+})
+
+test('abonnement : « Pro depuis le … » d\'un abonnement vivant (subscriptions.started_at, O10) ; rien pour un abonnement terminé', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  const view = subscription(page)
+  setSub(uid, 'active')
+  sql(`update wm.subscriptions set started_at = '2026-11-18 12:00:00+00' where user_id = :'u'`, { u: uid })
+  await page.goto('/settings')
+  await expect(view.getByText('Pro depuis le 18 novembre 2026', { exact: true })).toBeVisible()
+  setSub(uid, 'canceled')
+  await page.goto('/settings')
+  await expect(view.getByText('Tu n\'as pas d\'abonnement.', { exact: true })).toBeVisible()
+  await expect(view.getByText(/^Pro depuis/)).toHaveCount(0)
+})
+
+test('contact : un message au staff (POST /api/contact, O10) → « Message envoyé », le texte vidé ; le staff le lit au tableau de bord et le marque traité (motif)', async ({ page, login, baseURL }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const text = `Ma carte ${randomUUID().slice(-8)} ne s'ouvre pas.`
+  await page.goto('/settings')
+  const contact = region(page, 'Contact')
+  await contact.getByLabel('Sujet').selectOption({ label: 'Signaler un bug' })
+  await contact.getByLabel('Message').fill(text)
+  await contact.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(contact.getByRole('status')).toHaveText('Message envoyé : l\'équipe te répond à ton adresse courriel.')
+  await expect(contact.getByLabel('Message')).toHaveValue('')
+  expect(sql(`select subject || '|' || body from wm.contact_messages where user_id = :'u'`, { u: me.uid })).toBe(`bug|${text}`)
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
+
+  const staff = makePlayer({ staff: 'moderator' })
+  trash.push(staff.uid)
+  await page.context().clearCookies()
+  await page.context().addCookies([{ ...cookieFor(staff), url: baseURL! }])
+  await page.goto('/admin')
+  const queue = page.getByRole('region', { name: 'Messages de contact', exact: true })
+  const item = queue.getByRole('listitem').filter({ hasText: text })
+  await expect(item).toContainText(`${me.username} · ${me.uid}@test.local`)
+  await expect(item).toContainText('Signaler un bug')
+  await item.getByRole('button', { name: `Marquer comme traité le message de ${me.username}` }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill('Réponse envoyée par courriel')
+  await dialog.getByRole('button', { name: 'Marquer comme traité' }).click()
+  await expect(toasts(page)).toContainText('Message marqué comme traité.')
+  await expect(page.getByRole('listitem').filter({ hasText: text })).toHaveCount(0)
+  expect(sql(`select done_by from wm.contact_messages where user_id = :'u'`, { u: me.uid })).toBe(staff.uid)
+})
+
+test('adresse courriel : « Modifier » → lien demandé (POST /api/account/email, O10), « en attente » ; les deux liens ouverts → la nouvelle adresse affichée ; l\'ancienne refusée à la connexion, la nouvelle acceptée', async ({ page, login, browser, baseURL }) => {
+  test.setTimeout(60_000)
+  const me = await login()
+  trash.push(me.uid)
+  const password = 'mot-de-passe-e2e'
+  sql(`update auth.users set encrypted_password = extensions.crypt(:'p', extensions.gen_salt('bf')) where id = :'u'`, { u: me.uid, p: password })
+  const old = `${me.uid}@test.local`
+  const to = `${fresh('mel')}@test.local`
+  await page.goto('/settings')
+  const account = region(page, 'Compte')
+  await expect(account.getByText(old, { exact: true })).toBeVisible()
+  await account.getByText('Modifier', { exact: true }).click()
+  await account.getByLabel('Nouvelle adresse courriel').fill(to)
+  const sent = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/account/email')
+  await account.getByRole('button', { name: 'Envoyer le lien de confirmation' }).click()
+  expect((await sent).status()).toBe(200)
+  await expect(account.getByRole('status').filter({ hasText: 'Lien envoyé' }))
+    .toHaveText(`Lien envoyé à ${to} : ouvre-le, ainsi que celui reçu à ton adresse actuelle, pour confirmer le changement.`)
+  await expect(account.getByText(`En attente de confirmation : ${to}`, { exact: true })).toBeVisible()
+  expect(sql(`select email from auth.users where id = :'u'`, { u: me.uid })).toBe(old)
+
+  for (const link of [await latestLink(to), await latestLink(old)]) expect([302, 303]).toContain((await page.request.get(link, { maxRedirects: 0 })).status())
+  expect(sql(`select email from auth.users where id = :'u'`, { u: me.uid })).toBe(to)
+  await page.goto('/settings')
+  await expect(account.getByText(to, { exact: true })).toBeVisible()
+
+  const ctx = await browser.newContext({ baseURL })
+  try {
+    const anon = await ctx.newPage()
+    await anon.goto('/login')
+    await logIn(anon, old, password)
+    await expect(anon.getByRole('main').getByRole('alert')).toHaveText('Adresse courriel ou mot de passe incorrect.')
+    await logIn(anon, to, password)
+    await anon.waitForURL('**/pulls')
+  } finally {
+    await ctx.close()
+  }
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`compte : adresse relue chez GoTrue en échec (${label}, O10) → l'alerte et « Réessayer » dans « Compte », data-ready ; « Réessayer » → l'adresse, le focus sur le titre`, async ({ page, login }) => {
+    const { uid } = await login()
+    trash.push(uid)
+    await routeOnce(page, '**/auth/v1/user', (r) => r.fulfill(reply), (r) => r.request().method() === 'GET')
+    await page.goto('/settings')
+    const account = region(page, 'Compte')
+    await expect(account.getByRole('alert')).toHaveText('Ton adresse courriel n\'a pas pu être chargée.')
+    await expect(page.locator('section[aria-labelledby="settings-account"][data-ready]')).toHaveCount(1)
+    await account.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(account.getByText(`${uid}@test.local`, { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Compte', exact: true })).toBeFocused()
+  })
+}

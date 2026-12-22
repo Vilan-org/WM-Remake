@@ -31,6 +31,12 @@ export const ownRarityCounts = (username: string): Promise<RarityCounts | null> 
   api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`)
     .then((r) => rarityCountsOf(r?.rarityCounts), () => null)
 
+// Compteurs d'un profil (wm.profile_get, 2490, O10) : /profile et /profile/[username]. profileStatsOf : les huit nombres, sinon null.
+const STAT_KEYS = ['cards', 'distinct', 'packs_opened', 'battles_won', 'battles_played', 'sales', 'trades', 'auctions_won'] as const
+export type ProfileStats = Record<(typeof STAT_KEYS)[number], number>
+export const profileStatsOf = (s: unknown): ProfileStats | null =>
+  s && typeof s === 'object' && STAT_KEYS.every((k) => typeof (s as Record<string, unknown>)[k] === 'number') ? s as ProfileStats : null
+
 // Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
 export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number } & PlayerTags
 // me.losses : au classement des victoires seulement, les défaites de la même période (wm.leaderboard_me, 2470).

@@ -28,7 +28,7 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     case 'auction_unsold': return { text: `${c} n'a pas trouvé preneur`, href: auction }
     case 'wishlist_listed': return { text: `${c}, de ta liste de souhaits, est en vente`, href: auction }
     case 'chat_message': return { text: `${u} t'a écrit`, href: `/dms?with=${data.user_id}` }
-    // Cloche seulement : aucun type battle_* n'est dans push_types (M5a-13).
+    // Push sur demande depuis 2490 (famille « Batailles », O10 ; cloche seulement jusque-là, M5a-13).
     case 'battle_invite': return { text: `${u} te défie en bataille`, href: battle }
     case 'battle_accepted': return { text: `${u} a accepté ton défi`, href: battle }
     case 'battle_declined': return { text: `${u} a refusé ton défi`, href: battle }
@@ -36,7 +36,7 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     case 'battle_attacked': return { text: `${u} t'attaque\u00a0: à toi de répondre`, href: battle }
     case 'battle_won': return { text: `Victoire contre ${u}`, href: battle }
     case 'battle_lost': return { text: `Défaite contre ${u}`, href: battle }
-    // Cloche seulement (D-C17) : aucun type guild_* n'est dans push_types.
+    // Push sur demande depuis 2490 (famille « Guilde », O10 ; cloche seulement jusque-là, D-C17).
     case 'guild_invite': return { text: `${u} t'invite dans la guilde ${data.guild_name}`, href: '/guild' }
     case 'guild_kicked': return { text: `Tu ne fais plus partie de la guilde ${data.guild_name}`, href: '/guild' }
     case 'guild_donation': return { text: `${u} t'a donné la carte que tu demandais`, href: '/guild' }
@@ -54,7 +54,7 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     }
     case 'pro_payment_failed': return { text: 'Le paiement de ton abonnement Pro a échoué', href: '/settings' }
     case 'wb_purchased': return { text: `${formatInt(amount)} wikibidous crédités`, href: '/collection' }
-    // Cloche seulement : achievement_unlocked n'est pas dans push_types (M6c, O7). Titre du catalogue mis en forme à l'affichage (V11).
+    // Push sur demande depuis 2490 (famille « Succès », O10). Titre du catalogue mis en forme à l'affichage (V11).
     case 'achievement_unlocked': return { text: `Succès atteint\u00a0: ${frenchSpaces(String(data.title))}`, href: '/achievements' }
     default: return { text: 'Nouvelle notification', href: null }
   }
@@ -72,15 +72,21 @@ export function notificationCard({ type, data }: Pick<Notification, 'type' | 'da
   }
 }
 
-// Familles de /settings (M4b-13) : chaque case écrit tous les types de sa famille.
-export const PUSH_FAMILIES: readonly { label: 'Messages' | 'Échanges' | 'Amis' | 'Marché'; types: readonly string[] }[] = [
+// Familles de /settings (M4b-13) : chaque case écrit tous les types de sa famille. Batailles, Succès et Guilde : 2490 (O10).
+export const PUSH_FAMILIES: readonly {
+  label: 'Messages' | 'Échanges' | 'Amis' | 'Marché' | 'Batailles' | 'Succès' | 'Guilde'
+  types: readonly string[]
+}[] = [
   { label: 'Messages', types: ['chat_message'] },
   { label: 'Échanges', types: ['trade_accepted', 'trade_cancelled', 'trade_countered', 'trade_declined', 'trade_received'] },
   { label: 'Amis', types: ['friend_accepted', 'friend_request'] },
   { label: 'Marché', types: ['auction_outbid', 'auction_sold', 'auction_unsold', 'auction_won', 'wishlist_listed'] },
+  { label: 'Batailles', types: ['battle_accepted', 'battle_attacked', 'battle_declined', 'battle_invite', 'battle_lost', 'battle_started', 'battle_won'] },
+  { label: 'Succès', types: ['achievement_unlocked'] },
+  { label: 'Guilde', types: ['guild_donation', 'guild_invite', 'guild_kicked'] },
 ]
 
-// Les 13 types triés, ceux de wm.config.push_types (1800).
+// Les 24 types triés, ceux de wm.config.push_types (1800, 2490).
 export function pushTypes(): string[] {
   return PUSH_FAMILIES.flatMap((f) => f.types).sort()
 }

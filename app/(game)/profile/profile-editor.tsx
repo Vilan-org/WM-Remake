@@ -9,7 +9,7 @@ import type { OwnedItem } from '@/components/card/CardModal'
 import { SIZES } from '@/components/card/sizes'
 import { isGuildState, type Guild } from '@/components/guild/types'
 import { CardPicker } from '@/components/profile/CardPicker'
-import { GuildMeta, Hero, metaIcon, metaLink, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
+import { GuildMeta, Hero, metaIcon, metaLink, RarityStats, SHOWCASE_PANEL, ShowcaseStage, StatTiles } from '@/components/profile/parts'
 import type { ShowcaseItem } from '@/components/profile/types'
 import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
@@ -21,27 +21,28 @@ import { line, lineSm, link } from '@/components/ui/button'
 import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { split } from '@/components/ui/panel'
-import { Stat } from '@/components/ui/Podium'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { carteWord, formatInt, ordinal, plural } from '@/lib/format'
-import { ownRarityCounts, ownRow, readBoard, readProgress, type PlayerBoard, type RarityCounts } from '@/lib/reads'
+import { formatInt, ordinal } from '@/lib/format'
+import { ownRarityCounts, ownRow, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
 import { isPro } from '@/lib/shop'
 
 const entry = navEntry('/profile')
 type Mine = { showcase: ShowcaseItem[] }
 // Sa ligne profiles (ownRow) : le héros.
 type Row = { username: string; bio: string | null; avatar_url: string | null; is_public: boolean; created_at: string }
-type Stats = { cards: number; distinct: number; counts: RarityCounts }
+type Stats = { stats: ProfileStats; counts: RarityCounts }
 // Chaque lecture : null en cours, false en échec ; relue en échec avec une valeur affichée, la valeur reste.
 type Read<T> = T | null | false
 const keep = <T,>(set: (f: (old: Read<T>) => Read<T>) => void) => (v: T | null) => set((old) => v ?? (old || false))
 
-// Copies et cartes différentes (wm.collection_progress) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
-const readStats = (username: string): Promise<Stats | null> =>
-  Promise.all([readProgress(), ownRarityCounts(username)]).then(([p, counts]) => (p && counts ? { cards: p.cards, distinct: p.distinct, counts } : null))
+// Compteurs du profil (wm.profile_get, O10) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
+const readStats = (username: string): Promise<Stats | null> => Promise.all([
+  api<{ stats?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}`).then((r) => profileStatsOf(r?.stats), () => null),
+  ownRarityCounts(username),
+]).then(([stats, counts]) => (stats && counts ? { stats, counts } : null))
 
 // /profile : la vue de son profil (M profil.html, E11, J16) : héros (avatar, pseudo, PRO, ligne de méta, bio, rang et « Voir le
 // classement »), vitrine sur l'aura « vedette » (J15), statistiques de la collection, succès récents avec « Réclamer ». L'édition :
@@ -258,11 +259,7 @@ export function ProfileEditor() {
               <ReadError onRetry={() => retry(statsHead, () => setStats(null), () => setStatsTry((n) => n + 1))}>{LOAD_FAILED}</ReadError>
             ) : (
               <>
-                {/* Paquets ouverts, batailles, ventes, échanges et enchères : compteurs à venir (Task 25, O10). */}
-                <div className="grid grid-cols-2 gap-3">
-                  <Stat n={formatInt(stats.cards)} label={carteWord(stats.cards)} />
-                  <Stat n={formatInt(stats.distinct)} label={plural(stats.distinct, 'différente')} />
-                </div>
+                <StatTiles stats={stats.stats} />
                 <RarityStats counts={stats.counts}>
                   <Link href="/collection" className={`${link} gap-1 justify-self-start`}>
                     Voir ma collection

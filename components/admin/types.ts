@@ -24,6 +24,13 @@ export type Dashboard = {
   stripe_pending_users: { user_id: string; username: string; deleted_at: string }[]
   purchases_on_deleted: number
   purchases_on_deleted_list: { session_id: string; user_id: string; item: 'pro_monthly' | 'wb_2500'; amount: number; currency: string; created_at: string }[]
+  // Messages du formulaire de contact (2490, O10) : les ouverts, les 20 plus anciens listés avec l'adresse de l'auteur pour lui répondre.
+  contact_open: number
+  contact_messages: ContactMessage[]
+}
+
+export type ContactMessage = {
+  id: string; subject: 'game' | 'bug' | 'billing' | 'data'; body: string; created_at: string; user_id: string; username: string; email: string | null
 }
 
 export type StripeDispute = { id: string; amount: number; currency: string; reason: string | null; status: string; created_at: string }

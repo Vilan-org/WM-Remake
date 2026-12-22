@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusText } from '@/components/settings/Subscription'
+import { proSince, statusText } from '@/components/settings/Subscription'
 import type { ShopState } from '@/lib/shop'
 
 // Midi UTC : le jour ne change dans aucun fuseau d'usage.
@@ -12,6 +12,16 @@ const NONE = 'Tu n\'as pas d\'abonnement.'
 const VIP = 'Avantages Pro accordés par l\'équipe.'
 const PAST_DUE = 'Le dernier paiement a échoué\u00a0: ton abonnement Pro est suspendu. Mets à jour ton moyen de paiement.'
 const INACTIVE = 'Ton abonnement Pro n\'est pas actif pour l\'instant.'
+
+describe('Subscription proSince (O10)', () => {
+  it('abonnement vivant à date connue : « Pro depuis le … » ; sans date, terminé ou sans abonnement : rien', () => {
+    const since = '2026-11-18T12:00:00Z'
+    expect(proSince(me({ started_at: since }))).toBe('Pro depuis le 18 novembre 2026')
+    expect(proSince(me({ status: 'past_due', started_at: since }))).toBe('Pro depuis le 18 novembre 2026')
+    expect([proSince(me({ started_at: null })), proSince(me({})), proSince(me({ status: 'canceled', started_at: since })), proSince(me(null, true))])
+      .toEqual([null, null, null, null])
+  })
+})
 
 describe('Subscription statusText', () => {
   it('active et trialing : prochain renouvellement, date en français', () => {

@@ -20,6 +20,7 @@ import { formatDay, formatInt } from '@/lib/format'
 import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { usePoll } from '@/lib/poll'
+import { reducedMotion } from '@/lib/prefs'
 import { PeerParams } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { Bubble } from './Bubble'
@@ -34,7 +35,6 @@ const GUILD_UNSURE = 'Le message n\'a pas été confirmé\u00a0: il a peut-être
 const GUILD_HEAD: Omit<Data, 'messages'> = { peer: { id: '', username: '', avatar_url: null }, isFriend: true }
 // Un message de guilde est rendu comme un message privé : l'auteur est l'expéditeur.
 const fromGuild = (m: GuildChat): Message => ({ id: m.id, sender_id: m.user_id, recipient_id: '', content: m.content, read: true, created_at: m.created_at, username: m.username })
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 // Séparateurs du fil (M .jour, .jour.neuf), hors des li : un trait de chaque côté du libellé.
 const SEP = 'my-2 flex items-center gap-3 text-xs font-semibold before:h-px before:flex-1 after:h-px after:flex-1'
 const DAY = `${SEP} text-[var(--color-foreground)]/60 before:bg-[var(--color-border)] after:bg-[var(--color-border)]`
@@ -117,7 +117,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
     const old = new Set(shown.current.map((m) => m.id))
     const isNew = next.some((m) => !old.has(m.id))
     // Chat de guilde : rien à la première lecture (la page garde son en-tête), seulement pour un message venu après.
-    if (isNew && stick.current === null && (!guild || shown.current.length > 0) && atBottom()) stick.current = reduced() ? 'instant' : 'smooth'
+    if (isNew && stick.current === null && (!guild || shown.current.length > 0) && atBottom()) stick.current = reducedMotion() ? 'instant' : 'smooth'
     shown.current = next
     setMessages(next)
     return isNew

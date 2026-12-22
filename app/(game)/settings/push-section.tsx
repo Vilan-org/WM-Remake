@@ -25,7 +25,10 @@ const SUBSCRIBE = '/api/push/subscribe' as const
 const FAILED = 'L\'activation a échoué, réessaie.'
 const NOT_DONE = 'L\'action n\'a pas abouti.'
 // Icône de chaque famille : celle de sa page dans la navigation.
-const ICON = { Messages: navEntry('/dms').icon, Échanges: navEntry('/trades').icon, Amis: navEntry('/friends').icon, Marché: navEntry('/marketplace').icon }
+const ICON = {
+  Messages: navEntry('/dms').icon, Échanges: navEntry('/trades').icon, Amis: navEntry('/friends').icon, Marché: navEntry('/marketplace').icon,
+  Batailles: navEntry('/battle').icon, Succès: navEntry('/achievements').icon, Guilde: navEntry('/guild').icon,
+}
 
 // État de l'appareil, en role="status" et jamais en alerte : sans stub, la CI (chromium-headless-shell) voit « bloquées ».
 const deviceText = (v: View) =>

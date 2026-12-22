@@ -53,6 +53,7 @@ update wm.config set value = '{"quests": [{"id": "open", "target": 4, "reward": 
 \ir ../migrations/2440_wm_daily_quests.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ begin
   assert (select value from wm.config where key = 'daily_quests') = '{"quests": [{"id": "open", "target": 4, "reward": 1}]}'::jsonb,
     'valeur posée écrasée par le rejeu';

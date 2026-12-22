@@ -52,7 +52,10 @@ export type ShopState = {
     is_vip: boolean
     pack_cap: number
     has_customer: boolean
-    subscription: { status: string; current_period_end: string | null; cancel_at_period_end: boolean; cancel_at: string | null } | null
+    // started_at : « Pro depuis » (2490, O10), nul pour un abonnement d'avant sans date connue.
+    subscription: {
+      status: string; current_period_end: string | null; cancel_at_period_end: boolean; cancel_at: string | null; started_at?: string | null
+    } | null
   }
   purchase: { item: ShopItem; created_at: string } | null
   maintenance: boolean

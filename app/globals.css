@@ -11,6 +11,25 @@
   }
 }
 
+/* « Réduire les animations » de /settings (O10) : la classe reduce-motion de <html> (lib/prefs.ts) vaut prefers-reduced-motion: reduce.
+   Les variantes motion-safe et motion-reduce de Tailwind la lisent (redéfinies ici, comme dark) ; le reste du mouvement, écrit sous
+   @media (prefers-reduced-motion) ici et dans app/aura.css, est figé par la règle « html.reduce-motion » plus bas. */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:where(.reduce-motion, .reduce-motion *)) {
+      @slot;
+    }
+  }
+}
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(.reduce-motion, .reduce-motion *) {
+    @slot;
+  }
+}
+
 /* Jetons : docs/DESIGN.md. `static` les émet tous, car les styles inline (`var(--color-rarity-…)`) échappent au scan. */
 @theme static {
   --color-background: #0d0d0d;
@@ -102,13 +121,24 @@
   }
 }
 
-/* prefers-reduced-motion : un simple fondu (D§8.6), sans décalage ni rotation. */
-@media (prefers-reduced-motion: reduce) {
-  :root {
+/* prefers-reduced-motion (ou « Réduire les animations ») : un simple fondu (D§8.6), sans décalage ni rotation. */
+:root {
+  @variant motion-reduce {
     --fade-in-up-shift: 0;
     --card-flip-turn: 0deg;
     --reveal-glow-from: 1;
   }
+}
+/* « Réduire les animations » sur les règles écrites sous @media (prefers-reduced-motion) : chaque animation saute à sa dernière image, une
+   seule fois, aucune transition ; le décalage, la rotation et le halo sont déjà neutralisés ci-dessus. */
+html.reduce-motion *,
+html.reduce-motion ::before,
+html.reduce-motion ::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
 }
 
 /* Barre d'actions de la sélection collée en bas (Collection, M .selecting .toasts) : les toasts passent au-dessus d'elle. Hors calque,

@@ -213,6 +213,18 @@ export const notificationSettingsPost: RouteSpec = {
       },
     },
     {
+      name: 'sujets ajoutés (O10 : batailles, succès, guilde) acceptés ; les 24 types de wm.config.push_types à la fois',
+      run: async (env) => {
+        const { uid } = player(env)
+        const all = psql(env.backend.databaseUrl, `select string_agg(t, ',' order by t) from jsonb_array_elements_text(
+  (select value from wm.config where key = 'push_types')) t`).split(',')
+        assert.equal(all.length, 24)
+        assert.deepEqual((await ok(await send(env, 'POST', SETTINGS, uid, { push_types: all }), Prefs)).push_types, all)
+        const some = ['achievement_unlocked', 'battle_invite', 'guild_invite']
+        assert.deepEqual((await ok(await send(env, 'POST', SETTINGS, uid, { push_types: some }), Prefs)).push_types, some)
+      },
+    },
+    {
       name: 'même Idempotency-Key deux fois, la seconde avec d\'autres types → corps identiques',
       run: async (env) => {
         const { uid } = player(env)

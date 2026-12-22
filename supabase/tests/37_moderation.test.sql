@@ -775,6 +775,7 @@ end $$;
 \ir ../migrations/2440_wm_daily_quests.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 
 create function pg_temp.friends(p_a uuid, p_b uuid) returns void language sql as $$
   insert into public.friendships (requester_id, addressee_id, status) values (p_a, p_b, 'accepted')
@@ -929,8 +930,9 @@ do $$ declare a uuid := pg_temp.staff('admin'); m uuid := pg_temp.staff('moderat
   insert into wm.deleted_accounts (user_id) values (dl);
   r := wm.staff_dashboard(m);
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k)
-    = array['active_sanctions', 'auth_pending', 'auto_hidden_cards', 'health', 'image_reports', 'open_reports', 'purchases_on_deleted',
-      'purchases_on_deleted_list', 'removed_cards', 'stripe_disputes', 'stripe_disputes_open', 'stripe_pending', 'stripe_pending_users'], 'clés';
+    = array['active_sanctions', 'auth_pending', 'auto_hidden_cards', 'contact_messages', 'contact_open', 'health', 'image_reports', 'open_reports',
+      'purchases_on_deleted', 'purchases_on_deleted_list', 'removed_cards', 'stripe_disputes', 'stripe_disputes_open', 'stripe_pending',
+      'stripe_pending_users'], 'clés';  -- contact_* : 2490 (O10)
   assert jsonb_build_object('open_reports', (r ->> 'open_reports')::int - (r0 ->> 'open_reports')::int,
     'image_reports', (r ->> 'image_reports')::int - (r0 ->> 'image_reports')::int,
     'auto_hidden_cards', (r ->> 'auto_hidden_cards')::int - (r0 ->> 'auto_hidden_cards')::int,

@@ -29,6 +29,21 @@ export const notificationsList: RouteSpec = {
   cases: [
     noSession('GET', '/api/notifications'),
     {
+      name: 'surenchère réelle (place_bid) → la face de la copie dans data : rarity, image_url, hide_image, nsfw_image (2490, O10 : vignette)',
+      run: async (env) => {
+        const [seller, first, second] = [1, 2, 3].map(() => makeUser(db(env), { balance: 500, humanVerified: true }))
+        const [copy] = giveCards(db(env), seller.uid, 'SR')
+        const id = sql(env, `select wm.create_auction(:'s', :'c', 10, 60) ->> 'id'`, { s: seller.uid, c: copy })
+        sql(env, `select wm.place_bid(:'a', :'id', 10) \\g /dev/null
+select wm.place_bid(:'b', :'id', 20) \\g /dev/null`, { a: first.uid, b: second.uid, id })
+        const { notifications } = await ok(await api(env, '/api/notifications', { uid: first.uid }), List)
+        const card = sql(env, `select json_build_object('image_url', c.image_url, 'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)
+from public.auctions a join public.cards c on c.id = a.card_id where a.id = :'id'`, { id })
+        assert.deepEqual(notifications.map((n) => [n.type, n.data.rarity, n.data.amount]), [['auction_outbid', 'SR', 20]])
+        assert.deepEqual(Object.fromEntries(['image_url', 'hide_image', 'nsfw_image'].map((k) => [k, notifications[0].data[k]])), JSON.parse(card))
+      },
+    },
+    {
       name: '55 lignes à une seconde d\'écart (un auction_outbid du M3) et 3 d\'un autre → les 50 plus récentes, created_at desc, au schéma exact',
       run: async (env) => {
         const [me, other] = [player(env), player(env)]

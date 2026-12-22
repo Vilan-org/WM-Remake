@@ -60,8 +60,10 @@ do $$ begin
     "push_origins":{"origins":["https://fcm.googleapis.com","https://updates.push.services.mozilla.com","https://web.push.apple.com"],
       "suffixes":[".notify.windows.com"]},
     "push_max_subscriptions":10,
-    "push_types":["auction_outbid","auction_sold","auction_unsold","auction_won","chat_message","friend_accepted","friend_request",
-      "trade_accepted","trade_cancelled","trade_countered","trade_declined","trade_received","wishlist_listed"],
+    "push_types":["achievement_unlocked","auction_outbid","auction_sold","auction_unsold","auction_won","battle_accepted","battle_attacked",
+      "battle_declined","battle_invite","battle_lost","battle_started","battle_won","chat_message","friend_accepted","friend_request",
+      "guild_donation","guild_invite","guild_kicked","trade_accepted","trade_cancelled","trade_countered","trade_declined","trade_received",
+      "wishlist_listed"],
     "push_wake_url":null}'::jsonb, pg_temp.social_config()::text;
   assert pg_temp.social_config() -> 'list_caps'
     = '{"battles_closed":50,"conversations":50,"friend_owners":3,"friend_search":20,"guild_members":50,"guild_messages":100,"karma_donors":10,"leaderboard":100,"messages":100,"notifications":50,"trades_closed":200}', 'list_caps';
@@ -182,17 +184,17 @@ do $$ declare a uuid := pg_temp.player('Prof1'); b uuid := pg_temp.player('Prof2
   update public.profiles set bio = 'Bio ' || username, is_public = username = 'Prof2' where id in (a, b, c, d);
   perform pg_temp.friends(d, a);
   r := wm.profile_get(a, 'Prof1');
-  -- pro et guild (2480, O9) : le profil entier.
+  -- pro et guild (2480, O9) : le profil entier ; stats, rank et recent_achievements (2490, O10) : testés par 50, retirés ici.
   assert pg_temp.keys(r -> 'profile') = array['avatar_url', 'bio', 'created_at', 'guild', 'id', 'is_public', 'pro', 'username']
-    and r - 'profile' = '{"isOwn":true,"isFriend":false,"friendship":null}', r::text;
-  r := wm.profile_get(a, 'Prof2');
+    and r - array['profile', 'stats', 'rank', 'recent_achievements'] = '{"isOwn":true,"isFriend":false,"friendship":null}', r::text;
+  r := wm.profile_get(a, 'Prof2') - array['stats', 'rank', 'recent_achievements'];
   assert r = jsonb_build_object('profile', (select jsonb_build_object('id', id, 'username', username, 'avatar_url', avatar_url, 'bio', bio,
     'is_public', is_public, 'created_at', created_at, 'pro', false, 'guild', null) from public.profiles where id = b), 'isOwn', false,
     'isFriend', false, 'friendship', null),
     r::text;
   r := wm.profile_get(a, 'Prof3');
   assert pg_temp.keys(r -> 'profile') = array['avatar_url', 'created_at', 'id', 'is_public', 'username'] and r -> 'profile' -> 'is_public' = 'false'
-    and r - 'profile' = '{"isOwn":false,"isFriend":false,"friendship":null}', r::text;
+    and r - 'profile' = '{"isOwn":false,"isFriend":false,"friendship":null,"stats":null,"rank":null,"recent_achievements":null}', r::text;
   r := wm.profile_get(a, 'Prof4');
   assert r -> 'profile' ->> 'bio' = 'Bio Prof4' and r -> 'isFriend' = 'true' and r -> 'friendship'
     = (select jsonb_build_object('id', id, 'status', 'accepted', 'requester_id', d, 'created_at', created_at) from public.friendships

@@ -73,7 +73,9 @@ select pg_temp.inv('début de 49');
 -- Rejeu de 2480 deux fois (M5b-18, R-num ; 2000, 2440 et 2470 sont rejouées par 31, 34, 35 et 48, chacune suivie de 2480). Réglages des
 -- fonctions neuves et redéfinies, aucun droit hors service_role, table fermée, trigger G1.
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ declare fs text[] := array['account_export', 'chat_conversations', 'check_invariants', 'friendship_json', 'guild_board_me', 'guild_get', 'guild_member_scores_forget',
   'guild_members', 'guild_score_add', 'guild_week_members', 'leaderboard_top', 'player_tags', 'profile_get', 'profile_json']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
@@ -260,6 +262,7 @@ update wm.config set value = jsonb_set(value, '{guild_points_win}', '500') where
 delete from wm.guild_member_scores where user_id = (select l from backfill) and week_start = wm.week_start(now());
 update wm.guild_member_scores set wins = 9 where user_id = (select k from backfill) and week_start = wm.week_start(now());
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ declare b backfill; begin
   select * into b from backfill;
   assert pg_temp.score(b.g, b.l) = '[2, 1000, 0]', 'ligne du chef relue des sources : ' || coalesce(pg_temp.score(b.g, b.l)::text, 'null');

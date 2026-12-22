@@ -29,6 +29,13 @@ const dateFr = (iso: string | null | undefined): string | null => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : null
 }
 
+// « Pro depuis le … » (O10, M parametres.html?etat=pro) : la date de l'abonnement en cours, rien sans abonnement vivant ni date connue.
+export function proSince(me: Me): string | null {
+  const s = me.subscription
+  const since = s && liveSubscription(s) ? dateFr(s.started_at) : null
+  return since && `Pro depuis le ${since}`
+}
+
 // Phrase d'état (G4, G20) : l'abonnement d'abord, les avantages de l'équipe ensuite.
 export function statusText(me: Me): string {
   const s = me.subscription
@@ -100,6 +107,7 @@ export function Subscription() {
             <p className="text-sm font-semibold">{statusText(me)}</p>
             <ProPrice />
           </div>
+          {proSince(me) && <p className="text-[13px] text-[var(--color-foreground)]/70">{proSince(me)}</p>}
           {state && <ProPerks rules={state.rules} />}
           {(offer || me.has_customer) && (
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">

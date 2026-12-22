@@ -177,14 +177,14 @@ test('notificationView : les quatre types de paiement (stripe_apply) → leur te
     // Espace fine insécable U+202F de formatInt.
     { text: '2\u202f500 wikibidous crédités', href: '/collection' },
   ])
-  expect(pushTypes()).toHaveLength(13)
+  expect(pushTypes()).toHaveLength(24)
   for (const type of types) expect(pushTypes()).not.toContain(type)
 })
 
-test('notificationView : achievement_unlocked (wm.achievements_check, 2470) → « Succès atteint : titre », titre mis en forme (V11), lien /achievements, cloche seulement', () => {
+test('notificationView : achievement_unlocked (wm.achievements_check, 2470) → « Succès atteint : titre », titre mis en forme (V11), lien /achievements, famille « Succès » du push (2490)', () => {
   const view = notificationView(n('achievement_unlocked', { achievement_id: 'a-1', title: 'Légendaire !' }))
   expect(view).toEqual({ text: 'Succès atteint\u00a0: Légendaire\u202f!', href: '/achievements' })
-  expect(pushTypes()).not.toContain('achievement_unlocked')
+  expect(PUSH_FAMILIES.find((f) => f.label === 'Succès')?.types).toEqual(['achievement_unlocked'])
 })
 
 test('notificationView : pro_ended suspendu sur past_due et unpaid, terminé sinon (statut stocké par stripe_apply)', () => {
@@ -195,11 +195,14 @@ test('notificationView : pro_ended suspendu sur past_due et unpaid, terminé sin
   expect(notificationView(n('pro_ended', { status: 'past_due' })).href).toBe('/settings')
 })
 
-test('PUSH_FAMILIES aplati et trié = pushTypes() = push_types de 1800 ; chaque type a son texte', () => {
-  const sql = readFileSync(new URL('../supabase/migrations/1800_wm_social_core.sql', import.meta.url), 'utf8')
-  const seeded: unknown = JSON.parse(/'push_types',\s*'(\[[^']*\])'/.exec(sql)?.[1] ?? 'null')
+test('PUSH_FAMILIES aplati et trié = pushTypes() = push_types de 1800 et ceux ajoutés par 2490 ; chaque type a son texte', () => {
+  const read = (file: string, re: RegExp): string[] =>
+    JSON.parse(re.exec(readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'))?.[1] ?? 'null') as string[]
+  const initial = read('1800_wm_social_core.sql', /'push_types',\s*'(\[[^']*\])'/)
+  const added = read('2490_wm_profile_extras.sql', /jsonb_array_elements_text\('(\[[^']*\])'\)/)
   expect(PUSH_FAMILIES.flatMap((f) => f.types).sort()).toEqual(pushTypes())
-  expect(pushTypes()).toEqual(seeded)
+  expect(pushTypes()).toEqual([...initial, ...added].sort())
+  expect(new Set(pushTypes()).size).toBe(initial.length + added.length)
   for (const type of pushTypes()) expect(notificationView({ type, data: {} }).text, type).not.toBe('Nouvelle notification')
 })
 

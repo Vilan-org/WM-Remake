@@ -1,17 +1,19 @@
-import { Calendar, Castle, Layers, Plus, type LucideIcon } from 'lucide-react'
+import { Calendar, Castle, Layers, Plus, Trophy, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useId, type ReactNode, type Ref } from 'react'
+import { Medal } from '@/components/achievements/achievements'
 import { Card, copyFace } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { Aura } from '@/components/fx/Aura'
-import type { ShowcaseItem } from '@/components/profile/types'
+import type { RecentAchievement, ShowcaseItem } from '@/components/profile/types'
 import { Avatar } from '@/components/ui/Avatar'
 import { RarityCount } from '@/components/ui/Badge'
 import { subTitle } from '@/components/ui/panel'
-import { formatMonthYear } from '@/lib/format'
+import { Stat } from '@/components/ui/Podium'
+import { carteWord, formatAgo, formatInt, formatMonthYear, frenchSpaces, plural } from '@/lib/format'
 import type { PlayerTags } from '@/lib/friends'
 import { RARITY, rarityOf } from '@/lib/rarity'
-import type { RarityCounts } from '@/lib/reads'
+import type { ProfileStats, RarityCounts } from '@/lib/reads'
 
 // Morceaux de la vue d'un profil (M profil.html), le sien (/profile) et celui d'un autre (/profile/[username]).
 
@@ -149,5 +151,49 @@ export function RarityStats({ counts, contract, children }: { counts: RarityCoun
       <RarityList counts={counts} labelledBy={contract ? undefined : id} />
       {children}
     </div>
+  )
+}
+
+// « 3 paquets ouverts », « 1 bataille gagnée » : nom et participe accordés au nombre.
+const two = (n: number, noun: string, part: string) => `${plural(n, noun)} ${plural(n, part)}`
+
+// Compteurs d'un profil (wm.profile_get, O10 ; M .p-stats) : cartes, différentes, paquets ouverts et batailles gagnées sur jouées en tuiles,
+// puis ventes, échanges et enchères remportées ; le sien (/profile) et celui d'un autre.
+export function StatTiles({ stats }: { stats: ProfileStats }) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat n={formatInt(stats.cards)} label={carteWord(stats.cards)} />
+        <Stat n={formatInt(stats.distinct)} label={plural(stats.distinct, 'différente')} />
+        <Stat n={formatInt(stats.packs_opened)} label={two(stats.packs_opened, 'paquet', 'ouvert')} />
+        <Stat n={`${formatInt(stats.battles_won)} / ${formatInt(stats.battles_played)}`} label={two(stats.battles_won, 'bataille', 'gagnée')} />
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <Stat n={formatInt(stats.sales)} label={plural(stats.sales, 'vente')} />
+        <Stat n={formatInt(stats.trades)} label={plural(stats.trades, 'échange')} />
+        <Stat n={formatInt(stats.auctions_won)} label={two(stats.auctions_won, 'enchère', 'remportée')} />
+      </div>
+    </>
+  )
+}
+
+// Succès récents d'un autre joueur (M .p-succes, profil d'un ami) : les quatre derniers atteints, la médaille faite (Medal de /achievements),
+// le titre et la description du catalogue (typographie à l'affichage, V11) et leur date ; sans réclamation, ce ne sont pas les siens.
+export function RecentAchievements({ list }: { list: RecentAchievement[] }) {
+  if (!list.length) return <p className="text-sm text-[var(--color-foreground)]/70">Aucun succès pour l&apos;instant.</p>
+  return (
+    <ul className="divide-y divide-[var(--color-border)]">
+      {list.map((a) => (
+        <li key={a.id} className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 py-2.5">
+          <Medal icon={Trophy} look="done" compact />
+          <div className="min-w-0">
+            <p className="text-sm leading-tight font-bold wrap-anywhere">{frenchSpaces(a.title)}</p>
+            <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/70 wrap-anywhere">
+              {frenchSpaces(a.description)} · <time dateTime={a.unlocked_at}>{formatAgo(a.unlocked_at)}</time>
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

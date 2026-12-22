@@ -34,6 +34,12 @@ const Dashboard = z.strictObject({
   purchases_on_deleted_list: z.array(z.strictObject({
     session_id: z.string(), user_id: z.uuid(), item: z.enum(['pro_monthly', 'wb_2500']), amount: z.int(), currency: z.string(), created_at: Iso,
   })),
+  // File des messages de contact (2490, O10) : les 20 plus anciens ouverts, l'adresse de l'auteur pour lui répondre.
+  contact_open: count,
+  contact_messages: z.array(z.strictObject({
+    id: z.uuid(), subject: z.enum(['game', 'bug', 'billing', 'data']), body: z.string(), created_at: Iso, user_id: z.uuid(), username: z.string(),
+    email: z.string().nullable(),
+  })),
 })
 const AuditRow = z.strictObject({
   id: z.int().positive(), staff_id: z.uuid().nullable(), staff_username: z.string().nullable(), action: z.string(), target_type: z.string(),
@@ -482,6 +488,26 @@ export const adminOps: RouteSpec[] = [
       },
     },
   ], { status: 'resolved', reason: REASON }),
+  // File des messages de contact (O10) : un message envoyé par /api/contact, lu au tableau de bord, traité avec motif et audit.
+  spec('POST', '/contact/{messageId}/done', [
+    {
+      name: 'message envoyé → dans contact_messages du tableau de bord (adresse de l\'auteur) ; traité → { ok: true }, hors file, audité ; '
+        + 'rejoué → { ok: true } ; inconnu → 404 « Message introuvable »',
+      run: async (env) => {
+        const mod = staffOf(env, 'moderator')
+        const author = player(env)
+        const sent = await send(env, 'POST', '/api/contact', author.uid, { subject: 'data', body: 'Mes données, s\'il te plaît.' }, idem())
+        const { id } = (await sent.json()) as { id: string }
+        const row = (await ok(await get(env, '/dashboard', mod.uid), Dashboard)).contact_messages.find((m) => m.id === id)
+        assert.deepEqual(row && [row.user_id, row.username, row.email, row.subject], [author.uid, author.username, `${author.uid}@test.local`, 'data'])
+        await ok(await post(env, `/contact/${id}/done`, mod.uid, NO_BODY), Ok)
+        await ok(await post(env, `/contact/${id}/done`, mod.uid, NO_BODY), Ok)
+        assert.ok(!(await ok(await get(env, '/dashboard', mod.uid), Dashboard)).contact_messages.some((m) => m.id === id))
+        assert.equal(sql(env, `select count(*) from wm.staff_actions where action = 'contact_done' and payload ->> 'message_id' = :'i'`, { i: id }), '1')
+        await refused(await post(env, `/contact/${randomUUID()}/done`, mod.uid, NO_BODY), 404, 'Message introuvable')
+      },
+    },
+  ], NO_BODY),
   spec('GET', '/image-reports', [
     {
       name: 'carte signalée par 3 joueurs → ImageReportRow strict en tête',

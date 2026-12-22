@@ -2,7 +2,7 @@
 
 import { ArrowRight, ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Card, type CardFace } from '@/components/card/Card'
 import { MINI_FILL } from '@/components/card/sizes'
 import { CardBack } from '@/components/card/CardBack'
@@ -12,6 +12,7 @@ import { Badge, RarityCount } from '@/components/ui/Badge'
 import { ghostSm, line, play, playAgain } from '@/components/ui/button'
 import { NIV, TIMING, ceremonyClass } from '@/lib/aura'
 import { cartes, formatInt, plural } from '@/lib/format'
+import { useReducedMotion } from '@/lib/prefs'
 import { rarityOf, rarityTally, threshold, type RarityCode } from '@/lib/rarity'
 import { playFlip, playLegendary } from '@/lib/sounds'
 
@@ -31,14 +32,6 @@ export type CardInPack = CardFace & {
 
 const SWIPE_PX = 80 // seuil du balayage (D§8.5)
 const TIER: Partial<Record<RarityCode, string>> = { SR: 'sr', UR: 'ur', L: 'l' }
-
-const REDUCE = '(prefers-reduced-motion: reduce)'
-function onMotionChange(cb: () => void) {
-  const query = matchMedia(REDUCE)
-  query.addEventListener('change', cb)
-  return () => query.removeEventListener('change', cb)
-}
-const useReducedMotion = () => useSyncExternalStore(onMotionChange, () => matchMedia(REDUCE).matches, () => false)
 
 const spoken = (c: CardInPack) =>
   `${c.wikipedia_title}, ${rarityOf(c.rarity).label}${c.is_shiny ? ', Brillante' : ''}${c.is_new ? ', Nouvelle' : ''}`

@@ -1,8 +1,8 @@
 'use client'
 
-import { Check, EyeOff, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, type LucideIcon } from 'lucide-react'
+import { Check, EyeOff, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, Wind, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/auth/Field'
 import { useHydrated } from '@/components/auth/Submit'
 import { Contact } from '@/components/settings/Contact'
@@ -28,7 +28,7 @@ import { ok, save } from './form'
 import { ProfileSection } from './profile-section'
 import { PushSection } from './push-section'
 
-type Prefs = { sounds: boolean; hide_sensitive: boolean; is_public: boolean }
+type Prefs = { sounds: boolean; hide_sensitive: boolean; is_public: boolean; reduce_motion: boolean }
 type Key = keyof Prefs
 
 // Dans l'ordre de la maquette (M parametres.html) ; libellés et aides de l'app (J4). « Profil public » : la seule case de la visibilité.
@@ -36,22 +36,25 @@ const TOGGLES: [Key, string, string, LucideIcon][] = [
   ['hide_sensitive', 'Masquer les images sensibles', 'Une image signalée comme sensible laisse place à l\'emblème du jeu.', EyeOff],
   ['is_public', 'Profil public', 'Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.', Globe],
   ['sounds', 'Sons', 'Ouverture des paquets et révélation des cartes.', Volume2],
+  // O10 : appliquée à tout le jeu par la classe reduce-motion de html (lib/prefs.ts), en plus de la préférence de l'appareil.
+  ['reduce_motion', 'Réduire les animations', 'Cartes et révélations sans mouvement, en plus du réglage de ton appareil.', Wind],
 ]
 const PREF_FAILED = 'Ta préférence n\'a pas pu être enregistrée.'
 
-// Adresse de la session (lecture locale de son cookie, sans réseau) : le bloc « Compte ».
-type Account = { email: string; verified: boolean }
+// Adresse du compte relue chez GoTrue (getUser : auth.users, l'adresse confirmée, et la nouvelle en attente de ses liens) : le bloc
+// « Compte ». La session locale garde l'ancienne adresse jusqu'à son renouvellement.
+type Account = { email: string; verified: boolean; pending: string | null }
 
 const LIST = Object.values(SECTIONS)
 
 // /settings (R§2.2 « Général », E11, M parametres.html) : sommaire, puis profil, compte, notifications, préférences, abonnement, contact,
 // déconnexion et compte. Page jamais capturée (D§8.5) : chaque section a ses états de chargement, d'échec avec « Réessayer » et
-// d'enregistrement ; une section en échec ne bloque pas les autres. contact : l'adresse de l'éditeur (lib/legal.ts, lue au serveur).
-export function SettingsClient({ contact }: { contact: string }) {
+// d'enregistrement ; une section en échec ne bloque pas les autres.
+export function SettingsClient() {
   // Pseudo lu par la section « Profil » : la confirmation de la suppression du compte.
   const [name, setName] = useState<string | null>(null)
-  // undefined : en lecture ; null : sans adresse (session sans courriel, ou lecture en échec : rien à montrer).
-  const [account, setAccount] = useState<Account | null>()
+  // undefined : en lecture ; null : compte sans adresse ; false : lecture en échec (GoTrue injoignable ou réponse illisible).
+  const [account, setAccount] = useState<Account | null | false>()
   // null : en lecture ; false : lecture en échec.
   const [prefs, setPrefsView] = useState<Prefs | null | false>(null)
   const [prefError, setPrefError] = useState<string | null>(null)
@@ -63,10 +66,9 @@ export function SettingsClient({ contact }: { contact: string }) {
   const prefsGen = useRef(0)
 
   const loadAccount = () => {
-    createBrowserSupabase().auth.getSession().then(({ data }) => {
-      const user = data.session?.user
-      setAccount(user?.email ? { email: user.email, verified: !!user.email_confirmed_at } : null)
-    }, () => setAccount(null))
+    createBrowserSupabase().auth.getUser().then(({ data: { user }, error }) => {
+      setAccount(error ? false : user?.email ? { email: user.email, verified: !!user.email_confirmed_at, pending: user.new_email ?? null } : null)
+    }, () => setAccount(false))
   }
   const loadPrefs = () => {
     const g = prefsGen.current
@@ -74,7 +76,7 @@ export function SettingsClient({ contact }: { contact: string }) {
       (p) => {
         if (g !== prefsGen.current) return
         confirmed.current = p
-        setPrefs({ sounds: p.sounds, hideSensitive: p.hide_sensitive })
+        setPrefs({ sounds: p.sounds, hideSensitive: p.hide_sensitive, reduceMotion: p.reduce_motion })
         setPrefsView(p)
       },
       () => { if (g === prefsGen.current) setPrefsView(false) },
@@ -93,7 +95,7 @@ export function SettingsClient({ contact }: { contact: string }) {
   // Seule la clé k : la réponse d'un autre interrupteur, partie avant, n'écrase pas une valeur plus fraîche.
   const settle = (k: Key, v: boolean) => {
     confirmed.current = { ...(confirmed.current as Prefs), [k]: v }
-    setPrefs({ sounds: confirmed.current.sounds, hideSensitive: confirmed.current.hide_sensitive })
+    setPrefs({ sounds: confirmed.current.sounds, hideSensitive: confirmed.current.hide_sensitive, reduceMotion: confirmed.current.reduce_motion })
   }
 
   // Refus : le message du serveur, ou valeur que le serveur n'a pas retenue : le message connu. Issue inconnue (réseau, ≥ 500, 2xx
@@ -134,12 +136,37 @@ export function SettingsClient({ contact }: { contact: string }) {
 
         <Section {...SECTIONS.account} ready={account !== undefined}>
           <div className="divide-y divide-[var(--color-border)]">
+            {account === false && (
+              <ReadError onRetry={() => {
+                document.getElementById(SECTIONS.account.id)?.focus()
+                setAccount(undefined)
+                loadAccount()
+              }}>Ton adresse courriel n&apos;a pas pu être chargée.</ReadError>
+            )}
             {account && (
-              <PrefRow
-                icon={Mail}
-                title={<>Adresse courriel{account.verified && <Badge tone="accent"><Check aria-hidden="true" />Vérifiée</Badge>}</>}
-                hint={<span className="wrap-anywhere">{account.email}</span>}
-              />
+              // « Modifier » (O10), replié comme « Changer » : la nouvelle adresse ne remplace l'actuelle qu'à l'ouverture de ses liens.
+              <details>
+                <PrefRow
+                  as="summary"
+                  icon={Mail}
+                  title={<>Adresse courriel{account.verified && <Badge tone="accent"><Check aria-hidden="true" />Vérifiée</Badge>}</>}
+                  hint={(
+                    <>
+                      <span className="block wrap-anywhere">{account.email}</span>
+                      {account.pending && <span className="block wrap-anywhere">{`En attente de confirmation\u00a0: ${account.pending}`}</span>}
+                    </>
+                  )}
+                  wide
+                >
+                  <span className={line}>
+                    <Pencil aria-hidden="true" className="size-4 shrink-0" />
+                    Modifier
+                  </span>
+                </PrefRow>
+                <div className="pb-4 md:pl-[54px]">
+                  <EmailForm onSent={loadAccount} />
+                </div>
+              </details>
             )}
             {/* Replié sous « Changer » (M) : <details>, qui s'ouvre aussi sans JavaScript. */}
             <details>
@@ -192,7 +219,7 @@ export function SettingsClient({ contact }: { contact: string }) {
 
         <Subscription />
 
-        <Contact to={contact} />
+        <Contact />
 
         <Section {...SECTIONS.session}>
           <div className="divide-y divide-[var(--color-border)]">
@@ -228,6 +255,45 @@ function Sommaire() {
         ))}
       </div>
     </nav>
+  )
+}
+
+const EMAIL_FAILED = 'Le changement d\'adresse n\'a pas pu être demandé.'
+
+// Nouvelle adresse (POST /api/account/email, O10) : GoTrue envoie les liens de confirmation ; l'adresse affichée ne change qu'à leur
+// ouverture (relue par onSent : la nouvelle s'affiche « en attente »).
+function EmailForm({ onSent }: { onSent: () => void }) {
+  const id = useId()
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState('')
+  const [pending, setPending] = useState(false)
+  const hydrated = useHydrated()
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (pending) return
+    const form = e.currentTarget
+    const email = String(new FormData(form).get(id)).trim()
+    setError(null)
+    setDone('')
+    setPending(true)
+    try {
+      await api('/api/account/email', { method: 'POST', body: JSON.stringify({ email }) })
+      form.reset()
+      setDone(`Lien envoyé à ${email}\u00a0: ouvre-le, ainsi que celui reçu à ton adresse actuelle, pour confirmer le changement.`)
+      onSent()
+    } catch (err) {
+      setError(userMessage(err, unsure(err) ? UNSURE : EMAIL_FAILED))
+    }
+    setPending(false)
+  }
+
+  return (
+    <form method="post" onSubmit={submit} className="flex flex-col gap-4 md:max-w-md">
+      <Field id={id} label="Nouvelle adresse courriel" type="email" autoComplete="email" maxLength={254} error={error} />
+      <button type="submit" disabled={!hydrated} aria-disabled={pending} className={save}>Envoyer le lien de confirmation</button>
+      <p role="status" className={ok}>{done}</p>
+    </form>
   )
 }
 

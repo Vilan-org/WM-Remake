@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send, Tags } from '../users.ts'
+import { api, failed, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (B2) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual. pro et guild du profil entier et
@@ -13,11 +13,18 @@ const Profile = z.strictObject({
 })
 // Profil privé lu par un tiers : sans bio, ni pro ni guild (M4b-5, O9).
 const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true })
+// Statistiques, rang au classement des victoires de la semaine et quatre derniers succès atteints d'une vue entière (2490, O10) ; nuls
+// pour une vue réduite. Ids des succès : md5 du catalogue (z.guid).
+const n = z.int().min(0)
+const Stats = z.strictObject({ cards: n, distinct: n, packs_opened: n, battles_won: n, battles_played: n, sales: n, trades: n, auctions_won: n })
+const Recent = z.strictObject({ id: z.guid(), title: z.string(), description: z.string(), unlocked_at: Iso })
 const ProfileResponse = z.strictObject({
   profile: Profile, isOwn: z.boolean(), isFriend: z.boolean(),
   friendship: z.strictObject({ id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid(), created_at: Iso }).nullable(),
+  stats: Stats, rank: z.int().min(1).nullable(), recent_achievements: z.array(Recent).max(4),
 })
-const ReducedResponse = ProfileResponse.extend({ profile: ProfileReduced })
+const ReducedResponse = ProfileResponse.extend({ profile: ProfileReduced, stats: z.null(), rank: z.null(), recent_achievements: z.null() })
+const NO_STATS = { cards: 0, distinct: 0, packs_opened: 0, battles_won: 0, battles_played: 0, sales: 0, trades: 0, auctions_won: 0 }
 // Copie d'un autre joueur (B2) : card est l'objet card de wm.my_collection (1700_wm_trade_core.sql:58-60).
 const Card = z.strictObject({
   id: z.uuid(), wikipedia_title: z.string(), rarity: Rarity, category: z.string().nullable(), atk: z.int(), def: z.int(),
@@ -67,7 +74,7 @@ export const profileGet: RouteSpec = {
         const r = await ok(await api(env, at(me.username), { uid: me.uid }), ProfileResponse)
         assert.deepEqual(r, {
           profile: { id: me.uid, username: me.username, avatar_url: null, bio: null, is_public: true, created_at: r.profile.created_at, pro: false, guild: null },
-          isOwn: true, isFriend: false, friendship: null,
+          isOwn: true, isFriend: false, friendship: null, stats: NO_STATS, rank: null, recent_achievements: [],
         })
       },
     },
@@ -78,7 +85,7 @@ export const profileGet: RouteSpec = {
         const r = await ok(await api(env, at(owner.username), { uid: player(env).uid }), ReducedResponse)
         assert.deepEqual(r, {
           profile: { id: owner.uid, username: owner.username, avatar_url: null, is_public: false, created_at: r.profile.created_at },
-          isOwn: false, isFriend: false, friendship: null,
+          isOwn: false, isFriend: false, friendship: null, stats: null, rank: null, recent_achievements: null,
         })
       },
     },
@@ -92,6 +99,7 @@ export const profileGet: RouteSpec = {
           profile: { id: owner.uid, username: owner.username, avatar_url: null, bio: 'Bio privée', is_public: false, created_at: r.profile.created_at,
             pro: false, guild: null },
           isOwn: false, isFriend: true, friendship: { id, status: 'accepted', requester_id: owner.uid, created_at: r.friendship!.created_at },
+          stats: NO_STATS, rank: null, recent_achievements: [],
         })
         assert.equal(Date.parse(r.friendship!.created_at), Date.parse(sql(env, `select created_at from public.friendships where id = :'id'`, { id })))
       },
@@ -104,6 +112,22 @@ export const profileGet: RouteSpec = {
         const g = sql(env, `select wm.guild_create(:'u', 'O9 ' || substr(gen_random_uuid()::text, 1, 8)) -> 'guild' ->> 'id'`, { u: owner.uid })
         const r = await ok(await api(env, at(owner.username), { uid: player(env).uid }), ProfileResponse)
         assert.deepEqual([r.profile.pro, r.profile.guild], [true, { id: g, name: sql(env, `select name from public.guilds where id = :'g'`, { g }) }])
+      },
+    },
+    {
+      name: 'profil public lu par un inconnu → stats (cartes, paquets ouverts…), succès récents du plus récent, quatre au plus (2490, O10)',
+      run: async (env) => {
+        const owner = player(env)
+        imageCopy(env, owner.uid)
+        imageCopy(env, owner.uid)
+        sql(env, `update wm.user_stats set packs_opened = 3 where user_id = :'u';
+insert into public.user_achievements (user_id, achievement_id, unlocked_at)
+select :'u', id, now() - row_number() over (order by sort_order, id) * interval '1 minute' from public.achievements order by sort_order, id limit 5`,
+        { u: owner.uid })
+        const r = await ok(await api(env, at(owner.username), { uid: player(env).uid }), ProfileResponse)
+        assert.deepEqual(r.stats, { ...NO_STATS, cards: 2, distinct: 2, packs_opened: 3 })
+        const first = sql(env, `select a.title from public.achievements a order by sort_order, id limit 1`)
+        assert.deepEqual([r.recent_achievements.length, r.recent_achievements[0].title, r.rank], [4, first, null])
       },
     },
     {
@@ -317,4 +341,42 @@ export const showcaseDelete: RouteSpec = {
   ],
 }
 
-export const profile: RouteSpec[] = [profileGet, profilePatch, profileShowcase, showcaseGet, showcasePut, showcaseDelete]
+// POST /api/showcase (wm.showcase_set_all, O10) : la vitrine entière en une écriture, les emplacements absents vidés.
+export const showcaseSetAll: RouteSpec = {
+  method: 'POST',
+  path: '/api/showcase',
+  source: 'M6c 25 (O10)',
+  confidence: 'ajouté',
+  cases: [
+    noSession('POST', '/api/showcase'),
+    {
+      name: '{ slots: [3 → a, 0 → b] } → la réponse de PUT ; puis { slots: [1 → c] } → seul l\'emplacement 1 ; { slots: [] } → vidée',
+      run: async (env) => {
+        const { uid } = player(env)
+        const [a, b, c] = [imageCopy(env, uid), imageCopy(env, uid), imageCopy(env, uid)]
+        const all = (slots: unknown, headers = idem()) => send(env, 'POST', '/api/showcase', uid, { slots }, headers)
+        const r = await ok(await all([{ position: 3, user_card_id: a }, { position: 0, user_card_id: b }]), MyShowcase)
+        assert.deepEqual(r.showcase.map((s) => [s.position, s.user_card_id]), [[0, b], [3, a]])
+        assert.deepEqual(await ok(await api(env, '/api/showcase', { uid }), MyShowcase), r)
+        await ok(await all([{ position: 1, user_card_id: c }]), MyShowcase)
+        assert.equal(slots(env, uid), `1:${c}`)
+        assert.deepEqual(await ok(await all([]), MyShowcase), EMPTY)
+      },
+    },
+    {
+      name: 'copie en double → 400 « Cette carte est déjà dans ta vitrine » ; copie d\'un autre → 403 ; 5 emplacements → 400 ; rien d\'écrit',
+      run: async (env) => {
+        const [me, other] = [player(env), player(env)]
+        const a = imageCopy(env, me.uid)
+        const all = (slots: unknown) => send(env, 'POST', '/api/showcase', me.uid, { slots }, idem())
+        await refused(await all([{ position: 0, user_card_id: a }, { position: 1, user_card_id: a }]), 400,
+          'Cette carte est déjà dans ta vitrine', 'invalid_request')
+        await refused(await all([{ position: 0, user_card_id: imageCopy(env, other.uid) }]), 403, 'Vous ne possédez pas cette carte', '42501')
+        await failed(await all([0, 1, 2, 3, 0].map((position) => ({ position, user_card_id: a }))), 400, 'invalid_request')
+        assert.equal(slots(env, me.uid), '')
+      },
+    },
+  ],
+}
+
+export const profile: RouteSpec[] = [profileGet, profilePatch, profileShowcase, showcaseGet, showcasePut, showcaseDelete, showcaseSetAll]

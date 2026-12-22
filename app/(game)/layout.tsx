@@ -6,6 +6,7 @@ import { Bell } from '@/components/shell/Bell'
 import { BottomBar } from '@/components/shell/BottomBar'
 import { Footer } from '@/components/shell/Footer'
 import { Logo } from '@/components/shell/Logo'
+import { PrefsSync } from '@/components/shell/PrefsSync'
 import { Sidebar } from '@/components/shell/Sidebar'
 import { SkipLink } from '@/components/shell/SkipLink'
 import { ShopProvider } from '@/components/shop/ShopProvider'
@@ -37,6 +38,7 @@ export default function GameLayout({ children }: { children: ReactNode }) {
           <Footer />
         </main>
         <AchievementsSync />
+        <PrefsSync />
         <BottomBar />
       </div>
     </ShopProvider>

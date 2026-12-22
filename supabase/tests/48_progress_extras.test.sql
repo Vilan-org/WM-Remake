@@ -69,6 +69,7 @@ select pg_temp.inv('début de 48');
 \ir ../migrations/2470_wm_progress_extras.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit guild_board_me : « ta part » lue des statistiques par membre (wm.guild_member_scores).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ declare fs text[] := array['achievements_check', 'achievements_progress', 'guild_board_me', 'guild_leaderboard', 'guild_week_values',
   'leaderboard_me']; begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
@@ -146,9 +147,8 @@ do $$ declare u uuid := pg_temp.player('NotifA'); r jsonb; n int; d jsonb; begin
   assert (pg_temp.err(format('select wm.achievements_check(%L)', u)) ->> 'status')::int = 429, '429';
   assert (select count(*) from public.notifications where user_id = u) = 3
     and not exists (select from public.user_achievements where user_id = u and achievement_id = md5('wm-ach:cards_50')::uuid), '429 sans écriture';
-  -- Jamais poussée : hors de push_types, refusée par les préférences, aucune ligne d'outbox.
-  assert not ((select value from wm.config where key = 'push_types') ? 'achievement_unlocked'), 'hors de push_types';
-  assert (pg_temp.err(format('select wm.notification_prefs_set(%L, array[''achievement_unlocked''])', u)) ->> 'status')::int = 400, 'préférence refusée';
+  -- Poussée seulement sur demande : dans push_types depuis 2490 (O10, famille « Succès »), le joueur ne l'a pas choisie, aucune ligne d'outbox.
+  assert (select value from wm.config where key = 'push_types') ? 'achievement_unlocked', 'dans push_types (2490)';
   assert not exists (select from wm.push_outbox o join public.notifications n on n.id = o.notification_id where n.user_id = u), 'aucun push';
   perform pg_temp.inv('notifications');
 end $$;

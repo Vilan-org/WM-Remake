@@ -4,7 +4,8 @@ import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { api, failed, Iso, makeUser, noSession, ok, psql } from '../users.ts'
 
-const Prefs = z.strictObject({ sounds: z.boolean(), hide_sensitive: z.boolean(), is_public: z.boolean() })
+// reduce_motion : « Réduire les animations » (2490, O10).
+const Prefs = z.strictObject({ sounds: z.boolean(), hide_sensitive: z.boolean(), is_public: z.boolean(), reduce_motion: z.boolean() })
 const post = (env: ContractEnv, path: string, uid: string, body: unknown) => api(env, path, { method: 'POST', uid, body })
 
 export const usernameAvailable: RouteSpec = {
@@ -76,10 +77,11 @@ export const getPreferences: RouteSpec = {
   cases: [
     noSession('GET', '/api/settings/preferences'),
     {
-      name: 'nouveau joueur → défauts { sounds: true, hide_sensitive: true, is_public: true }',
+      name: 'nouveau joueur → défauts { sounds: true, hide_sensitive: true, is_public: true, reduce_motion: false }',
       run: async (env) => {
         const { uid } = makeUser(env.backend.databaseUrl)
-        assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs), { sounds: true, hide_sensitive: true, is_public: true })
+        assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs),
+          { sounds: true, hide_sensitive: true, is_public: true, reduce_motion: false })
       },
     },
   ],
@@ -97,10 +99,22 @@ export const setPreferences: RouteSpec = {
       run: async (env) => {
         const { uid } = makeUser(env.backend.databaseUrl)
         assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { sounds: false }), Prefs),
-          { sounds: false, hide_sensitive: true, is_public: true })
-        const expected = { sounds: false, hide_sensitive: true, is_public: false }
+          { sounds: false, hide_sensitive: true, is_public: true, reduce_motion: false })
+        const expected = { sounds: false, hide_sensitive: true, is_public: false, reduce_motion: false }
         assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { is_public: false }), Prefs), expected)
         assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs), expected)
+      },
+    },
+    {
+      name: '{ reduce_motion: true } seul (wm.set_pref, O10) → relu par GET ; avec sounds → les deux écrits ; { reduce_motion: 1 } → 400',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        const on = { sounds: true, hide_sensitive: true, is_public: true, reduce_motion: true }
+        assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { reduce_motion: true }), Prefs), on)
+        assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs), on)
+        assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { reduce_motion: false, sounds: false }), Prefs),
+          { ...on, sounds: false, reduce_motion: false })
+        await failed(await post(env, '/api/settings/preferences', uid, { reduce_motion: 1 }), 400, 'invalid_request')
       },
     },
     {

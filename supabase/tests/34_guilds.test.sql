@@ -65,6 +65,7 @@ update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 \ir ../migrations/2440_wm_daily_quests.sql
 -- Puis 2480 (Task 24, O9), qui redéfinit guild_score_add (statistiques par membre) et account_export (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;
