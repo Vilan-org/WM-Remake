@@ -15,13 +15,13 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { ProBadge } from '@/components/ui/ProBadge'
 import { dangerLine, flat, iconLine, line, lineSm, okLine, quiet } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { PlayerName } from '@/components/ui/PlayerName'
 import { rule, RuleList, type Rule } from '@/components/ui/RuleList'
 import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
@@ -46,8 +46,6 @@ const LAYOUT = "grid grid-cols-[minmax(0,1fr)] items-start gap-6 max-md:gap-4 [g
 // Une ligne (M .row) : qui, puis ses actions ; au téléphone, les actions d'une demande passent dessous, alignées sur le pseudo (M .dem .acts).
 const ROW = 'relative flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 py-2.5'
 const ACTS = 'flex gap-2 max-md:w-full max-md:pl-[50px] max-md:[&>*]:flex-1 max-md:[&>*]:justify-center'
-// Un pseudo de 24 caractères sans coupure passe à la ligne au lieu d'élargir la page (360 px).
-const who = 'min-w-0 font-semibold wrap-anywhere'
 // Élément du menu « … » (M .ami-menu a) : flat sur toute la largeur ; dangerItem : « Retirer de mes amis », en rouge.
 const ITEM = 'flex w-full gap-2.5 rounded-[10px] text-left [&_svg]:size-[18px] [&_svg]:shrink-0'
 const plainItem = flat(`${ITEM} [&_svg]:text-[var(--color-foreground)]/60`)
@@ -543,16 +541,7 @@ function Who({ p, desc, children }: { p: Player; desc: string; children?: string
 // Pseudo (l'id `desc`), sa pastille PRO, puis la ligne d'état et sa guilde (M .row .who small : « En ligne · Les Notes de bas de page » ;
 // sans présence, Task 26) quand le serveur les montre (wm.player_tags : ami, ou profil public).
 function Name({ p, desc, children }: { p: Player; desc: string; children?: string | null | false }) {
-  const sub = [children, p.guild?.name].filter(Boolean)
-  return (
-    <span className="grid min-w-0">
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <b id={desc} className={who}>{p.username}</b>
-        {p.pro && <ProBadge />}
-      </span>
-      {sub.length > 0 && <small className="text-[13px] text-[var(--color-foreground)]/70 wrap-anywhere">{sub.join(' · ')}</small>}
-    </span>
-  )
+  return <PlayerName p={p} id={desc} sub={[children, p.guild?.name].filter(Boolean).join(' · ')} />
 }
 
 // Une section dans son panneau : son titre (et « Tout accepter »), ses lignes, ou son état vide focalisable quand une ligne disparaît.

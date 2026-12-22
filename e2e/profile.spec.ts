@@ -816,7 +816,7 @@ test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autr
   await expect(page.locator('main').getByText('Cette section arrive bientôt.')).toHaveCount(0)
 })
 
-test('/profile, sa guilde (O9) : son nom dans la méta du héros, en lien vers /guild ; lecture de la guilde en échec : rien, la page prête', async ({ page, login }) => {
+test('/profile, sa guilde (O9) : son nom dans la méta du héros, en lien vers /guild ; lecture de la guilde en échec (500, 200 illisible) : rien, la page prête', async ({ page, login }) => {
   const me = await viewer(login)
   const name = `Guilde ${randomUUID().slice(0, 8)}`
   const guild = makeGuild(me, [], name)
@@ -824,11 +824,13 @@ test('/profile, sa guilde (O9) : son nom dans la méta du héros, en lien vers /
     await edit(page)
     const hero = region(page, me.username)
     await expect(hero.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/guild')
-    await routeOnce(page, '**/api/guilds', (r) => r.fulfill({ status: 500 }))
-    await edit(page)
-    await expect(hero.getByRole('link', { name: 'Profil public' })).toBeVisible()
-    await expect(hero.getByText(name, { exact: true })).toHaveCount(0)
-    await expect(hero.getByText('Sans guilde', { exact: true })).toHaveCount(0)
+    for (const [label, reply] of FAILS) {
+      await routeOnce(page, '**/api/guilds', (r) => r.fulfill(reply))
+      await edit(page)
+      await expect(hero.getByRole('link', { name: 'Profil public' }), label).toBeVisible()
+      await expect(hero.getByText(name, { exact: true }), label).toHaveCount(0)
+      await expect(hero.getByText('Sans guilde', { exact: true }), label).toHaveCount(0)
+    }
   } finally {
     sql(`delete from public.guilds where id = :'g'`, { g: guild })
   }

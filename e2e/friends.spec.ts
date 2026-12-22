@@ -128,8 +128,8 @@ test('PRO et guilde des joueurs (O9) : un ami PRO dans une guilde → la pastill
   sql(`update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
   befriend(friend, me)
   ask(shy, me)
-  const g = `Guilde ${randomUUID().slice(0, 8)}`
-  const guild = makeGuild(friend, [], g)
+  const [g, h] = [`Guilde ${randomUUID().slice(0, 8)}`, `Guilde ${randomUUID().slice(0, 8)}`]
+  const guilds = [makeGuild(friend, [], g), makeGuild(shy, [], h)]
   try {
     await open(page)
     const row = section(page, 'Amis').getByRole('listitem').filter({ hasText: friend.username })
@@ -138,9 +138,10 @@ test('PRO et guilde des joueurs (O9) : un ami PRO dans une guilde → la pastill
     await tab(page, 'Demandes').click()
     const asked = section(page, 'Demandes reçues').getByRole('listitem').filter({ hasText: shy.username })
     await expect(asked).toContainText('Demande reçue')
+    await expect(asked).not.toContainText(h)
     await expect(asked.getByText('PRO', { exact: true })).toHaveCount(0)
   } finally {
-    sql(`delete from public.guilds where id = :'g'`, { g: guild })
+    for (const id of guilds) sql(`delete from public.guilds where id = :'g'`, { g: id })
   }
 })
 

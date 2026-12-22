@@ -74,11 +74,11 @@ select pg_temp.inv('début de 49');
 -- fonctions neuves et redéfinies, aucun droit hors service_role, table fermée, trigger G1.
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2480_wm_social_extras.sql
-do $$ declare fs text[] := array['account_export', 'chat_conversations', 'friendship_json', 'guild_board_me', 'guild_get', 'guild_member_scores_forget',
+do $$ declare fs text[] := array['account_export', 'chat_conversations', 'check_invariants', 'friendship_json', 'guild_board_me', 'guild_get', 'guild_member_scores_forget',
   'guild_members', 'guild_score_add', 'guild_week_members', 'leaderboard_top', 'player_tags', 'profile_get', 'profile_json']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname = any (fs) and proconfig = array['search_path=""'])
-    = array['account_export:t:v', 'chat_conversations:t:s', 'friendship_json:t:s', 'guild_board_me:t:s', 'guild_get:t:s',
+    = array['account_export:t:v', 'chat_conversations:t:s', 'check_invariants:t:v', 'friendship_json:t:s', 'guild_board_me:t:s', 'guild_get:t:s',
       'guild_member_scores_forget:t:v', 'guild_members:t:s', 'guild_score_add:t:v', 'guild_week_members:t:s', 'leaderboard_top:t:s',
       'player_tags:t:s', 'profile_get:t:s', 'profile_json:t:s'], 'réglages des fonctions';
   assert not exists (select from pg_proc p where p.pronamespace = 'wm'::regnamespace and p.proname = any (fs)
@@ -250,9 +250,13 @@ do $$ declare a uuid := pg_temp.player('ChxA'); b uuid := pg_temp.player('ChxB')
 end $$;
 
 -- Semaine en cours au déploiement (rejeu de 2480) : une ligne manquante est relue des sources (victoires finies depuis l'entrée dans la
--- guilde ou le lundi, ventes réglées) ; une ligne déjà là reste telle quelle.
+-- guilde ou le lundi, ventes réglées ; une victoire créditée de 0 point, barème à 0, ne compte pas, comme dans guild_score_add) ; une ligne
+-- déjà là reste telle quelle.
 create temp table backfill as select g.id g, (select id from public.profiles where username = 'MsxChef') l,
   (select id from public.profiles where username = 'WmxK6') k from public.guilds g where g.name = 'Guilde MsxChef';
+update wm.config set value = jsonb_set(value, '{guild_points_win}', '0') where key = 'battle';
+select pg_temp.win(l, k) from backfill;
+update wm.config set value = jsonb_set(value, '{guild_points_win}', '500') where key = 'battle';
 delete from wm.guild_member_scores where user_id = (select l from backfill) and week_start = wm.week_start(now());
 update wm.guild_member_scores set wins = 9 where user_id = (select k from backfill) and week_start = wm.week_start(now());
 \ir ../migrations/2480_wm_social_extras.sql
@@ -272,6 +276,12 @@ do $$ declare b uuid := (select id from public.profiles where username = 'MsxB')
   perform wm.account_delete(b, 'MsxB');
   assert not exists (select from wm.guild_member_scores where user_id = b), 'statistiques gardées par la pierre tombale';
   perform pg_temp.inv('après la suppression');
+  -- Garde-fou de check_invariants : une ligne écrite après la pierre tombale (le trigger ne joue plus) est signalée, une fois par joueur.
+  insert into wm.guild_member_scores (guild_id, week_start, user_id, wins, score_battles, score_wb)
+  select id, wm.week_start(now()) - w * interval '1 week', b, 1, 500, 0 from public.guilds, generate_series(0, 1) w where name = 'Guilde MsxChef';
+  assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', b, 'problem', 'guild_member_scores')),
+    wm.check_invariants()::text;
+  delete from wm.guild_member_scores where user_id = b;
 end $$;
 
 select pg_temp.inv('fin de 49');

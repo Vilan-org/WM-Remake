@@ -217,8 +217,8 @@ test('membres classés par points de la semaine (O9) : rang, victoires, W des en
   const me = await viewer(login)
   const [a, b] = [player({ pro: true }), player()]
   weekOf(makeGuild(me, [a, b]), me, a, b)
-  // Bureau large : le tableau a la place des colonnes des statistiques (dès 44rem de large).
-  await page.setViewportSize({ width: 1600, height: 900 })
+  // Bureau large : le tableau a la place des colonnes des statistiques (dès 40rem de large, 60rem avec la colonne « Gérer » du chef).
+  await page.setViewportSize({ width: 1920, height: 900 })
   await openTab(page)
   await expect(panel(page).getByRole('columnheader')).toHaveText(['Rang', 'Membre', 'Victoires', 'W enchères', 'Karma', 'Points', 'Gérer'])
   await expect(memberRows(page)).toHaveCount(3)
@@ -239,6 +239,11 @@ test('membres classés par points de la semaine (O9) : rang, victoires, W des en
   await expect(cells(me).nth(5)).toHaveText('0 pts')
   // Téléphone (et tableau étroit) : les colonnes des statistiques passent sous le pseudo, sans défilement horizontal.
   await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeHidden()
+  // 1 440 px (M, vue du chef) : « Nommer chef » et « Exclure » avec leur libellé ; les statistiques sous le pseudo.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(panel(page).getByRole('columnheader')).toHaveText(['Rang', 'Membre', 'Points', 'Gérer'])
+  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeVisible()
+  for (const label of ['Nommer chef', 'Exclure']) expect((await row(page, b.username).getByText(label, { exact: true }).boundingBox())?.width).toBeGreaterThan(40)
   await page.setViewportSize({ width: 360, height: 780 })
   await expect(cells(b).nth(2)).toBeHidden()
   await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeVisible()
@@ -259,9 +264,25 @@ test('accueil, « Cette semaine » (O9) : les membres qui ont marqué, leur bila
   await expect(week.getByRole('listitem').nth(2)).toHaveAttribute('aria-current', 'true')
   await expect(week.getByRole('listitem').nth(2)).toContainText(`${me.username}`)
   await expect(week.getByRole('listitem').nth(2)).toContainText('0 pts')
+  await expect(week.locator('li[aria-hidden="true"]')).toHaveCount(0)
   await week.getByRole('button', { name: 'Les 3 membres' }).click()
   await expect(page.getByRole('tab', { name: /^Membres/ })).toBeFocused()
   await expect(memberRows(page)).toHaveCount(3)
+})
+
+test('accueil, « Cette semaine » (O9) : sa ligne hors des cinq premiers, après « … » dans la colonne du rang (M), masqué aux lecteurs d\'écran', async ({ page, login }) => {
+  const me = await viewer(login)
+  const others = Array.from({ length: 6 }, () => player())
+  makeGuild(me, others)
+  for (const [i, u] of others.entries()) sql(`select wm.guild_score_add(:'u', 'wb', :'n', now())`, { u: u.uid, n: String(10 * (i + 1)) })
+  await open(page)
+  const week = page.getByRole('region', { name: 'Cette semaine', exact: true })
+  await expect(week.getByRole('listitem')).toHaveCount(6)
+  await expect(week.locator('li').nth(5)).toHaveAttribute('aria-hidden', 'true')
+  await expect(week.locator('li').nth(5)).toHaveText('…')
+  await expect(week.getByRole('listitem').nth(5)).toHaveAttribute('aria-current', 'true')
+  await expect(week.getByRole('listitem').nth(5)).toContainText(me.username)
+  await expect(week.getByRole('listitem').nth(5).locator('> span').first()).toHaveText('7')
 })
 
 test('chef : « Nommer chef » → la pastille passe, plus aucun « Exclure », le h2 focalisé', async ({ page, login }) => {
@@ -760,7 +781,12 @@ test('classement : « Saison S53 », la ligne de sa guilde en aria-current ; rel
   let reads = 0
   page.on('request', (r) => { if (isBoard(r)) reads++ })
   await page.clock.install()
-  await routeOnce(page, '**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g) }))
+  // Horloge arrêtée à la première lecture (servie ici) : la relecture se compte de là, quelle que soit la durée du reste du chargement (la
+  // laisser couler faisait dépendre le test du temps réel passé avant runFor).
+  await routeOnce(page, '**/api/guilds/leaderboard', async (r) => {
+    await page.clock.pauseAt(Date.now() + 100)
+    await r.fulfill({ json: boardBody(g) })
+  })
   await goBoard(page)
   // Pastille de saison (M .saison) dans l'en-tête de la page, lue une fois pour le héros et l'onglet : « fin dans … » à l'œil, la fin
   // exacte gardée pour les lecteurs d'écran.
@@ -779,7 +805,7 @@ test('classement : « Saison S53 », la ligne de sa guilde en aria-current ; rel
   await expect(table).toContainText('1 520')
   expect(reads).toBe(1)
   await page.clock.runFor(4_000)
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 200)))
+  await page.waitForTimeout(200)
   expect(reads).toBe(1)
   await page.clock.runFor(1_000)
   await expect.poll(() => reads).toBe(2)
