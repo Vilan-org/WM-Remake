@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
-  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
+  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test, titleOf,
+  toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -1263,4 +1264,30 @@ insert into public.user_achievements (user_id, achievement_id) values (:'o', md5
   await open(page, owner.username)
   await expect(region(page, 'Succès récents').getByRole('listitem')).toHaveCount(1)
   await noSideScroll(page)
+})
+
+test('présence (O8, V9) : « En ligne » en tête de la méta d\'un ami, « Vu il y a 2 h » d\'un membre public de ma guilde ; rien pour un inconnu, '
+  + 'un membre au profil privé (vue réduite), ni sur le sien', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [friend, mate, shy, stranger] = [player(), player(), player(), player()]
+  befriend(me, friend)
+  const guild = makeGuild(me, [mate, shy])
+  try {
+    // Amis du chef par makeGuild : la vue d'un membre (et non d'un ami) se lit par une amitié retirée.
+    sql(`delete from public.friendships where requester_id = :'m' and addressee_id in (:'a', :'b')`, { m: me.uid, a: mate.uid, b: shy.uid })
+    hide(shy)
+    for (const u of [friend, shy, stranger]) seenAgo(u, '1 minute')
+    seenAgo(mate, '2 hours')
+    await open(page, friend.username)
+    await expect(hero(page, friend).getByText('En ligne', { exact: true })).toBeVisible()
+    await open(page, mate.username)
+    await expect(hero(page, mate).getByText('Vu il y a 2 h', { exact: true })).toBeVisible()
+    for (const u of [stranger, shy, me]) {
+      await open(page, u.username)
+      await expect(h1(page)).toHaveText(u.username)
+      await expect(page.locator('main').getByText(/^(En ligne|Vu (il y a|hier|le))/)).toHaveCount(0)
+    }
+  } finally {
+    sql(`delete from public.guilds where id = :'g'`, { g: guild })
+  }
 })

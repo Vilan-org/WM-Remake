@@ -776,6 +776,7 @@ end $$;
 -- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 
 create function pg_temp.friends(p_a uuid, p_b uuid) returns void language sql as $$
   insert into public.friendships (requester_id, addressee_id, status) values (p_a, p_b, 'accepted')

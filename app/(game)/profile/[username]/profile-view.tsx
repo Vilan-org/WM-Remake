@@ -20,6 +20,7 @@ import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
+import { seenLine } from '@/components/ui/PlayerName'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
@@ -51,7 +52,7 @@ const follow = <T,>(path: string) => api<T | null>(path).catch((e) => (e instanc
 // /profile/[username] (M4b-24 ; dessin « jeu » de M profil.html, Task 16c du M6c) : ligne d'en-tête « Profil » et « Signaler » ; héros (le
 // pseudo en h1, « Ami », méta, bio, actions d'amitié) ; onglets Vitrine (vitrine sur l'aura, raretés) et Collection quand la vue est
 // permise, sinon le bloc « réservé aux amis » ; « Joueur introuvable ». PRO et guilde (Task 24) ; rang, statistiques et succès récents lus
-// avec le profil (wm.profile_get, Task 25) ; présence : variante sans donnée (Task 26). Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
+// avec le profil (wm.profile_get, Task 25) ; présence d'un ami ou d'un membre de sa guilde (Task 26). Aucun polling : relu à chaque affichage (Activity compris), après chaque action et sur « Réessayer ».
 export function ProfileView() {
   // Cachée par Activity, la page se rend avec les paramètres de la page visible : son pseudo est figé au montage. Il arrive encodé
   // (get-dynamic-param.js) et va tel quel dans les URL de l'API ; l'écran prend profile.username de la réponse.
@@ -255,6 +256,8 @@ export function ProfileView() {
             since={shown ? p.created_at : undefined}
             meta={shown ? (
               <>
+                {/* Présence (M profil d'un ami : « En ligne » en tête de la méta), servie aux amis et à la guilde seulement. */}
+                {seenLine(p)}
                 <GuildMeta guild={p.guild} />
                 {/* Rang au classement des victoires de la semaine (M « 7ᵉ au classement »), rien hors classement. */}
                 {view.rank ? <MetaItem icon={Medal}>{`${ordinal(view.rank)} au classement`}</MetaItem> : null}

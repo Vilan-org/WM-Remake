@@ -287,8 +287,8 @@ export function TradeClient() {
             </section>
 
             {peer && (
-              // Aparté (M .ech-aside, « Avec X ») : l'autre joueur et ses deux derniers messages ; « Message à X » mène au fil. Sans présence,
-              // guilde ni PRO avant les Tasks 24 et 26.
+              // Aparté (M .ech-aside, « Avec X ») : l'autre joueur et ses deux derniers messages ; « Message à X » mène au fil. Sans présence
+              // (trade_json ne la sert pas : amis, fil, profil et guilde seulement, Task 26), guilde ni PRO.
               <section aria-labelledby={`${hid}-peer`} className="card-frame panel">
                 <div className="panel-h">
                   <h2 ref={peerTitle} id={`${hid}-peer`} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none"><User />{`Avec ${peer.username}`}</h2>

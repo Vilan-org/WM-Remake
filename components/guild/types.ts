@@ -2,6 +2,7 @@ import type { CardFace } from '@/components/card/Card'
 import { ApiError } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import type { PlayerTags } from '@/lib/friends'
+import type { Presence } from '@/lib/presence'
 
 // Formes des réponses de /api/guilds/** (contract/spec/guilds.ts, leaderboard.ts) ; ids en chaînes simples, jamais z.uuid().
 export type Guild = { id: string; name: string; description: string | null; leader_id: string | null; created_at: string }
@@ -15,10 +16,13 @@ export type GuildInvite = {
 export type MemberWeek = { rank: number; wins: number; wb: number; points: number }
 // week_members : les cinq meilleurs de la semaine (points > 0) et soi (2480) ; absent d'un état posé par la page (départ).
 export type WeekMember = { user_id: string; username: string; avatar_url: string | null; role: 'leader' | 'member' } & MemberWeek & PlayerTags
-export type GuildState = { guild: Guild | null; membership: Membership | null; member_count: number; invites: GuildInvite[]; week_members?: WeekMember[] }
+// online_count : membres en ligne qui ne masquent pas leur présence, soi compris (2500, O8).
+export type GuildState = {
+  guild: Guild | null; membership: Membership | null; member_count: number; invites: GuildInvite[]; week_members?: WeekMember[]; online_count?: number
+}
 export type Member = {
   user_id: string; id: string; username: string; role: 'leader' | 'member'; joined_at: string; avatar_url: string | null; karma: number
-} & MemberWeek & PlayerTags
+} & MemberWeek & PlayerTags & Presence
 export type MemberPage = { members: Member[]; hasMore: boolean }
 type Who = { id: string; username: string }
 export type Wish = {

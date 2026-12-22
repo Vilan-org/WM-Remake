@@ -21,6 +21,7 @@ import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { split, stack } from '@/components/ui/panel'
+import { Online } from '@/components/ui/PlayerName'
 import { Stat } from '@/components/ui/Podium'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { Tabs } from '@/components/ui/Tabs'
@@ -195,6 +196,8 @@ export function GuildClient() {
                   <section aria-labelledby={`${id}-chat`} className="card-frame panel">
                     <div className="panel-h">
                       <h2 id={`${id}-chat`}><MessageCircle />Chat de la guilde</h2>
+                      {/* M guilde : « 7 en ligne » ; rien à zéro ni sans la clé (aucune donnée inventée). */}
+                      {state.online_count ? <small><Online>{`${formatInt(state.online_count)} en ligne`}</Online></small> : null}
                     </div>
                     <Thread channel={{ kind: 'guild', leaderId: member.guild.leader_id }} me={member.membership.user_id} onSent={() => {}} onSettled={() => {}} onGone={lost} />
                   </section>
@@ -266,7 +269,7 @@ function useChef(leaderId: string | null, skip: boolean): Member | null {
 
 // Héros de la guilde (M .g-hero) : blason, nom (cible du focus), description, chef (son avatar, 2480), membres, date de création ; rang et
 // points de la semaine quand la guilde est classée (row : sa ligne du classement, sinon rien) ; « Classement des guildes » mène à
-// l'onglet. Sans présence (Task 26).
+// l'onglet. La présence (« 7 en ligne », Task 26) est dans l'en-tête du chat, comme M.
 function Hero({ guild, count, me, row, titleRef, onBoard }: {
   guild: Guild; count: number; me: boolean; row?: GuildBoardData['entries'][number]; titleRef: Ref<HTMLHeadingElement>; onBoard: () => void
 }) {

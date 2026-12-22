@@ -14,10 +14,12 @@ import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { frameless } from '@/components/ui/panel'
+import { PlayerName } from '@/components/ui/PlayerName'
 import { api } from '@/lib/api'
 import { daysAgo, formatInt, formatShortDate, formatTime } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
+import { byPresence } from '@/lib/presence'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/dms')
@@ -117,7 +119,8 @@ export function DmsClient() {
 
   // Sans session lue (me === null), aucun fil ne se monte : la page est rendue telle quelle.
   const ready = (list !== null || failed) && (!peerId || settled === peerId || me === null) && (!empty || (rows !== undefined && me !== undefined))
-  const friends = rows && me ? acceptedFriends(rows, me) : []
+  // Amis en ligne d'abord (M messages--vide : « Tes 9 amis, en ligne d'abord »), chacun avec sa présence (wm.presence, 2500, O8).
+  const friends = rows && me ? byPresence(acceptedFriends(rows, me), (f) => f).flat() : []
   const none = (
     <p>
       Écris à un ami depuis la page <Link href="/friends" className={linkAccent}>Amis</Link>.
@@ -134,7 +137,7 @@ export function DmsClient() {
               {friends.map((f) => (
                 <li key={f.id} className="flex min-h-[60px] items-center gap-3 px-1 py-2">
                   <Avatar url={f.avatar_url} name={f.username} size="md" />
-                  <span className="min-w-0 flex-1 font-semibold wrap-anywhere">{f.username}</span>
+                  <span className="min-w-0 flex-1"><PlayerName p={{ username: f.username }} seen={f} /></span>
                   <Link href={`/dms?with=${f.id}`} className={line}>
                     <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
                     Écrire<span className="sr-only">{` à ${f.username}`}</span>

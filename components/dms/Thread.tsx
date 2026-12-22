@@ -13,6 +13,7 @@ import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { frameless } from '@/components/ui/panel'
+import { seenLine } from '@/components/ui/PlayerName'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { challengeToast } from '@/lib/challenge'
@@ -308,6 +309,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const profile = `/profile/${encodeURIComponent(name)}`
   const off = sending || !value.trim()
   const status = relation && RELATION_STATUS[relation.kind]
+  const presence = head.isFriend && seenLine(peer.seen)
   // Log sans défilement propre : chat de guilde (main défile), ou fil vide hors amis.
   const plain = guild || !(messages.length || head.isFriend)
 
@@ -341,7 +343,8 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
               <h2 ref={title} tabIndex={-1} className="text-[17px] leading-tight font-bold outline-none max-md:text-base">
                 <Link href={profile} className={`${stretched} wrap-anywhere hover:underline`}>{name}</Link>
               </h2>
-              {status && <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/60">{status}</p>}
+              {/* Hors amis, le lien (« Demande envoyée ») ; entre amis, sa présence (« En ligne », « Vu il y a 2 h »). */}
+              {(status || presence) && <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/60">{status || presence}</p>}
             </div>
           </div>
           {head.isFriend && (

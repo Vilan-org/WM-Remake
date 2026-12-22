@@ -40,7 +40,7 @@ const wide = (leader: boolean) => (leader ? '@min-[60rem]:hidden' : '@min-[40rem
 const weekLine = (m: { wins: number; wb: number }) => `${formatInt(m.wins)} ${plural(m.wins, 'victoire')} · ${formatW(m.wb)}`
 
 // Onglet « Membres » (M guilde--membres) : le tableau classé par points de la semaine (rang de wm.guild_week_members, égaux au même rang ;
-// 50 par page, le chef d'abord côté serveur, les lignes lues rangées par points ; sans présence, Task 26) : avatar, PRO, victoires, W
+// 50 par page, le chef d'abord côté serveur, les lignes lues rangées par points) : avatar, présence (Task 26), PRO, victoires, W
 // gagnés aux enchères, karma (dons faits) et points ; puis « Inviter un ami » et les rôles avec « Quitter la guilde » (onLeave : la modale
 // de la page). Exclusion et transfert (chef seulement) confirmés en modale. isLeader : le rôle de l'adhésion lue par la page ; count : ses membres. onLost : un 404 « aucune guilde » (exclu
 // entre-temps) ; onChanged : relire la guilde ; onHeading / onTab : cibles du focus.
@@ -175,7 +175,7 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
                   cell: (m) => (
                     <span className="flex min-w-0 items-center gap-3">
                       <Avatar url={m.avatar_url} name={m.username} size="md" className="max-md:hidden" />
-                      <PlayerName p={m} linked id={`${id}-who-${m.user_id}`} chef={m.role === 'leader'} self={m.user_id === me} sub={`Membre depuis le ${formatShortDate(m.joined_at)}`}>
+                      <PlayerName p={m} linked id={`${id}-who-${m.user_id}`} chef={m.role === 'leader'} self={m.user_id === me} seen={m} sub={`Membre depuis le ${formatShortDate(m.joined_at)}`}>
                         <small className={`${PLAYER_SUB} ${wide(isLeader)}`}>{weekLine(m)}</small>
                       </PlayerName>
                     </span>

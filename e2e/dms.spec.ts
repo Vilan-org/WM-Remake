@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, giveCopies, hydrated, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, hydrated, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, messages et notifications suivent).
 const trash: string[] = []
@@ -957,4 +957,24 @@ test('Review Focus, pseudo hérité : un ami renommé x?y#z → le lien du h2 ve
   await link.click()
   await expect(page).toHaveURL(`/profile/${encodeURIComponent(name)}`)
   await expect(page.locator('main h1').filter({ visible: true })).toHaveText(name)
+})
+
+test('présence (O8) : « Écrire à un ami » met les amis en ligne d\'abord, chacun avec « En ligne » ou « Vu il y a 2 h » ; le fil d\'un ami la '
+  + 'dit sous son pseudo', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [on, off] = [player(), player()]
+  // Ordre du serveur : off, puis on (la plus récente amitié d'abord) ; en ligne d'abord, on passe devant.
+  befriend(on, me)
+  befriend(off, me)
+  seenAgo(on, '1 minute')
+  seenAgo(off, '2 hours')
+  await open(page)
+  const rows = page.getByRole('list', { name: 'Écrire à un ami' }).getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText(on.username)
+  await expect(rows.nth(0).locator('small')).toHaveText('En ligne')
+  await expect(rows.nth(1)).toContainText(off.username)
+  await expect(rows.nth(1).locator('small')).toHaveText('Vu il y a 2 h')
+  await open(page, off)
+  await expect(page.getByRole('heading', { level: 2, name: off.username }).locator('xpath=following-sibling::p')).toHaveText('Vu il y a 2 h')
 })

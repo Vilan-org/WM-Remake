@@ -6,7 +6,7 @@ import {
   ArrowRightLeft, Castle, Check, CheckCheck, Ellipsis, Handshake, Hourglass, Inbox, MessageCircle, Search, Send, Swords, Undo2, User, UserMinus,
   UserPlus, X, type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import { QuotaPanel } from '@/components/battle/LobbyDialogs'
 import type { Quota } from '@/components/battle/types'
 import { DM_MAX } from '@/components/dms/types'
@@ -21,7 +21,7 @@ import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
-import { PlayerName } from '@/components/ui/PlayerName'
+import { Online, PlayerName } from '@/components/ui/PlayerName'
 import { rule, RuleList, type Rule } from '@/components/ui/RuleList'
 import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
@@ -33,6 +33,7 @@ import { challengeToast, readBattleList } from '@/lib/challenge'
 import { formatAgo, formatInt, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, sentSince, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
+import { byPresence } from '@/lib/presence'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/friends')
@@ -285,6 +286,8 @@ export function FriendsClient() {
   // Lien avec un joueur trouvé (statut de relation de la recherche). Amitiés non lues (chargement, échec) : aucun statut affirmé, « Ajouter »
   // seul.
   const tie = (p: Player) => (data !== null && !failed ? relationOf(data.rows, p.id, me) : undefined)
+  // Amis en ligne d'abord (M amis : « En ligne · 4 », « Hors ligne · 5 ») ; présence servie aux seuls amis (wm.presence, 2500, O8).
+  const online = s && byPresence(s.friends, other)
 
   return (
     <div ref={root} data-ready={(data || failed) && quota !== undefined ? '' : undefined} className="space-y-6 max-md:space-y-4">
@@ -306,7 +309,7 @@ export function FriendsClient() {
             className="[grid-area:tabs]"
           >
             {tab === 'friends' ? (
-              <Section part="friends" title="Amis" empty="Tu n'as pas encore d'amis. Cherche un joueur par son pseudo." rows={s.friends}>
+              <Section part="friends" title="Amis" empty="Tu n'as pas encore d'amis. Cherche un joueur par son pseudo." rows={s.friends} groups={online}>
                 {(f, i, desc) => {
                   const o = other(f)
                   return (
@@ -538,20 +541,22 @@ function Who({ p, desc, children }: { p: Player; desc: string; children?: string
   )
 }
 
-// Pseudo (l'id `desc`), sa pastille PRO, puis la ligne d'état et sa guilde (M .row .who small : « En ligne · Les Notes de bas de page » ;
-// sans présence, Task 26) quand le serveur les montre (wm.player_tags : ami, ou profil public).
+// Pseudo (l'id `desc`), sa pastille PRO, puis la ligne d'état, sa présence et sa guilde (M .row .who small : « En ligne · Les Notes de bas
+// de page ») quand le serveur les montre (wm.player_tags : ami, ou profil public ; wm.presence : ami).
 function Name({ p, desc, children }: { p: Player; desc: string; children?: string | null | false }) {
-  return <PlayerName p={p} id={desc} sub={[children, p.guild?.name].filter(Boolean).join(' · ')} />
+  return <PlayerName p={p} id={desc} seen={p} sub={[children, p.guild?.name].filter(Boolean).join(' · ')} />
 }
 
 // Une section dans son panneau : son titre (et « Tout accepter »), ses lignes, ou son état vide focalisable quand une ligne disparaît.
-// Avec une icône, l'en-tête de panneau (M .panel-h) ; sans, le sur-titre de la liste d'amis (M .sous, où la présence ajoutera « En ligne »).
-function Section({ part, title, icon: Icon, empty, rows, head, children }: {
+// Avec une icône, l'en-tête de panneau (M .panel-h) ; sans, la liste d'amis, son titre lu seul et ses deux groupes [en ligne, hors ligne]
+// sous leurs sur-titres (M .sous) : leurs lignes à la suite (ul frères, rang de children compté sur les deux), en ligne d'abord.
+function Section({ part, title, icon: Icon, empty, rows, groups, head, children }: {
   part: Part
   title: string
   icon?: LucideIcon
   empty: string
   rows: Friendship[]
+  groups?: [Friendship[], Friendship[]] | null
   head?: ReactNode
   children: (f: Friendship, i: number, desc: string) => ReactNode
 }) {
@@ -564,12 +569,22 @@ function Section({ part, title, icon: Icon, empty, rows, head, children }: {
           {head}
         </div>
       ) : (
-        <h2 className="eyebrow mb-1">{title}</h2>
+        <h2 className="sr-only">{title}</h2>
       )}
       {rows.length ? (
-        <ul className="divide-y divide-[var(--color-border)]">
-          {rows.map((f, i) => <li key={f.id} className={ROW}>{children(f, i, `${id}-${f.id}`)}</li>)}
-        </ul>
+        (groups ?? [rows]).map((list, j) => list.length > 0 && (
+          <Fragment key={j}>
+            {groups && (
+              <h3 className="eyebrow mb-1 mt-4 first-of-type:mt-0">
+                {j ? `Hors ligne · ${formatInt(list.length)}` : <Online>{`En ligne · ${formatInt(list.length)}`}</Online>}
+              </h3>
+            )}
+            <ul className="divide-y divide-[var(--color-border)]">
+              {/* Rang dans la section, groupes à la suite : celui des lignes du DOM (`:scope > ul > li`, focused et refocus). */}
+              {list.map((f, k) => <li key={f.id} className={ROW}>{children(f, (j && groups![0].length) + k, `${id}-${f.id}`)}</li>)}
+            </ul>
+          </Fragment>
+        ))
       ) : (
         <Empty title={empty} />
       )}

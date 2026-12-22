@@ -1,10 +1,12 @@
 import { formatAgo } from '@/lib/format'
+import type { Presence } from '@/lib/presence'
 
 // PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9), absents quand son profil leur est fermé : profil entier, amitiés,
 // membres de guilde, classement des joueurs.
 export type PlayerTags = { pro?: boolean; guild?: { id: string; name: string } | null }
-// Profil public d'un joueur dans /api/friends (demandeur, destinataire, avec PlayerTags) et sa recherche (sans).
-export type Player = { id: string; username: string; avatar_url: string | null } & PlayerTags
+// Profil public d'un joueur dans /api/friends (demandeur, destinataire, avec PlayerTags et, amitié acceptée, Presence) et sa recherche
+// (sans).
+export type Player = { id: string; username: string; avatar_url: string | null } & PlayerTags & Presence
 
 // Ligne de /api/friends (friendships) : demandeur et destinataire en profils publics.
 export type Friendship<P> = { status: string; requester_id: string; requester: P; addressee: P }

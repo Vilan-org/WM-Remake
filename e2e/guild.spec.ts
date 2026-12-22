@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import type { GuildEntry } from '../components/guild/types.ts'
-import { befriend, cookieFor, expect, giveCopies, longGuildName, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import {
+  befriend, cookieFor, expect, giveCopies, hidePresence, longGuildName, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin. Leurs guildes (posées par makeGuild ou créées dans
 // la page) le sont avant eux : une suppression de compte ne passe pas par une guilde qui a encore des membres.
@@ -1325,4 +1327,22 @@ test('sans guilde, 360 px : invitation d\'une guilde au nom de 40 caractères sa
   await expect(regionOf(page, 'Guildes de la semaine').getByRole('listitem')).toContainText(g)
   await page.getByLabel('Nom de la guilde').fill(`n${'x'.repeat(39)}`)
   await fits(page)
+})
+
+test('présence (O8) : « 2 en ligne » dans l\'en-tête du chat (moi et un membre ; un membre qui la masque ne compte pas) ; Membres : « En ligne · '
+  + 'Membre depuis le … », « Vu il y a 2 h · … », rien pour qui la masque', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [on, off, hidden] = [player(), player(), player()]
+  makeGuild(me, [on, off, hidden])
+  for (const u of [on, hidden]) seenAgo(u, '1 minute')
+  seenAgo(off, '2 hours')
+  hidePresence(hidden)
+  await open(page)
+  await expect(page.getByRole('region', { name: 'Chat de la guilde' }).getByText('2 en ligne', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Membres' }).click()
+  await expect(memberRows(page)).toHaveCount(4)
+  for (const [u, start] of [[me, 'En ligne · Membre depuis le '], [on, 'En ligne · Membre depuis le '], [off, 'Vu il y a 2 h · Membre depuis le '],
+    [hidden, 'Membre depuis le ']] as const) {
+    await expect(row(page, u.username).locator('small').first()).toHaveText(new RegExp(`^${start.replaceAll(' ', '\\s')}`))
+  }
 })

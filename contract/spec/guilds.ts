@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, created, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, refused, send, Tags } from '../users.ts'
+import { api, created, failed, giveCards, hidePresence, idem, Iso, lastSeen, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (comme battles.ts) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
@@ -20,15 +20,17 @@ const Week = { rank: z.int().min(1), wins: z.int().min(0), wb: z.int().min(0), p
 const WeekMember = z.strictObject({
   user_id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), role: z.enum(['leader', 'member']), ...Week, ...Tags,
 })
+// online_count : membres de sa guilde en ligne qui ne masquent pas leur présence (2500, O8).
 const State = z.strictObject({
   guild: Guild.nullable(), membership: Membership.nullable(), member_count: z.int().min(0), invites: z.array(Invite), week_members: z.array(WeekMember),
+  online_count: z.int().min(0),
 })
 const Ok = z.strictObject({ ok: z.literal(true) })
-// Avatar, pro, guild, statistiques de la semaine et karma en plus (2480, O9).
+// Avatar, pro, guild, statistiques de la semaine et karma en plus (2480, O9) ; présence (2500, O8).
 const Member = z.strictObject({
   user_id: z.uuid(), id: z.uuid(), username: z.string(), profile: z.strictObject({ username: z.string() }),
   user: z.strictObject({ username: z.string() }), role: z.enum(['leader', 'member']), joined_at: Iso, avatar_url: z.string().nullable(),
-  ...Tags, ...Week, karma: z.int().min(0),
+  ...Tags, ...Week, karma: z.int().min(0), ...Seen,
 })
 const Members = z.strictObject({ members: z.array(Member), hasMore: z.boolean() })
 const Message = z.strictObject({
@@ -88,10 +90,10 @@ const spec = (method: RouteSpec['method'], path: string, cases: RouteSpec['cases
 export const guilds: RouteSpec[] = [
   spec('GET', '/', [
     {
-      name: 'sans guilde → State à guild nul, member_count 0, invites []',
+      name: 'sans guilde → State à guild nul, member_count 0, invites [], online_count 0',
       run: async (env) => {
         const s = await ok(await get(env, '', player(env).uid), State)
-        assert.deepEqual(s, { guild: null, membership: null, member_count: 0, invites: [], week_members: [] })
+        assert.deepEqual(s, { guild: null, membership: null, member_count: 0, invites: [], week_members: [], online_count: 0 })
       },
     },
     {
@@ -272,6 +274,23 @@ export const guilds: RouteSpec[] = [
         assert.deepEqual([one.members.length, one.hasMore], [1, true])
         await failed(await get(env, '/members?limit=-1', a.uid), 400, 'invalid_request')
         await refused(await get(env, '/members', player(env).uid), 404, NO_GUILD)
+      },
+    },
+    {
+      name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque → aucune clé ; GET / → online_count = membres '
+        + 'en ligne non masqués',
+      run: async (env) => {
+        const { leader, rest: [a, b] } = guildOf(env, 2)
+        seenAgo(db(env), leader.uid, '2 hours')
+        seenAgo(db(env), b.uid, '0 seconds')
+        hidePresence(db(env), b.uid)
+        const { members } = await ok(await get(env, '/members', a.uid), Members)
+        const by = (uid: string) => members.find((m) => m.user_id === uid)!
+        const seen = (uid: string) => lastSeen(db(env), uid)
+        assert.deepEqual([by(leader.uid).online, by(leader.uid).last_seen_at, by(a.uid).online, by(a.uid).last_seen_at],
+          [false, seen(leader.uid), true, seen(a.uid)])
+        assert.ok(!('online' in by(b.uid)) && !('last_seen_at' in by(b.uid)), JSON.stringify(by(b.uid)))
+        assert.equal((await ok(await get(env, '', a.uid), State)).online_count, 1)
       },
     },
     {

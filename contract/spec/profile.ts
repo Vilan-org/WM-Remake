@@ -2,17 +2,17 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send, Tags } from '../users.ts'
+import { api, failed, idem, Iso, lastSeen, makeUser, noSession, ok, psql, Rarity, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (B2) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual. pro et guild du profil entier et
-// created_at de l'amitié : 2480 (O9).
+// created_at de l'amitié : 2480 (O9) ; présence d'un profil entier lu par un ami ou un membre de sa guilde : 2500 (O8).
 const Profile = z.strictObject({
   id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), bio: z.string().nullable(), is_public: z.boolean(), created_at: Iso,
-  ...Tags,
+  ...Tags, ...Seen,
 })
-// Profil privé lu par un tiers : sans bio, ni pro ni guild (M4b-5, O9).
-const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true })
+// Profil privé lu par un tiers : sans bio, ni pro ni guild (M4b-5, O9), ni présence (O8, V9).
+const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true, last_seen_at: true, online: true })
 // Statistiques, rang au classement des victoires de la semaine et quatre derniers succès atteints d'une vue entière (2490, O10) ; nuls
 // pour une vue réduite. Ids des succès : md5 du catalogue (z.guid).
 const n = z.int().min(0)
@@ -97,7 +97,7 @@ export const profileGet: RouteSpec = {
         const r = await ok(await api(env, at(owner.username), { uid: friend.uid }), ProfileResponse)
         assert.deepEqual(r, {
           profile: { id: owner.uid, username: owner.username, avatar_url: null, bio: 'Bio privée', is_public: false, created_at: r.profile.created_at,
-            pro: false, guild: null },
+            pro: false, guild: null, last_seen_at: null, online: false },
           isOwn: false, isFriend: true, friendship: { id, status: 'accepted', requester_id: owner.uid, created_at: r.friendship!.created_at },
           stats: NO_STATS, rank: null, recent_achievements: [],
         })
@@ -128,6 +128,24 @@ select :'u', id, now() - row_number() over (order by sort_order, id) * interval 
         assert.deepEqual(r.stats, { ...NO_STATS, cards: 2, distinct: 2, packs_opened: 3 })
         const first = sql(env, `select a.title from public.achievements a order by sort_order, id limit 1`)
         assert.deepEqual([r.recent_achievements.length, r.recent_achievements[0].title, r.rank], [4, first, null])
+      },
+    },
+    {
+      name: 'présence (2500, O8, V9) : membre public de ma guilde vu il y a 1 min → online vrai et sa date ; le même lu hors de sa guilde, '
+        + 'au profil privé (vue réduite), soi → aucune clé',
+      run: async (env) => {
+        const [me, mate] = [player(env), player(env)]
+        const g = sql(env, `select wm.guild_create(:'u', 'O8 ' || substr(gen_random_uuid()::text, 1, 8)) -> 'guild' ->> 'id'`, { u: me.uid })
+        sql(env, `insert into public.guild_members (guild_id, user_id, role) values (:'g', :'u', 'member')`, { g, u: mate.uid })
+        seenAgo(db(env), mate.uid, '1 minute')
+        const seen = lastSeen(db(env), mate.uid)
+        const r = await ok(await api(env, at(mate.username), { uid: me.uid }), ProfileResponse)
+        assert.deepEqual([r.isFriend, r.profile.online, r.profile.last_seen_at], [false, true, seen])
+        const none = (p: object) => assert.ok(!('online' in p) && !('last_seen_at' in p), JSON.stringify(p))
+        none((await ok(await api(env, at(mate.username), { uid: player(env).uid }), ProfileResponse)).profile)
+        none((await ok(await api(env, at(me.username), { uid: me.uid }), ProfileResponse)).profile)
+        sql(env, `update public.profiles set is_public = false where id = :'u'`, { u: mate.uid })
+        none((await ok(await api(env, at(mate.username), { uid: me.uid }), ReducedResponse)).profile)
       },
     },
     {

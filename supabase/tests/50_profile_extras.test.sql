@@ -59,6 +59,7 @@ select pg_temp.inv('début de 50');
 -- redéfinies, aucun droit hors service_role, tables fermées, trigger G1, colonnes.
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ declare fs text[] := array['account_export', 'admin_contact_done', 'check_invariants', 'contact_forget', 'contact_send', 'email_change_take',
   'get_prefs', 'notification_data', 'notifications_list', 'profile_get', 'rate_take', 'set_pref', 'shop_state', 'showcase_set_all',
   'staff_dashboard']; begin
@@ -94,8 +95,8 @@ end $$;
 
 -- « Réduire les animations » : défaut faux ; set_pref l'écrit et rend get_prefs ; liste blanche ; set_prefs ne le touche pas.
 do $$ declare u uuid := pg_temp.player('PrfO10'); begin
-  assert wm.get_prefs(u) = '{"sounds": true, "hide_sensitive": true, "is_public": true, "reduce_motion": false}', wm.get_prefs(u)::text;
-  assert wm.set_pref(u, 'reduce_motion', true) = '{"sounds": true, "hide_sensitive": true, "is_public": true, "reduce_motion": true}', 'écrite';
+  assert wm.get_prefs(u) = '{"sounds": true, "hide_sensitive": true, "is_public": true, "reduce_motion": false, "hide_presence": false}', wm.get_prefs(u)::text;
+  assert wm.set_pref(u, 'reduce_motion', true) = '{"sounds": true, "hide_sensitive": true, "is_public": true, "reduce_motion": true, "hide_presence": false}', 'écrite';
   assert wm.set_prefs(u, false, null, null) ->> 'reduce_motion' = 'true', 'set_prefs la garde';
   assert pg_temp.err(format('select wm.set_pref(%L, ''sounds'', true)', u)) = '{"status": 400, "code": "invalid_request", "error": "Préférence inconnue",
     "message": "Préférence inconnue"}', 'liste blanche';
@@ -188,6 +189,7 @@ do $$ declare u uuid := pg_temp.player('ProO10'); v uuid := pg_temp.player('PrvO
     (v, 'pro_started', '{"subscription_id": "sub_o10_b"}', '2026-03-02'), (v, 'pro_started', '{"subscription_id": "sub_o10_b"}', '2026-05-02');
 end $$;
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ begin
   assert (select started_at from wm.subscriptions where id = 'sub_o10_b') = '2026-03-02', 'premier pro_started';
   assert (select started_at from wm.subscriptions where id = 'sub_o10_c') is null, 'sans pro_started : nulle';

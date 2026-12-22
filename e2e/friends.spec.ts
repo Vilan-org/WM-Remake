@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, hidePresence, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés et échanges suivent en cascade).
 const trash: string[] = []
@@ -849,4 +849,29 @@ test('lignes décalées par une relecture sous la modale : après le retrait con
   await expect(toasts(page)).toContainText(`${y.username} a été retiré de tes amis.`)
   await expect(friends.getByRole('listitem')).toHaveText(names([z, x]))
   await expect(more(page, x)).toBeFocused()
+})
+
+test('présence : amis en ligne d\'abord sous « En ligne · 2 », puis « Hors ligne · 2 » ; « En ligne », « Vu il y a 2 h », rien pour qui la masque ; '
+  + 'mes lectures me relèvent', async ({ page, login }) => {
+  const me = await login()
+  const [a, b, c, hidden] = [player(), player(), player(), player()]
+  // Dernières visites posées par SQL ; celle du lecteur, par ses propres lectures (access_seen). Ordre du serveur : la plus récente amitié
+  // d'abord (hidden, c, b, a).
+  for (const f of [a, b, c, hidden]) befriend(f, me)
+  seenAgo(a, '1 minute')
+  seenAgo(b, '2 hours')
+  seenAgo(c, '3 minutes')
+  seenAgo(hidden, '1 minute')
+  hidePresence(hidden)
+  await open(page)
+  const friends = section(page, 'Amis')
+  await expect(friends.getByRole('heading', { level: 3 })).toHaveText(['En ligne · 2', 'Hors ligne · 2'])
+  const rows = friends.getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+  for (const [i, u, line] of [[0, c, 'En ligne'], [1, a, 'En ligne'], [2, hidden, null], [3, b, 'Vu il y a 2 h']] as const) {
+    await expect(rows.nth(i)).toContainText(u.username)
+    if (line) await expect(rows.nth(i).locator('small')).toHaveText(line)
+    else await expect(rows.nth(i).locator('small')).toHaveCount(0)
+  }
+  expect(sql(`select last_seen_at > now() - interval '1 minute' from public.profiles where id = :'u'`, { u: me.uid })).toBe('t')
 })

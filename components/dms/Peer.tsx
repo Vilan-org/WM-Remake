@@ -9,11 +9,12 @@ import { dangerLine, line, link, okLine } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { api } from '@/lib/api'
 import { readBattleList } from '@/lib/challenge'
-import { relationOf, RELATION_STATUS, type Friendship, type Player, type Relation as Tie } from '@/lib/friends'
+import { otherSide, relationOf, RELATION_STATUS, type Friendship, type Player, type Relation as Tie } from '@/lib/friends'
+import type { Presence } from '@/lib/presence'
 
 // Lien avec le pair d'un fil privé, lu dans /api/friends (relationOf) : demande reçue (son amitié, pour Accepter et Refuser), envoyée,
 // aucun. Inconnu (undefined) tant qu'il n'est pas lu, en échec ; une amitié acceptée que le fil ne voit pas encore est tenue pour inconnue
-// (la relecture suit).
+// (la relecture suit), et donne la présence du pair (seen : wm.presence, 2500, O8 ; undefined sans amitié lue).
 type Row = Friendship<Player> & { id: string }
 export type Relation = Tie<Row>
 // Ce qui est en cours avec le pair (M .fil-ctx) : texte long au bureau, court au téléphone.
@@ -44,6 +45,7 @@ function battlePills(battles: Battle[], peer: string, me: string): Pill[] {
 // partie s'applique.
 export function usePeer(peer: string, me: string) {
   const [relation, setRelation] = useState<Relation>()
+  const [seen, setSeen] = useState<Presence>()
   const [pills, setPills] = useState<Pill[]>([])
   const [settled, setSettled] = useState(false)
   const gen = useRef(0)
@@ -51,19 +53,19 @@ export function usePeer(peer: string, me: string) {
     const g = ++gen.current
     return Promise.all([
       api<{ friendships?: unknown } | null>('/api/friends').then((r) => {
-        const t = Array.isArray(r?.friendships) ? relationOf<Row>(r.friendships, peer, me) : undefined
-        return t?.kind === 'friend' ? undefined : t
+        return Array.isArray(r?.friendships) ? relationOf<Row>(r.friendships, peer, me) : undefined
       }).catch(() => undefined),
       api<{ trades?: unknown } | null>('/api/trades').then((r) => (Array.isArray(r?.trades) ? tradePills(r.trades, peer, me) : [])).catch(() => []),
       readBattleList().then((r) => (Array.isArray(r?.battles) ? battlePills(r.battles, peer, me) : [])).catch(() => []),
     ]).then(([f, t, b]) => {
       if (g !== gen.current) return
-      setRelation(f)
+      setRelation(f?.kind === 'friend' ? undefined : f)
+      setSeen(f?.kind === 'friend' ? otherSide(f.f, me) : undefined)
       setPills([...t, ...b])
       setSettled(true)
     })
   }
-  return { relation, pills, settled, read }
+  return { relation, seen, pills, settled, read }
 }
 
 // Pastilles de contexte sous l'en-tête du fil (M .fil-ctx, .ctx) : en ligne au bureau, en grille au téléphone.

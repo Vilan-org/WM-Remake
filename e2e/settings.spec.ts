@@ -1225,3 +1225,38 @@ for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { stat
     await expect(page.getByRole('heading', { name: 'Compte', exact: true })).toBeFocused()
   })
 }
+
+test('« Masquer ma présence » (O8, V9) : décochée par défaut ; cochée → enregistrée, et un ami me voit sans présence sur /friends ; décochée '
+  + '→ « En ligne » de nouveau', async ({ page, login, browser, baseURL }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const friend = makePlayer()
+  trash.push(friend.uid)
+  befriend(me, friend)
+  await page.goto('/settings')
+  const box = page.getByRole('checkbox', { name: 'Masquer ma présence', exact: true })
+  await expect(box).not.toBeChecked()
+  const ctx = await browser.newContext()
+  try {
+    await ctx.addCookies([{ ...cookieFor(friend), url: baseURL! }])
+    const fp = await ctx.newPage()
+    // Ma ligne dans ses amis : sa ligne d'état (présence), relue à chaque affichage.
+    const mine = async () => {
+      await fp.goto('/friends')
+      await fp.locator('main [data-ready]').waitFor()
+      return fp.getByRole('listitem').filter({ hasText: me.username })
+    }
+    await expect((await mine()).locator('small')).toHaveText('En ligne')
+    const saved = prefsSaved(page)
+    await box.check()
+    expect((await saved).request().postDataJSON()).toEqual({ hide_presence: true })
+    expect(sql(`select hide_presence from wm.user_prefs where user_id = :'u'`, { u: me.uid })).toBe('t')
+    await expect((await mine()).locator('small')).toHaveCount(0)
+    const off = prefsSaved(page)
+    await box.uncheck()
+    expect((await off).request().postDataJSON()).toEqual({ hide_presence: false })
+    await expect((await mine()).locator('small')).toHaveText('En ligne')
+  } finally {
+    await ctx.close()
+  }
+})

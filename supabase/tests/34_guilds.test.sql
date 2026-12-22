@@ -66,6 +66,7 @@ update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 -- Puis 2480 (Task 24, O9), qui redéfinit guild_score_add (statistiques par membre) et account_export (M5b-18).
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;
@@ -244,15 +245,15 @@ do $$ declare a uuid := pg_temp.player('GuiCreA'); b uuid := pg_temp.player('Gui
   r := wm.guild_create(a, '  Les Archivistes ', 'Une guilde.');
   select * into g from public.guilds where leader_id = a;
   select * into m from public.guild_members where user_id = a;
-  -- week_members (2480, O9) : vérifiée par 49_social_extras.
-  assert r - 'week_members' = jsonb_build_object('guild', jsonb_build_object('id', g.id, 'name', 'Les Archivistes', 'description', 'Une guilde.',
+  -- week_members (2480, O9) : vérifiée par 49_social_extras ; online_count (2500, O8) : par 51_presence.
+  assert r - array['week_members', 'online_count'] = jsonb_build_object('guild', jsonb_build_object('id', g.id, 'name', 'Les Archivistes', 'description', 'Une guilde.',
       'leader_id', a, 'created_at', g.created_at),
     'membership', jsonb_build_object('guild_id', g.id, 'user_id', a, 'role', 'leader', 'joined_at', m.joined_at),
     'member_count', 1, 'invites', '[]'::jsonb), r::text;
   assert g.name = 'Les Archivistes' and m.guild_id = g.id, 'lignes';
   assert wm.guild_get(a) = r, 'guild_get';
   -- Sans guilde : guild et membership nuls, 0 membre, invitations en tableau.
-  assert wm.guild_get(b) = '{"guild": null, "membership": null, "member_count": 0, "invites": [], "week_members": []}', wm.guild_get(b)::text;
+  assert wm.guild_get(b) = '{"guild": null, "membership": null, "member_count": 0, "invites": [], "week_members": [], "online_count": 0}', wm.guild_get(b)::text;
   -- Même clé deux fois : même corps, une seule guilde (sans clé, le second appel serait un 409).
   r := wm.guild_create(b, 'Clé', p_idem => 'k-gcreate');
   assert wm.guild_create(b, 'Clé', p_idem => 'k-gcreate') = r, 'rejeu de la clé';
@@ -539,9 +540,11 @@ do $$ declare a uuid := pg_temp.player('GuiMeA'); b uuid := pg_temp.player('GuiM
   update public.guild_members set joined_at = '2026-01-05' where user_id = a;
   update public.guild_members set joined_at = '2026-01-03' where user_id = b;
   update public.guild_members set joined_at = '2026-01-02' where user_id = c;
-  -- Clés de 2480 (O9 : avatar, pro, guild, statistiques, karma) retirées : vérifiées par 49_social_extras.
+  -- Clés de 2480 (O9 : avatar, pro, guild, statistiques, karma) et de 2500 (O8 : présence) retirées : vérifiées par 49_social_extras et
+  -- 51_presence.
   r := wm.guild_members(a);
-  r := jsonb_set(r, '{members}', (select jsonb_agg(k - array['avatar_url', 'pro', 'guild', 'rank', 'wins', 'wb', 'points', 'karma'] order by n)
+  r := jsonb_set(r, '{members}', (select jsonb_agg(k - array['avatar_url', 'pro', 'guild', 'rank', 'wins', 'wb', 'points', 'karma', 'online',
+      'last_seen_at'] order by n)
     from jsonb_array_elements(r -> 'members') with ordinality t(k, n)));
   assert r = jsonb_build_object('members', jsonb_build_array(
       jsonb_build_object('user_id', a, 'id', a, 'username', 'GuiMeA', 'profile', '{"username": "GuiMeA"}'::jsonb,

@@ -48,6 +48,13 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
 returning id`, { uid, rarity, n: String(n) }).split('\n')
 }
 
+// Présence (2500, O8) : dernière visite de `uid` il y a `ago` (intervalle SQL), sa date relue au format JSON, « Masquer ma présence ».
+export const seenAgo = (databaseUrl: string, uid: string, ago: string): string =>
+  psql(databaseUrl, `update public.profiles set last_seen_at = now() - :'ago'::interval where id = :'uid'`, { uid, ago })
+export const lastSeen = (databaseUrl: string, uid: string): string =>
+  psql(databaseUrl, `select to_json(last_seen_at) #>> '{}' from public.profiles where id = :'uid'`, { uid })
+export const hidePresence = (databaseUrl: string, uid: string): string => psql(databaseUrl, `select wm.set_pref(:'uid', 'hide_presence', true)`, { uid })
+
 // Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions).
 export function api(
   env: ContractEnv,
@@ -72,6 +79,8 @@ export const Rarity = z.enum(RARITIES)
 export const Iso = z.iso.datetime({ offset: true })
 // PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9) : profil entier, amitiés, membres de guilde, classement.
 export const Tags = { pro: z.boolean(), guild: z.strictObject({ id: z.uuid(), name: z.string() }).nullable() }
+// Présence d'un joueur montrée à ses amis et aux membres de sa guilde (wm.presence, 2500, O8) ; absente ailleurs, ou s'il la masque.
+export const Seen = { last_seen_at: Iso.nullable().optional(), online: z.boolean().optional() }
 
 // Corps D§8.2 : error = message, code exact (absent si non donné) ; renvoie le corps pour ses clés en plus.
 // Statut vérifié avant JSON.parse : une page HTML (404, 500) s'affiche avec son statut.

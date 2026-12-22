@@ -70,6 +70,7 @@ select pg_temp.inv('début de 48');
 -- Puis 2480 (Task 24, O9), qui redéfinit guild_board_me : « ta part » lue des statistiques par membre (wm.guild_member_scores).
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ declare fs text[] := array['achievements_check', 'achievements_progress', 'guild_board_me', 'guild_leaderboard', 'guild_week_values',
   'leaderboard_me']; begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)

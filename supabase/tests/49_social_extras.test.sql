@@ -76,6 +76,7 @@ select pg_temp.inv('début de 49');
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ declare fs text[] := array['account_export', 'chat_conversations', 'check_invariants', 'friendship_json', 'guild_board_me', 'guild_get', 'guild_member_scores_forget',
   'guild_members', 'guild_score_add', 'guild_week_members', 'leaderboard_top', 'player_tags', 'profile_get', 'profile_json']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
@@ -173,8 +174,9 @@ do $$ declare ws timestamptz := wm.week_start(now()); l uuid := pg_temp.player('
   update public.profiles set avatar_url = 'https://upload.wikimedia.org/o9.jpg', is_pro = true where id = a;
   r := wm.guild_members(b);
   assert r -> 'members' -> 0 ->> 'user_id' = l::text, 'le chef d''abord : ' || r::text;
-  assert (select jsonb_object_agg(k ->> 'username', k - array['profile', 'user', 'id', 'user_id', 'username', 'joined_at', 'role', 'guild'])
-      from jsonb_array_elements(r -> 'members') k) = jsonb_build_object(
+  -- Présence (2500, O8) : vérifiée par 51_presence.
+  assert (select jsonb_object_agg(k ->> 'username', k - array['profile', 'user', 'id', 'user_id', 'username', 'joined_at', 'role', 'guild',
+      'online', 'last_seen_at']) from jsonb_array_elements(r -> 'members') k) = jsonb_build_object(
     'MsxChef', '{"avatar_url": null, "pro": false, "rank": 1, "wins": 2, "wb": 0, "points": 1000, "karma": 0}'::jsonb,
     'MsxA', '{"avatar_url": "https://upload.wikimedia.org/o9.jpg", "pro": true, "rank": 2, "wins": 1, "wb": 70, "points": 570, "karma": 0}'::jsonb,
     'MsxB', '{"avatar_url": null, "pro": false, "rank": 3, "wins": 0, "wb": 0, "points": 0, "karma": 1}'::jsonb), 'membres : ' || r::text;
@@ -263,6 +265,7 @@ delete from wm.guild_member_scores where user_id = (select l from backfill) and 
 update wm.guild_member_scores set wins = 9 where user_id = (select k from backfill) and week_start = wm.week_start(now());
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
 do $$ declare b backfill; begin
   select * into b from backfill;
   assert pg_temp.score(b.g, b.l) = '[2, 1000, 0]', 'ligne du chef relue des sources : ' || coalesce(pg_temp.score(b.g, b.l)::text, 'null');

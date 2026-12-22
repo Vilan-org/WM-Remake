@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, EyeOff, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, Wind, type LucideIcon } from 'lucide-react'
+import { Check, EyeOff, Ghost, Globe, Info, Lock, LogOut, Mail, Pencil, Volume2, Wind, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/auth/Field'
@@ -28,13 +28,16 @@ import { ok, save } from './form'
 import { ProfileSection } from './profile-section'
 import { PushSection } from './push-section'
 
-type Prefs = { sounds: boolean; hide_sensitive: boolean; is_public: boolean; reduce_motion: boolean }
+type Prefs = { sounds: boolean; hide_sensitive: boolean; is_public: boolean; reduce_motion: boolean; hide_presence: boolean }
 type Key = keyof Prefs
 
 // Dans l'ordre de la maquette (M parametres.html) ; libellés et aides de l'app (J4). « Profil public » : la seule case de la visibilité.
+// « Masquer ma présence » (V9, absente de M) : à côté d'elle.
 const TOGGLES: [Key, string, string, LucideIcon][] = [
   ['hide_sensitive', 'Masquer les images sensibles', 'Une image signalée comme sensible laisse place à l\'emblème du jeu.', EyeOff],
   ['is_public', 'Profil public', 'Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.', Globe],
+  // O8 : la présence n'est montrée qu'aux amis et à la guilde ; cochée, à personne.
+  ['hide_presence', 'Masquer ma présence', 'Tes amis et ta guilde ne voient plus si tu es en ligne, ni quand tu es passé.', Ghost],
   ['sounds', 'Sons', 'Ouverture des paquets et révélation des cartes.', Volume2],
   // O10 : appliquée à tout le jeu par la classe reduce-motion de html (lib/prefs.ts), en plus de la préférence de l'appareil.
   ['reduce_motion', 'Réduire les animations', 'Cartes et révélations sans mouvement, en plus du réglage de ton appareil.', Wind],
