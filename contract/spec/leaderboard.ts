@@ -6,17 +6,22 @@ import { befriend } from './friends.ts'
 import { guildWith } from './guilds.ts'
 
 const Board = z.enum(['battles', 'collection', 'legendary'])
+const GuildEntry = {
+  rank: z.int().min(1), guild_id: z.uuid(), guild_name: z.string(), member_count: z.int().min(0), score_battles: z.int().min(0),
+  score_wb: z.int().min(0), total_score: z.int().min(1),
+}
+// mine (2470, hors cache) : sa ligne, rang réel même au-delà du top, « ta part » et la guilde de devant ; nulle sans guilde ou sans point.
 const GuildBoard = z.strictObject({
-  entries: z.array(z.strictObject({
-    rank: z.int().min(1), guild_id: z.uuid(), guild_name: z.string(), member_count: z.int().min(0), score_battles: z.int().min(0),
-    score_wb: z.int().min(0), total_score: z.int().min(1),
-  })),
+  entries: z.array(z.strictObject(GuildEntry)),
   week_start: Iso, week_end: Iso, season: z.string().regex(/^S\d{2}$/), reset_in_ms: z.int().min(0), user_guild_id: z.uuid().nullable(),
+  mine: z.strictObject({ ...GuildEntry, my_score: z.int().min(0),
+    ahead: z.strictObject({ guild_name: z.string(), total_score: z.int().min(1) }).nullable() }).nullable(),
 })
+// me.losses (2470) : au classement des victoires seulement.
 const PlayerBoard = z.strictObject({
   board: Board, period: z.enum(['week', 'all']), week_start: Iso.nullable(),
   entries: z.array(z.strictObject({ rank: z.int().min(1), user_id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), value: z.int().min(1) })),
-  me: z.strictObject({ rank: z.int().min(1), value: z.int().min(1) }).nullable(),
+  me: z.strictObject({ rank: z.int().min(1), value: z.int().min(1), losses: z.int().min(0).optional() }).nullable(),
 })
 
 const sql = (env: ContractEnv, query: string, vars: Record<string, string> = {}) => psql(env.backend.databaseUrl, query, vars)
@@ -44,20 +49,25 @@ export const leaderboards: RouteSpec[] = [
     cases: [
       noSession('GET', '/api/guilds/leaderboard'),
       {
-        name: 'GuildBoard : entries, season et week_end = ceux de psql ; user_guild_id = G pour un membre, nul sans guilde ; reset_in_ms à 5 s près',
+        name: 'GuildBoard : entries, season et week_end = ceux de psql ; user_guild_id = G pour un membre, nul sans guilde ; reset_in_ms à 5 s près ; '
+          + 'mine = wm.guild_board_me en psql, ta part du membre (une victoire : 500), nulle sans guilde',
         run: async (env) => {
-          const [leader, member, loner] = [1, 2, 3].map(() => makeUser(env.backend.databaseUrl))
+          const [leader, member, loner, rival] = [1, 2, 3, 4].map(() => makeUser(env.backend.databaseUrl))
           const g = guildWith(env, leader.uid, [member.uid])
           sql(env, `select wm.guild_score_add(:'u', 'wb', 700, now())`, { u: leader.uid })
+          won(env, member.uid, rival.uid)
           const body = await ok(await get(env, '/api/guilds/leaderboard', member.uid), GuildBoard)
           const db = json(env, `select wm.guild_leaderboard()`) as { entries: unknown; season: string; week_end: string }
           assert.deepEqual(body.entries, db.entries)
-          assert.ok(body.entries.some((e) => e.guild_id === g && e.total_score === 700 && e.member_count === 2))
+          assert.ok(body.entries.some((e) => e.guild_id === g && e.total_score === 1_200 && e.member_count === 2))
+          assert.deepEqual(body.mine, json(env, `select wm.guild_board_me(:'u') -> 'mine'`, { u: member.uid }))
+          assert.deepEqual([body.mine?.guild_id, body.mine?.total_score, body.mine?.my_score], [g, 1_200, 500])
           assert.equal(body.season, db.season)
           assert.equal(Date.parse(body.week_end), Date.parse(db.week_end))
           assert.equal(body.user_guild_id, g)
           assert.ok(Math.abs(body.reset_in_ms - (Date.parse(db.week_end) - Date.now())) < 5_000)
-          assert.equal((await ok(await get(env, '/api/guilds/leaderboard', loner.uid), GuildBoard)).user_guild_id, null)
+          const alone = await ok(await get(env, '/api/guilds/leaderboard', loner.uid), GuildBoard)
+          assert.deepEqual([alone.user_guild_id, alone.mine], [null, null])
         },
       },
     ],
@@ -80,16 +90,21 @@ export const leaderboards: RouteSpec[] = [
       },
       {
         name: 'sans paramètre → battles/week ; ?board=x → 400 « Classement inconnu » ; ?period=y → 400 « Période inconnue » ; '
-          + 'deux victoires cette semaine → me = leaderboard_me ; deux joueurs, mêmes entries, me différents',
+          + 'deux victoires et une défaite cette semaine → me = leaderboard_me, losses 1 (2470) ; deux joueurs, mêmes entries, me différents ; '
+          + 'collection : sans losses',
         run: async (env) => {
-          const [a, b, c] = [1, 2, 3].map(() => makeUser(env.backend.databaseUrl))
+          const [a, b, c, d] = [1, 2, 3, 4].map(() => makeUser(env.backend.databaseUrl))
           won(env, a.uid, b.uid)
           won(env, a.uid, c.uid)
+          won(env, d.uid, a.uid)
           const mine = await ok(await get(env, '/api/leaderboard', a.uid), PlayerBoard)
           assert.deepEqual([mine.board, mine.period], ['battles', 'week'])
           assert.ok(mine.week_start)
           assert.deepEqual(mine.me, json(env, `select wm.leaderboard_me(:'u', 'battles', 'week')`, { u: a.uid }))
-          assert.equal(mine.me?.value, 2)
+          assert.deepEqual([mine.me?.value, mine.me?.losses], [2, 1])
+          giveCards(env.backend.databaseUrl, a.uid, 'C', 1)
+          const cards = await ok(await get(env, '/api/leaderboard?board=collection&period=all', a.uid), PlayerBoard)
+          assert.ok(cards.me && !('losses' in cards.me), JSON.stringify(cards.me))
           const other = await ok(await get(env, '/api/leaderboard?board=battles&period=week', b.uid), PlayerBoard)
           assert.deepEqual(other.entries, mine.entries)
           assert.equal(other.me, null)

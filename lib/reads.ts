@@ -32,7 +32,8 @@ export const ownRarityCounts = (username: string): Promise<RarityCounts | null> 
 
 // Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
 export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number }
-export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: number } | null }
+// me.losses : au classement des victoires seulement, les défaites de la même période (wm.leaderboard_me, 2470).
+export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: number; losses?: number } | null }
 export const readBoard = (board: string, period: string): Promise<PlayerBoard | null> =>
   api<PlayerBoard | null>(`/api/leaderboard?board=${board}&period=${period}`)
     .then((r) => (Array.isArray(r?.entries) && r && 'me' in r ? r : null), () => null)

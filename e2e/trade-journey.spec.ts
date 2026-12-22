@@ -43,7 +43,8 @@ async function openBell(page: Page) {
 }
 
 // Critère du jalon (M4-17) : A cherche B et l'ajoute, B accepte ; A propose, B contre-propose, A accepte ; copies, soldes et cloches des
-// deux côtés. Un contexte de navigateur par joueur ; seules écritures SQL : les joueurs et leurs copies (étape 1).
+// deux côtés. Un contexte de navigateur par joueur ; seules écritures SQL : les joueurs, leurs copies et l'heure de leur vérification des succès
+// (étape 1).
 test('parcours M4a au clavier : demande d\'ami → acceptation → échange → contre-offre → acceptation ; copies, soldes et cloches', async ({ browser, baseURL }) => {
   // 0.
   test.setTimeout(120_000)
@@ -59,6 +60,10 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     const [x, y] = giveCopies(b, 'PC', 2)
     const [Z, X, Y] = [z, x, y].map(titleOf)
     const [cz, cx, cy] = [z, x, y].map((copy) => sql(`select card_id from public.user_cards where id = :'copy'`, { copy }))
+    // Succès vérifiés à l'instant : la vérification de la coquille (une par 5 min) n'ajoute aucun « Succès atteint » (O7, Task 23) aux comptes
+    // de la cloche que ce parcours lit.
+    sql(`insert into wm.user_state (user_id, achievements_checked_at) values (:'a', now()), (:'b', now())
+on conflict (user_id) do update set achievements_checked_at = excluded.achievements_checked_at`, { a: a.uid, b: b.uid })
     for (const u of [a, b]) {
       const ctx = await browser.newContext()
       contexts.push(ctx)

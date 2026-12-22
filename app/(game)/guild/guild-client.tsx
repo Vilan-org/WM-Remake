@@ -122,7 +122,9 @@ export function GuildClient() {
   const member = state?.guild && state.membership ? { guild: state.guild, membership: state.membership } : null
   const isLeader = member?.membership.role === 'leader'
   const blocked = isLeader && state!.member_count > 1
-  const mine = member && board.data?.entries.find((e) => e.guild_id === member.guild.id)
+  // Sa ligne du classement de la semaine (rang réel, même au-delà du top), quand elle est de sa guilde actuelle.
+  const row = board.data?.mine
+  const mine = member && row && row.guild_id === member.guild.id ? row : undefined
 
   async function leave() {
     if (inflight.current || blocked) return

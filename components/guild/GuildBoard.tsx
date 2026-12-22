@@ -18,7 +18,8 @@ import { membersLabel, type GuildBoardData } from './types'
 const MAX_TIMEOUT = 2_147_483_647
 const MIN_WAIT = 5_000
 const readable = (r: GuildBoardData | null): GuildBoardData | null =>
-  (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string' ? r : null)
+  (Array.isArray(r?.entries) && typeof r.week_end === 'string' && typeof r.season === 'string'
+    && (r.mine === null || (typeof r.mine?.rank === 'number' && typeof r.mine.my_score === 'number')) ? r : null)
 const hide = 'hidden sm:table-cell'
 export const pts = (n: number) => `${formatInt(n)}\u202fpts`
 export const EMPTY = 'Aucune guilde classée cette semaine.'
@@ -72,8 +73,8 @@ export function GuildBoard({ onTab, full = false, onData }: { onTab?: () => void
 }
 
 // Le classement lu par l'appelant : table seule (onglet de /guild, la saison dans l'en-tête de la page), ou entier (`full`). Table
-// partagée (M .list : blason, membres en sous-titre, « Ta guilde » sur sa ligne). Sans classement, « Réessayer » (onTab : le focus y
-// retourne, quand la page a un onglet).
+// partagée (M .list : blason, membres en sous-titre, « Ta guilde » sur sa ligne, ajoutée en dernière ligne avec son rang quand elle est
+// au-delà du top). Sans classement, « Réessayer » (onTab : le focus y retourne, quand la page a un onglet).
 export function BoardView({ board: { data, failed, retry }, onTab, full = false }: { board: Board; onTab?: () => void; full?: boolean }) {
   const id = useId()
   const pending = useRef(false)
@@ -96,12 +97,12 @@ export function BoardView({ board: { data, failed, retry }, onTab, full = false 
       <Loading label="Chargement du classement" />
     )
   }
-  const { entries, season, week_start: start, week_end: end, user_guild_id: mine } = data
+  const { entries, season, week_start: start, week_end: end, user_guild_id: mine, mine: row } = data
   const table = (
     <DataTable
       look="list"
       caption={`Classement des guildes, saison ${season}`}
-      rows={entries}
+      rows={row && !entries.some((e) => e.guild_id === row.guild_id) ? [...entries, row] : entries}
       rowKey={(e) => e.guild_id}
       current={(e) => e.guild_id === mine}
       columns={[
@@ -117,9 +118,7 @@ export function BoardView({ board: { data, failed, retry }, onTab, full = false 
 
   if (!full) return entries.length ? table : empty
 
-  // Ta guilde, et celle de devant (le dernier total plus fort que le sien dans la table triée) : l'écart se lit sur la table.
-  const row = entries.find((e) => e.guild_id === mine)
-  const ahead = row && entries.findLast((e) => e.total_score > row.total_score)
+  // Ta guilde (rang réel, « ta part ») et celle de devant, lues hors cache, même au-delà du top.
   return (
     <div className="grid items-start gap-5 max-md:gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_372px]">
       <section aria-labelledby={`${id}-mine`} className="card-frame panel min-[1180px]:col-start-2 min-[1180px]:row-start-1">
@@ -138,20 +137,21 @@ export function BoardView({ board: { data, failed, retry }, onTab, full = false 
             <Link href="/guild" className={`${line} mt-3.5 w-full`}>Rejoindre ou créer une guilde</Link>
           </>
         ) : !row ? (
-          // shortcut: ta guilde hors de la table (au-delà du top, ou sans point cette semaine) n'a ni rang ni écart ; clé servie à la Task 23 (O7).
+          // Sans point cette semaine : non classée.
           <p className="text-sm text-[var(--color-foreground)]/80">Ta guilde n&apos;est pas dans ce classement cette semaine.</p>
         ) : (
           <>
             <Place portrait={<GuildCrest name={row.guild_name} size={56} mine />} place={ordinal(row.rank, 'f')}>{row.guild_name}</Place>
-            <div className="mt-3.5 grid">
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
               <Stat n={formatInt(row.total_score)} label="points de la guilde" />
+              <Stat n={formatInt(row.my_score)} label="ta part" />
             </div>
             <p className="mt-3 flex gap-2 text-[13px] text-[var(--color-foreground)]/70">
               <TrendingUp aria-hidden="true" className="mt-px size-4 shrink-0 text-[var(--color-accent)]" />
               <span className="min-w-0 wrap-anywhere">
-                {ahead ? (
+                {row.ahead ? (
                   // Passer, c'est dépasser : à l'écart exact, les deux guildes seraient à égalité (points entiers).
-                  <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(ahead.total_score - row.total_score + 1)}</b> pour passer {ahead.guild_name}.</>
+                  <>Il manque <b className="font-semibold text-[var(--color-foreground)]">{pts(row.ahead.total_score - row.total_score + 1)}</b> pour passer {row.ahead.guild_name}.</>
                 ) : 'Ta guilde mène la semaine.'}
               </span>
             </p>

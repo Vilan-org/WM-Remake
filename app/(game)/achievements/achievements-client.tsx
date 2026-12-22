@@ -2,7 +2,7 @@
 
 import { ChevronDown } from 'lucide-react'
 import { useId, useRef } from 'react'
-import { AchievementRow, iconOf, Medal, useAchievements, type Ach } from '@/components/achievements/achievements'
+import { AchievementRow, iconOf, Medal, readAchievementsProgress, useAchievements, type Ach } from '@/components/achievements/achievements'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Amount } from '@/components/ui/Amount'
@@ -12,23 +12,27 @@ import { link } from '@/components/ui/button'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { bandeau } from '@/components/ui/panel'
+import { ReadError } from '@/components/ui/Section'
 import { formatInt, formatW, frenchSpaces } from '@/lib/format'
+import { useRead } from '@/lib/reads'
 
 const entry = navEntry('/achievements')
 
 // /achievements : catalogue et succès du joueur (useAchievements : lus sous RLS, check discret, réclamation une fois).
 // Au dessin de M (succes) : bandeau bilan (sans titre, nommé), un panneau par catégorie en colonnes CSS (le DOM garde l'ordre des
-// catégories), une ligne par succès (AchievementRow). Barres de progression : Task 23 (O7).
+// catégories), une ligne par succès (AchievementRow), la jauge des succès pas encore atteints (O7, Task 23) : progression relue à chaque
+// affichage ; en échec, « Progression indisponible. » et « Réessayer » sous le bilan, les lignes sans jauge (le titre reprend le focus).
 export function AchievementsClient() {
   const id = useId()
   const h1 = useRef<HTMLHeadingElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const { list, mine, failed, busy, alerts, claim, retry, stateOf } = useAchievements({ root, head: h1 })
+  const progress = useRead(readAchievementsProgress, () => h1.current?.focus())
 
   // « Voir le succès » : le focus va au « Réclamer » du premier succès atteint (focus() le fait défiler jusqu'à l'écran).
   const showClaim = (a: Ach) => root.current?.querySelector<HTMLElement>(`[data-claim="${a.id}"]`)?.focus()
 
-  const ready = (list && mine) || failed
+  const ready = (list && mine && (progress.data || progress.failed)) || failed
   const unlocked = list && mine ? list.filter((a) => mine.has(a.id)).length : 0
   const waiting = list && mine ? list.filter((a) => mine.get(a.id) === null) : []
   const gained = list && mine ? list.reduce((t, a) => t + (mine.get(a.id) ? a.wikibidous_reward : 0), 0) : 0
@@ -79,6 +83,7 @@ export function AchievementsClient() {
               </div>
             )}
           </section>
+          {progress.failed && <ReadError onRetry={progress.retry}>Progression indisponible.</ReadError>}
 
           {/* Deux colonnes dès 900 px (M .cats), en colonnes CSS : le DOM et la lecture gardent l'ordre des catégories. */}
           <div className="gap-5 min-[900px]:columns-2">
@@ -95,7 +100,7 @@ export function AchievementsClient() {
                   </div>
                   <ul className="[&>li+li]:border-t">
                     {items.map((a) => (
-                      <AchievementRow key={a.id} a={a} state={stateOf(a)} alert={alerts[a.id]?.text}
+                      <AchievementRow key={a.id} a={a} state={stateOf(a)} alert={alerts[a.id]?.text} progress={progress.data?.[a.id]}
                         busy={busy} onClaim={() => void claim(a)} titleId={`${id}-${a.id}`} />
                     ))}
                   </ul>

@@ -47,6 +47,10 @@ test('parcours M4b au clavier : profil → amitié → message → réponse lue 
     const i = imageCopy(a)
     const [z] = giveCopies(a, 'C', 1)
     const [I, Z] = [i, z].map((copy) => cardOf(copy, 'wikipedia_title'))
+    // Succès vérifiés à l'instant : la vérification de la coquille (une par 5 min) n'ajoute aucun « Succès atteint » (O7, Task 23) aux comptes
+    // de la cloche que ce parcours lit.
+    sql(`insert into wm.user_state (user_id, achievements_checked_at) values (:'a', now()), (:'b', now())
+on conflict (user_id) do update set achievements_checked_at = excluded.achievements_checked_at`, { a: a.uid, b: b.uid })
     for (const u of [a, b]) {
       const ctx = await browser.newContext()
       contexts.push(ctx)

@@ -19,7 +19,7 @@ beforeEach(() => {
   guild = board('2026-11-02T00:00:00Z')
   rpc.mockImplementation(async (fn: string) => {
     if (fn === 'guild_leaderboard') return { data: guild, error: null }
-    if (fn === 'guild_of') return { data: 'g1', error: null }
+    if (fn === 'guild_board_me') return { data: { user_guild_id: 'g1', mine: { rank: 140, guild_id: 'g1', my_score: 500 } }, error: null }
     if (fn === 'leaderboard_top') return { data: { board: 'battles', period: 'week', entries: [], week_start: null }, error: null }
     return { data: null, error: null } // leaderboard_me : SQL NULL
   })
@@ -29,11 +29,12 @@ afterEach(() => vi.useRealTimers())
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn)
 
 describe('guildBoardCall', () => {
-  it('milieu de semaine : un seul guild_leaderboard (partagé), reset_in_ms = week_end - maintenant, guilde du lecteur lue hors cache', async () => {
+  it('milieu de semaine : un seul guild_leaderboard (partagé), reset_in_ms = week_end - maintenant, guilde du lecteur et sa ligne lues hors cache', async () => {
     const out = await guildBoardCall({ p_uid: 'u' })
     expect(calls('guild_leaderboard')).toHaveLength(1)
-    expect(calls('guild_of')).toStrictEqual([['guild_of', { p_uid: 'u' }]])
-    expect(out.data).toMatchObject({ reset_in_ms: Date.parse('2026-11-02T00:00:00Z') - NOW, user_guild_id: 'g1' })
+    expect(calls('guild_board_me')).toStrictEqual([['guild_board_me', { p_uid: 'u' }]])
+    expect(out.data).toStrictEqual({ ...board('2026-11-02T00:00:00Z'), reset_in_ms: Date.parse('2026-11-02T00:00:00Z') - NOW, user_guild_id: 'g1',
+      mine: { rank: 140, guild_id: 'g1', my_score: 500 } })
     expect(cacheLife).toHaveBeenCalledExactlyOnceWith('guilds')
   })
 
@@ -48,7 +49,7 @@ describe('guildBoardCall', () => {
     rpc.mockImplementationOnce(async () => ({ data: null, error: { code: '55P03', message: 'x', details: null } }))
     expect((await guildBoardCall({ p_uid: 'u' })).error?.code).toBe('55P03')
     expect(cacheLife).toHaveBeenCalledExactlyOnceWith('auction')
-    expect(calls('guild_of')).toHaveLength(0)
+    expect(calls('guild_board_me')).toHaveLength(0)
   })
 })
 

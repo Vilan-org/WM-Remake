@@ -6,7 +6,7 @@ import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Amount } from '@/components/ui/Amount'
 import { Badge, RarityTag, TONES } from '@/components/ui/Badge'
-import { Bar } from '@/components/ui/Bar'
+import { GAUGE_COUNT, Gauge } from '@/components/ui/Bar'
 import { ClaimButton } from '@/components/ui/ClaimButton'
 import { useClockText } from '@/components/ui/Countdown'
 import { claimRow, picAccent, pic } from '@/components/ui/panel'
@@ -34,8 +34,6 @@ const icon = (id: string) => (id === 'sr'
   : <span aria-hidden="true" className={picAccent}>{id === 'open' ? <PUZZLE className="size-5" /> : <SWORDS className="size-5" />}</span>)
 
 const isNum = (n: unknown) => typeof n === 'number'
-// Compteur « n / cible » d'une ligne et du bonus (M .q-n).
-const count = 'font-[family-name:var(--font-heading)] text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums'
 // Un 2xx illisible est un échec (règle 12) : objectif inconnu de l'interface, nombres absents, remise à zéro illisible.
 const readable = (r: State | null): r is State =>
   !!r && Array.isArray(r.quests) && r.quests.every((q) => Object.hasOwn(QUEST_TITLES, q?.id) && isNum(q.target) && isNum(q.progress) && isNum(q.reward))
@@ -153,12 +151,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
                   {icon(q.id)}
                   <div className="min-w-0">
                     <h3 id={`${id}-${q.id}`} className="mb-1.5 text-sm leading-tight font-semibold">{title}</h3>
-                    <div className="flex items-center gap-2">
-                      <Bar p={q.progress / q.target} className="h-1.5 flex-1" track="bg-black/40" />
-                      <span className={count}>
-                        {`${formatInt(q.progress)} / ${formatInt(q.target)}`}
-                      </span>
-                    </div>
+                    <Gauge n={q.progress} of={q.target} track="bg-black/40" />
                   </div>
                   {q.claimed_at ? (
                     <Badge tone="accent" data-claimed={q.id} tabIndex={-1}>
@@ -187,7 +180,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
                 ))}
               </span>
             </div>
-            <span aria-hidden="true" className={count}>
+            <span aria-hidden="true" className={GAUGE_COUNT}>
               {`${formatInt(state.bonus.reached)} / ${formatInt(state.bonus.total)}`}
             </span>
             <span className="sr-only">{`${formatInt(state.bonus.reached)} ${plural(state.bonus.reached, 'objectif')} ${plural(state.bonus.reached, 'atteint')} sur ${formatInt(state.bonus.total)}`}</span>

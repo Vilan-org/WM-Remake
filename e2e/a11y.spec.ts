@@ -891,7 +891,8 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
     // Classement posé : le réel est partagé en cache entre les tests.
     await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
       entries: [{ rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
-      week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild } }))
+      week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild,
+      mine: { rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507, my_score: 500, ahead: null } } }))
     await page.goto('/guild')
     await page.locator(READY['/guild']).waitFor()
     // Deux messages ; le séparateur du jour est hors des li (Task 15b).
@@ -938,15 +939,17 @@ test('axe /achievements : un succès pas encore atteint, un à réclamer, un ré
   await expectNoSeriousViolations(page)
 })
 
-test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur), Guildes', async ({ page, login }) => {
+test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur, ses défaites), Guildes (ta guilde au-delà du top, ta part)', async ({ page, login }) => {
   const me = await login()
   // Corps posé : le classement réel est partagé en cache entre les tests.
-  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: { board: 'battles', period: 'week', week_start: '2026-10-26T00:00:00.000Z', me: { rank: 2, value: 3 }, entries: [
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: { board: 'battles', period: 'week', week_start: '2026-10-26T00:00:00.000Z', me: { rank: 2, value: 3, losses: 1 }, entries: [
     { rank: 1, user_id: '00000000-0000-4000-8000-000000000001', username: 'Alice', avatar_url: null, value: 5 },
     { rank: 2, user_id: me.uid, username: me.username, avatar_url: null, value: 3 }] } }))
   await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
     entries: [{ rank: 1, guild_id: '00000000-0000-4000-8000-000000000002', guild_name: 'Les Sages', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
-    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: null } }))
+    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000,
+    user_guild_id: '00000000-0000-4000-8000-000000000003', mine: { rank: 7, guild_id: '00000000-0000-4000-8000-000000000003', guild_name: 'Les Petits',
+      member_count: 3, score_battles: 0, score_wb: 40, total_score: 40, my_score: 40, ahead: { guild_name: 'Les Moyens', total_score: 60 } } } }))
   await page.goto('/leaderboard')
   await page.locator(READY['/leaderboard']).waitFor()
   await expect(page.getByRole('table')).toBeVisible()
@@ -954,6 +957,7 @@ test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur), Guildes', asyn
   await expectNoSeriousViolations(page)
   await page.getByRole('tab', { name: 'Guildes' }).click()
   await expect(page.getByRole('cell', { name: 'Les Sages' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Ta guilde' })).toContainText('ta part')
   await expectNoSeriousViolations(page)
 })
 

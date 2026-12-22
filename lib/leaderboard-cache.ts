@@ -5,7 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 
 type GuildBoard = { week_end: string }
 
-// Classement des guildes de la semaine, le même pour tous (G11) ; guild_of et reset_in_ms sont ajoutés par guildBoardCall, hors cache.
+// Classement des guildes de la semaine, le même pour tous (G11) ; la guilde du lecteur et reset_in_ms sont ajoutés par guildBoardCall,
+// hors cache.
 export async function sharedGuildBoard(): Promise<RpcResult> {
   'use cache: remote'
   cacheTag('leaderboard')
@@ -28,8 +29,9 @@ export async function sharedPlayerBoard(board: string, period: string): Promise<
 
 const wm = () => createAdminClient().schema('wm')
 
-// GET /api/guilds/leaderboard : partagé + guilde du lecteur + compte à rebours, tous deux hors cache. À la bascule du lundi le cache peut
-// rendre l'ancienne semaine (week_end passé) : le classement est alors relu hors cache pour cette requête (G11).
+// GET /api/guilds/leaderboard : partagé + guilde du lecteur (user_guild_id, et mine : sa ligne, rang réel au-delà du top et « ta part »,
+// wm.guild_board_me, 2470) + compte à rebours, hors cache. À la bascule du lundi le cache peut rendre l'ancienne semaine (week_end passé) :
+// le classement est alors relu hors cache pour cette requête (G11).
 export async function guildBoardCall(args: Record<string, unknown>): Promise<RpcResult> {
   const shared = await sharedGuildBoard()
   if (shared.error) return shared
@@ -39,9 +41,9 @@ export async function guildBoardCall(args: Record<string, unknown>): Promise<Rpc
     if (fresh.error) return fresh
     board = fresh.data as GuildBoard
   }
-  const mine = await wm().rpc('guild_of', { p_uid: args.p_uid })
+  const mine = await wm().rpc('guild_board_me', { p_uid: args.p_uid })
   if (mine.error) return mine
-  return { data: { ...board, reset_in_ms: Math.max(0, Date.parse(board.week_end) - Date.now()), user_guild_id: mine.data }, error: null }
+  return { data: { ...board, reset_in_ms: Math.max(0, Date.parse(board.week_end) - Date.now()), ...(mine.data as object) }, error: null }
 }
 
 // GET /api/leaderboard : partagé + rang du lecteur hors cache (nul à 0, D-C14).

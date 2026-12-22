@@ -142,14 +142,15 @@ do $$ declare ws timestamptz := wm.week_start(now()); a uuid := pg_temp.player('
   assert pg_temp.err(format('select wm.leaderboard_me(%L, ''battles'', ''y'')', a)) ->> 'message' = 'Période inconnue', 'me : période inconnue';
   -- me : rang réel, égalités partagées, nul à zéro ; accord avec entries pour chaque tableau × période.
   assert wm.leaderboard_me(b, 'collection', 'all') = jsonb_build_object('rank', 2, 'value', 4), wm.leaderboard_me(b, 'collection', 'all')::text;
-  assert wm.leaderboard_me(c, 'battles', 'all') = jsonb_build_object('rank', 2, 'value', 3), 'me égalité';
+  -- losses au classement des victoires depuis 2470 (M6c, Task 23) : C n'a perdu aucune bataille finie.
+  assert wm.leaderboard_me(c, 'battles', 'all') = jsonb_build_object('rank', 2, 'value', 3, 'losses', 0), 'me égalité';
   assert not exists (select from (values ('battles'), ('collection'), ('legendary')) bd (board), (values ('week'), ('all')) pd (period)
     where wm.leaderboard_me(z, bd.board, pd.period) is not null), 'me à zéro : nul, 3 tableaux × 2 périodes';
   assert wm.leaderboard_me(a, 'legendary', 'all') is null, 'me légendaires à zéro';
   assert not exists (
     select from (values ('battles'), ('collection'), ('legendary')) bd (board), (values ('week'), ('all')) pd (period),
       jsonb_array_elements(wm.leaderboard_top(bd.board, pd.period) -> 'entries') x
-    where wm.leaderboard_me((x ->> 'user_id')::uuid, bd.board, pd.period) is distinct from jsonb_build_object('rank', x -> 'rank', 'value', x -> 'value')),
+    where wm.leaderboard_me((x ->> 'user_id')::uuid, bd.board, pd.period) - 'losses' is distinct from jsonb_build_object('rank', x -> 'rank', 'value', x -> 'value')),
     'me = entries';
   assert (select count(*) from public.profiles where not is_public) = 1
     and exists (select from jsonb_array_elements(wm.leaderboard_top('collection', 'all') -> 'entries') x where x ->> 'username' = 'LbC'), 'G17';

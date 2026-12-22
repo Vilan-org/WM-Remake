@@ -19,9 +19,15 @@ export type GuildHome = {
   weekly_karma_donors: { user_id: string; username: string; karma: number; karma_this_week: number; donations_this_week: number }[]
 }
 export type ChatMessage = { id: string; user_id: string; content: string; created_at: string; username: string }
+export type GuildEntry = {
+  rank: number; guild_id: string; guild_name: string; member_count: number; score_battles: number; score_wb: number; total_score: number
+}
 export type GuildBoardData = {
-  entries: { rank: number; guild_id: string; guild_name: string; member_count: number; score_battles: number; score_wb: number; total_score: number }[]
+  entries: GuildEntry[]
   week_start: string; week_end: string; season: string; reset_in_ms: number; user_guild_id: string | null
+  // Sa guilde classée cette semaine, rang réel même au-delà du top, « ta part » (my_score) et la guilde de devant (nulle en tête) ; null
+  // sans guilde ou sans point cette semaine (wm.guild_board_me, 2470, hors cache).
+  mine: (GuildEntry & { my_score: number; ahead: { guild_name: string; total_score: number } | null }) | null
 }
 
 export const membersLabel = (n: number): string => (n === 1 ? '1 membre' : `${formatInt(n)} membres`)

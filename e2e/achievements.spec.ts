@@ -1,8 +1,6 @@
 import type { Page, Request } from '@playwright/test'
-import { expect, giveCopies, hydrated, routeOnce, sql, test } from './fixtures'
+import { expect, giveCopies, hydrated, MIN_TARGET, routeOnce, sql, test } from './fixtures'
 
-// Cible de 44 px à 0,01 près (battle.spec.ts).
-const MIN_TARGET = 44 - 0.01
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const CATEGORIES = ['Cartes et rareté', 'Collection', 'Combat', 'Échanges', 'Enchères']
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
@@ -167,6 +165,50 @@ for (const url of ['**/rest/v1/achievements*', '**/rest/v1/user_achievements*'])
     await expect(h1(page)).toBeFocused()
   })
 }
+
+test('O7 : jauge « valeur / seuil » sous le but des succès pas encore atteints (lecture réelle) ; aucune sur un succès atteint', async ({ page, login }) => {
+  const me = await login()
+  giveCopies(me, 'C', 3)
+  const sent = page.waitForRequest(checks)
+  await open(page)
+  await sent
+  // Atteint au check de l'ouverture : « Réclamer », sans jauge.
+  await expect(item(page, 'Première commune').getByRole('button', { name: 'Réclamer' })).toBeVisible()
+  await expect(item(page, 'Première commune')).not.toContainText('1 / 1')
+  await expect(item(page, 'Débutant')).toContainText('Pas encore atteint')
+  await expect(item(page, 'Débutant')).toContainText('3 / 50')
+  await expect(item(page, 'Collectionneur')).toContainText('3 / 250')
+  await expect(item(page, 'Première rare')).toContainText('0 / 1')
+})
+
+for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  test(`O7 : progression en échec (${label}) : « Progression indisponible. » et « Réessayer », lignes sans jauge ; « Réessayer » → les jauges, h1 focalisé`, async ({ page, login }) => {
+    const me = await login()
+    giveCopies(me, 'C', 3)
+    await routeOnce(page, (u) => u.pathname === '/api/achievements/progress', (r) => r.fulfill(reply))
+    await open(page)
+    await expect(page.locator('main').getByRole('alert')).toHaveText('Progression indisponible.')
+    await expect(page.locator('main h3')).toHaveCount(51)
+    await expect(item(page, 'Débutant')).toContainText('Pas encore atteint')
+    await expect(item(page, 'Débutant')).not.toContainText('3 / 50')
+    await page.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(item(page, 'Débutant')).toContainText('3 / 50')
+    await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+    await expect(h1(page)).toBeFocused()
+  })
+}
+
+test('O7 : un succès débloqué par le check → « Succès atteint : Première commune » dans la cloche, lien vers /achievements', async ({ page, login }) => {
+  const me = await login()
+  giveCopies(me, 'C', 1)
+  const done = page.waitForResponse((r) => checks(r.request()))
+  await open(page)
+  await done
+  await page.locator('button[aria-label="Notifications"]').click()
+  const link = page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: 'Succès atteint : Première commune', exact: true })
+  await expect(link).toHaveAttribute('href', '/achievements')
+  await expect(link).toHaveText('Succès atteint\u00a0: Première commune')
+})
 
 test('360 px : aucun défilement horizontal ; « Réclamer » de 44 px', async ({ page, login }) => {
   await page.setViewportSize({ width: 360, height: 740 })

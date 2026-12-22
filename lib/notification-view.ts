@@ -1,4 +1,4 @@
-import { formatInt, wikibidous } from '@/lib/format'
+import { formatInt, frenchSpaces, wikibidous } from '@/lib/format'
 import { Rarity } from '@/lib/schemas'
 
 // Module pur (B4) : partagé par la cloche (lib/notifications.ts, qui le réexporte) et par le push (lib/push.ts).
@@ -54,6 +54,8 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
     }
     case 'pro_payment_failed': return { text: 'Le paiement de ton abonnement Pro a échoué', href: '/settings' }
     case 'wb_purchased': return { text: `${formatInt(amount)} wikibidous crédités`, href: '/collection' }
+    // Cloche seulement : achievement_unlocked n'est pas dans push_types (M6c, O7). Titre du catalogue mis en forme à l'affichage (V11).
+    case 'achievement_unlocked': return { text: `Succès atteint\u00a0: ${frenchSpaces(String(data.title))}`, href: '/achievements' }
     default: return { text: 'Nouvelle notification', href: null }
   }
 }

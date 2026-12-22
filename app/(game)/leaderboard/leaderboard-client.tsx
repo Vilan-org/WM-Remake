@@ -131,8 +131,12 @@ export function LeaderboardClient() {
                       {data.me ? `Ton rang\u00a0: ${formatInt(data.me.rank)} (${formatInt(data.me.value)})` : 'Tu n\'es pas encore classé.'}
                     </Place>
                     {data.me && (
-                      <div className="mt-3.5 grid">
+                      <div className="mt-3.5 grid grid-flow-col auto-cols-fr gap-2.5">
                         <Stat n={formatInt(data.me.value)} label={`${unit(data.me.value)} · ${periodLabel.toLowerCase()}`} />
+                        {/* Défaites de la même période (O7, Task 23), au classement des victoires seulement. */}
+                        {data.me.losses !== undefined && (
+                          <Stat n={formatInt(data.me.losses)} label={`${plural(data.me.losses, 'défaite')} · ${periodLabel.toLowerCase()}`} />
+                        )}
                       </div>
                     )}
                     <Link href="/battle" className={`${line} mt-3.5 w-full`}>

@@ -4,7 +4,7 @@ import { CardView } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { Bar } from '@/components/ui/Bar'
+import { Bar, Gauge } from '@/components/ui/Bar'
 import { claim, dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { WCoin } from '@/components/ui/WCoin'
@@ -281,12 +281,7 @@ export function ProgressDemo() {
             <span className="min-w-0 flex-1">
               <b className="block text-sm">{name}</b>
               <small className="block text-[12.5px] text-[var(--color-foreground)]/60">{goal}</small>
-              {done && (
-                <span className="mt-1.5 flex max-w-60 items-center gap-2">
-                  <Bar p={done / 250} className="h-1.5 flex-1" />
-                  <span className="text-xs font-semibold text-[var(--color-foreground)]/70 tabular-nums">{`${done} / 250`}</span>
-                </span>
-              )}
+              {done && <Gauge n={done} of={250} className="mt-1.5 max-w-60" />}
             </span>
             {right}
           </li>

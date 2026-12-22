@@ -673,14 +673,20 @@ test('entraide, exclu qui retire sa demande (C6) → la vue sans guilde et le to
 
 // --- Task 16 : classement ---
 
-const boardBody = (mine: string, over: Record<string, unknown> = {}) => ({
-  entries: [
-    { rank: 1, guild_id: randomUUID(), guild_name: 'Les Rivaux', member_count: 12, score_battles: 1500, score_wb: 20, total_score: 1520 },
-    { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 500, score_wb: 5, total_score: 505 },
-  ],
-  // Fin de semaine à venir : la pastille de saison dit « fin dans … » (passée, elle dit « Terminée »).
-  week_start: '2026-10-26T00:00:00.000Z', week_end: new Date(Date.now() + 2 * 86_400_000).toISOString(), season: 'S53', reset_in_ms: 2_000, user_guild_id: mine, ...over,
-})
+type Entry = { rank: number; guild_id: string; guild_name: string; member_count: number; score_battles: number; score_wb: number; total_score: number }
+const boardBody = (mine: string, over: Record<string, unknown> = {}) => {
+  const body = {
+    entries: [
+      { rank: 1, guild_id: randomUUID(), guild_name: 'Les Rivaux', member_count: 12, score_battles: 1500, score_wb: 20, total_score: 1520 },
+      { rank: 2, guild_id: mine, guild_name: 'Notre Guilde', member_count: 3, score_battles: 500, score_wb: 5, total_score: 505 },
+    ],
+    // Fin de semaine à venir : la pastille de saison dit « fin dans … » (passée, elle dit « Terminée »).
+    week_start: '2026-10-26T00:00:00.000Z', week_end: new Date(Date.now() + 2 * 86_400_000).toISOString(), season: 'S53', reset_in_ms: 2_000, user_guild_id: mine, ...over,
+  }
+  // Sa ligne hors cache (mine, wm.guild_board_me, 2470) : celle de la table, sans part ; nulle sans guilde ou hors du classement.
+  const row = (body.entries as Entry[]).find((e) => e.guild_id === body.user_guild_id)
+  return { mine: row ? { ...row, my_score: 0, ahead: null } : null, ...body }
+}
 const isBoard = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/guilds/leaderboard'
 const goBoard = async (page: Page) => {
   await open(page)

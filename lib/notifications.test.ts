@@ -181,6 +181,12 @@ test('notificationView : les quatre types de paiement (stripe_apply) → leur te
   for (const type of types) expect(pushTypes()).not.toContain(type)
 })
 
+test('notificationView : achievement_unlocked (wm.achievements_check, 2470) → « Succès atteint : titre », titre mis en forme (V11), lien /achievements, cloche seulement', () => {
+  const view = notificationView(n('achievement_unlocked', { achievement_id: 'a-1', title: 'Légendaire !' }))
+  expect(view).toEqual({ text: 'Succès atteint\u00a0: Légendaire\u202f!', href: '/achievements' })
+  expect(pushTypes()).not.toContain('achievement_unlocked')
+})
+
 test('notificationView : pro_ended suspendu sur past_due et unpaid, terminé sinon (statut stocké par stripe_apply)', () => {
   const view = (status?: string) => notificationView(n('pro_ended', { subscription_id: 'sub_bench_x', status })).text
   const suspended = 'Ton abonnement Pro est suspendu\u00a0: mets à jour ton moyen de paiement'

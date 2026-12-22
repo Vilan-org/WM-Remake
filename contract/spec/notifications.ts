@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, idem, Iso, makeUser, noSession, ok, psql, send } from '../users.ts'
+import { api, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, send } from '../users.ts'
 import { rest } from './rest.ts'
 
 // Ligne de wm.notifications_list (R§3.7) ; data tel qu'écrit par wm.notify_* (M3-8, M4-12). Stricts : les cinq clés sont tout le contrat,
@@ -46,6 +46,21 @@ select string_agg(id::text, ',' order by created_at desc) from ins`, { me, outbi
         assert.deepEqual(notifications.map((n) => n.id), ids.slice(0, 50))
         assert.ok(notifications.every((n) => !n.read))
         assert.deepEqual(notifications.filter((n) => n.type === 'auction_outbid').map((n) => n.data), [outbid])
+      },
+    },
+    {
+      name: 'O7 (2470) : le check qui débloque « Première commune » écrit une achievement_unlocked { achievement_id, title }, non lue, rendue par la '
+        + 'liste ; aucune ligne d\'outbox (type hors de push_types : cloche seulement)',
+      run: async (env) => {
+        const me = player(env)
+        giveCards(db(env), me, 'C', 1)
+        await ok(await send(env, 'POST', '/api/achievements/check', me, { event: 'achievements_sync' }),
+          z.strictObject({ ok: z.literal(true), unlocked: z.literal(1) }))
+        const { notifications } = await ok(await api(env, '/api/notifications', { uid: me }), List)
+        assert.deepEqual(notifications.map(({ type, data, read }) => ({ type, data, read })), [{ type: 'achievement_unlocked', read: false,
+          data: { achievement_id: sql(env, `select md5('wm-ach:first_c')::uuid`), title: 'Première commune' } }])
+        assert.equal(sql(env, `select count(*) from wm.push_outbox o join public.notifications n on n.id = o.notification_id where n.user_id = :'u'`,
+          { u: me }), '0')
       },
     },
   ],

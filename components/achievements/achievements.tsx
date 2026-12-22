@@ -6,18 +6,29 @@ import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Amount } from '@/components/ui/Amount'
 import { Badge } from '@/components/ui/Badge'
+import { Gauge } from '@/components/ui/Bar'
 import { ClaimButton } from '@/components/ui/ClaimButton'
 import { claimRow, pic } from '@/components/ui/panel'
 import { toast } from '@/components/ui/toast'
 import { checkAchievements } from '@/lib/achievements-check'
-import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
 import { formatGain, formatShortDate, frenchSpaces } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 export type Ach = { id: string; title: string; description: string; wikibidous_reward: number; category: string; sort_order: number }
 // Mes succès : réclamé le (date ISO), ou null s'il est atteint et pas encore réclamé.
 export type Mine = Map<string, string | null>
+// Progression vers le seuil de chaque succès, par id (GET /api/achievements/progress, wm.achievements_progress, 2470) : valeur bornée au seuil.
+export type Progress = Record<string, { value: number; threshold: number }>
 type Alert = { text: string; base: string | null | undefined }
+
+// Un 2xx illisible est un échec (règle 12) : chaque entrée a sa valeur et son seuil.
+const progressOf = (r: { progress?: unknown } | null): Progress | null => {
+  const p = r?.progress
+  return p && typeof p === 'object' && !Array.isArray(p)
+    && Object.values(p).every((v: Progress[string] | null) => typeof v?.value === 'number' && typeof v.threshold === 'number') ? p as Progress : null
+}
+export const readAchievementsProgress = () => api<{ progress?: unknown } | null>('/api/achievements/progress').then(progressOf, () => null)
 
 const isAch = (r: unknown): r is Ach => !!r && typeof r === 'object' && typeof (r as Ach).id === 'string' && typeof (r as Ach).title === 'string'
   && typeof (r as Ach).category === 'string' && typeof (r as Ach).wikibidous_reward === 'number'
@@ -163,8 +174,9 @@ export function Medal({ icon: I, look, compact = false }: { icon: LucideIcon; lo
 
 // Ligne d'un succès (M .succ) : médaillon, titre (h3, id `titleId` qui décrit « Réclamer ») et but, puis l'état : « Pas encore atteint »,
 // « Réclamer » ou « Réclamé le … » et le gain éteint. compact (M .succ.compact, succès récents du profil) : plus serrée, le réclamé sans
-// sa date (dite aux lecteurs d'écran) ; son titre devient la cible du focus après la réclamation.
-export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compact = false }: {
+// sa date (dite aux lecteurs d'écran) ; son titre devient la cible du focus après la réclamation. progress (/achievements) : la jauge
+// « valeur / seuil » sous le but d'un succès pas encore atteint (M .succ .prog).
+export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compact = false, progress }: {
   a: Ach
   state: string | null | undefined
   alert?: string
@@ -172,6 +184,7 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
   onClaim: () => void
   titleId: string
   compact?: boolean
+  progress?: Progress[string]
 }) {
   const due = state === null
   const done = !!state
@@ -199,6 +212,7 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
           {frenchSpaces(a.description)}
           {compact && done && <span className="sr-only"> · réclamé</span>}
         </p>
+        {state === undefined && progress && <Gauge n={progress.value} of={progress.threshold} className="mt-2 max-w-60" />}
       </div>
       <div className={`grid justify-items-end gap-1 ${side}`}>
         {state === undefined ? (
