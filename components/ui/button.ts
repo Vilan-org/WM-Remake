@@ -49,7 +49,7 @@ export const proCta = raised(sm, 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
 // Bouton à icône et libellé qui devient une icône seule de 44 px au téléphone (libellé en max-md:sr-only chez l'appelant) : lineSm,
-// « Nommer chef » et « Exclure » d'un membre de guilde (M .tbl .gerer), le tri de /global-collection (M .tool-btn).
+// le tri de /global-collection (M .tool-btn).
 export const iconOnlyMd = 'max-md:w-11 max-md:justify-center max-md:px-0'
 // line en iconOnlyMd : Message et Échanger d'une ligne d'ami (M .ami .acts), Échanger et Défier de l'en-tête d'un fil (M .fil-h .acts),
 // « Rechercher » de /global-collection.

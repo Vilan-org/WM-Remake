@@ -7,8 +7,9 @@ import { AchievementRow, useAchievements } from '@/components/achievements/achie
 import { Card, copyFace } from '@/components/card/Card'
 import type { OwnedItem } from '@/components/card/CardModal'
 import { SIZES } from '@/components/card/sizes'
+import { isGuildState, type Guild } from '@/components/guild/types'
 import { CardPicker } from '@/components/profile/CardPicker'
-import { Hero, metaIcon, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
+import { GuildMeta, Hero, metaIcon, metaLink, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
 import type { ShowcaseItem } from '@/components/profile/types'
 import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
@@ -58,6 +59,8 @@ export function ProfileEditor() {
   const [stats, setStats] = useState<Read<Stats>>(null)
   const [statsTry, setStatsTry] = useState(0)
   const [slots, setSlots] = useState<Read<ShowcaseItem[]>>(null)
+  // Sa guilde (GET /api/guilds) : son nom dans la ligne de méta, « Sans guilde » sinon ; en échec, rien (aucune donnée inventée).
+  const [guild, setGuild] = useState<Read<{ guild: Guild | null }>>(null)
   // Modale « Ma vitrine » ouverte, et son emplacement choisi.
   const [picking, setPicking] = useState(false)
   const [sel, setSel] = useState(0)
@@ -74,6 +77,7 @@ export function ProfileEditor() {
   const readRow = () => ownRow<Row>('username, bio, avatar_url, is_public, created_at').then(keep(setRow))
   // Le classement que « Voir le classement » ouvre par défaut : victoires de la semaine.
   const readRank = () => readBoard('battles', 'week').then(keep(setRank))
+  const readGuild = () => api<unknown>('/api/guilds').then((r) => (isGuildState(r) ? { guild: r.guild } : null), () => null).then(keep(setGuild))
   // 2xx sans `showcase` lisible (api() rend null) : une lecture en échec.
   const readSlots = () => {
     const g = w.bump('showcase')
@@ -87,6 +91,7 @@ export function ProfileEditor() {
     void readRow()
     void readRank()
     void readSlots()
+    void readGuild()
   })
   useEffect(() => onShow(), [])
   // Les statistiques suivent le pseudo lu (cartes par rareté de wm.profile_collection) ; relues à chaque affichage et sur « Réessayer ».
@@ -146,7 +151,7 @@ export function ProfileEditor() {
   }
 
   const achReady = (ach.list && ach.mine) || ach.failed
-  const ready = row !== null && rank !== null && slots !== null && !!achReady && (row === false || stats !== null)
+  const ready = row !== null && rank !== null && slots !== null && guild !== null && !!achReady && (row === false || stats !== null)
   // Succès récents (M .p-succes) : ceux à réclamer, puis les réclamés du plus récent, quatre au plus.
   const mine = ach.mine
   const claimed = ach.list && mine ? ach.list.filter((a) => mine.get(a.id)) : []
@@ -187,11 +192,14 @@ export function ProfileEditor() {
           badges={pro && <ProBadge />}
           since={row.created_at}
           meta={
-            // Visibilité, vers les préférences de /settings.
-            <Link href={`/settings#${SECTIONS.prefs.id}`} className="inline-flex min-h-11 items-center gap-1.5 hover:text-[var(--color-foreground)] hover:underline">
-              {row.is_public ? <Globe aria-hidden="true" className={metaIcon} /> : <Lock aria-hidden="true" className={metaIcon} />}
-              {row.is_public ? 'Profil public' : 'Réservé à tes amis'}
-            </Link>
+            <>
+              {/* Sa guilde, vers /guild ; puis la visibilité, vers les préférences de /settings. */}
+              <GuildMeta guild={guild ? guild.guild : undefined} own />
+              <Link href={`/settings#${SECTIONS.prefs.id}`} className={metaLink}>
+                {row.is_public ? <Globe aria-hidden="true" className={metaIcon} /> : <Lock aria-hidden="true" className={metaIcon} />}
+                {row.is_public ? 'Profil public' : 'Réservé à tes amis'}
+              </Link>
+            </>
           }
           bio={row.bio}
         >

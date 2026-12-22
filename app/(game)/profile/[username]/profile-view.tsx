@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card, copyFace } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
-import { Hero, MetaItem, RarityList, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
+import { GuildMeta, Hero, MetaItem, RarityList, RarityStats, SHOWCASE_PANEL, ShowcaseStage } from '@/components/profile/parts'
 import { ReportModal } from '@/components/profile/ReportModal'
 import { type CopyFace, type ProfileView as View, type ShowcaseItem } from '@/components/profile/types'
 import { SECTIONS } from '@/components/settings/sections'
@@ -19,13 +19,14 @@ import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
-import { formatInt, plural } from '@/lib/format'
-import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS } from '@/lib/friends'
+import { formatAgo, formatInt, plural } from '@/lib/format'
+import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS, sentSince } from '@/lib/friends'
 import { rarityCountsOf, type RarityCounts } from '@/lib/reads'
 
 const entry = navEntry('/profile')
@@ -248,9 +249,9 @@ export function ProfileView() {
             name={p.username}
             avatar={p.avatar_url}
             h1={title}
-            badges={view.isFriend && <Badge tone="accent">Ami</Badge>}
+            badges={<>{view.isFriend && <Badge tone="accent">Ami</Badge>}{p.pro && <ProBadge />}</>}
             since={shown ? p.created_at : undefined}
-            meta={!shown && <MetaItem icon={Lock}>Profil réservé à ses amis</MetaItem>}
+            meta={shown ? <GuildMeta guild={p.guild} /> : <MetaItem icon={Lock}>Profil réservé à ses amis</MetaItem>}
             bio={shown ? p.bio ?? null : undefined}
           >
             {!view.isOwn && (
@@ -293,7 +294,7 @@ export function ProfileView() {
                           Refuser
                         </button>
                       </div>
-                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami.`}</p>
+                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami ${formatAgo(f.created_at)}.`}</p>
                     </>
                   ) : (
                     <>
@@ -306,7 +307,7 @@ export function ProfileView() {
                         <X aria-hidden="true" className={icon} />
                         Annuler la demande
                       </button>
-                      <p className={hint}>En attente de sa réponse.</p>
+                      <p className={hint}>{sentSince(f.created_at)}</p>
                     </>
                   )}
                 </div>

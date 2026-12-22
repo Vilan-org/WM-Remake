@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
-  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
+  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test, titleOf, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -66,6 +66,28 @@ test('soi : h1 = son pseudo, « Membre depuis <mois année> », « Modifier mon 
   await expect(page.getByRole('button', { name: 'Signaler' })).toHaveCount(0)
 })
 
+test('PRO et guilde (O9) : un profil public PRO dans une guilde → la pastille PRO à côté du pseudo et sa guilde dans la méta ; sans guilde → « Sans guilde » ; un profil privé lu par un inconnu → ni l\'une ni l\'autre', async ({ page, login }) => {
+  await viewer(login)
+  const [owner, loner, shy] = [player({ pro: true }), player(), player({ pro: true })]
+  hide(shy)
+  const name = `Guilde ${randomUUID().slice(0, 8)}`
+  const guild = makeGuild(owner, [], name)
+  try {
+    await open(page, owner.username)
+    await expect(hero(page, owner).getByText('PRO', { exact: true })).toBeVisible()
+    await expect(hero(page, owner).getByText(name, { exact: true })).toBeVisible()
+    await open(page, loner.username)
+    await expect(hero(page, loner).getByText('Sans guilde', { exact: true })).toBeVisible()
+    await expect(hero(page, loner).getByText('PRO', { exact: true })).toHaveCount(0)
+    await open(page, shy.username)
+    await expect(hero(page, shy).getByText('Profil réservé à ses amis', { exact: true })).toBeVisible()
+    await expect(hero(page, shy).getByText('PRO', { exact: true })).toHaveCount(0)
+    await expect(hero(page, shy).getByText('Sans guilde', { exact: true })).toHaveCount(0)
+  } finally {
+    sql(`delete from public.guilds where id = :'g'`, { g: guild })
+  }
+})
+
 test('inconnu public, une copie en vitrine : sa Card, Entrée → la modale au titre de la carte, Échap → focus rendu ; « Collection » : la grille et « Page 1 »', async ({ page, login }) => {
   await viewer(login)
   const owner = player()
@@ -101,7 +123,7 @@ select card_id, 'Zz.jpg', 'Jean Dupont', 'CC BY-SA 4.0', 'https://creativecommon
   await expect(panel(page).getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem')).toHaveCount(6)
 })
 
-test('inconnu public : aucun « Défier », ni « Ami » ; « Ajouter en ami » et « entre amis seulement » au clavier → toast, le focus sur « Demande envoyée », « En attente de sa réponse. », toujours sans « Défier »', async ({ page, login }) => {
+test('inconnu public : aucun « Défier », ni « Ami » ; « Ajouter en ami » et « entre amis seulement » au clavier → toast, le focus sur « Demande envoyée », « Envoyée à l\'instant · en attente de sa réponse » (O9), toujours sans « Défier »', async ({ page, login }) => {
   await viewer(login)
   const owner = player()
   await open(page, owner.username)
@@ -114,7 +136,7 @@ test('inconnu public : aucun « Défier », ni « Ami » ; « Ajouter en ami » 
   await expect(toasts(page)).toContainText(`Demande envoyée à ${owner.username}.`)
   await expect(add).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Demande envoyée')
-  await expect(hero(page, owner).getByText('En attente de sa réponse.', { exact: true })).toBeVisible()
+  await expect(hero(page, owner).getByText('Envoyée à l\'instant · en attente de sa réponse', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Défier' })).toHaveCount(0)
 })
 
@@ -133,13 +155,14 @@ test('demande envoyée : « Annuler la demande » au clavier → toast « Demand
   expect(sql(`select count(*) from public.friendships where requester_id = :'me'`, { me: me.uid })).toBe('0')
 })
 
-test('demande reçue : « Accepter sa demande », « Refuser » et « <pseudo> t\'a demandé en ami. » ; « Refuser » au clavier → toast « Demande refusée. », plus de demande en base, le focus sur « Ajouter en ami »', async ({ page, login }) => {
+test('demande reçue hier : « Accepter sa demande », « Refuser » et « <pseudo> t\'a demandé en ami hier. » (O9) ; « Refuser » au clavier → toast « Demande refusée. », plus de demande en base, le focus sur « Ajouter en ami »', async ({ page, login }) => {
   const me = await viewer(login)
   const other = player()
   ask(other, me)
+  sql(`update public.friendships set created_at = now() - interval '1 day' where requester_id = :'o'`, { o: other.uid })
   await open(page, other.username)
   await expect(actions(page, other)).toHaveText(['Accepter sa demande', 'Refuser'])
-  await expect(hero(page, other).getByText(`${other.username} t'a demandé en ami.`, { exact: true })).toBeVisible()
+  await expect(hero(page, other).getByText(`${other.username} t'a demandé en ami hier.`, { exact: true })).toBeVisible()
   const refuse = page.getByRole('button', { name: 'Refuser' })
   await refuse.focus()
   await page.keyboard.press('Enter')
@@ -785,11 +808,30 @@ test('/profile : h1 « Profil », titre « Profil — », « Voir comme les autr
   await expect(hero.getByText(`Membre depuis ${formatMonthYear(since)}`, { exact: true })).toBeVisible()
   await expect(hero.getByText('Pas encore de bio.', { exact: true })).toBeVisible()
   await expect(hero.getByRole('link', { name: 'Profil public' })).toHaveAttribute('href', '/settings#settings-prefs')
+  await expect(hero.getByText('Sans guilde', { exact: true })).toBeVisible()
   await expect(hero.getByText('Tu n\'es pas encore classé.', { exact: true })).toBeVisible()
   await expect(hero.getByRole('link', { name: 'Voir le classement' })).toHaveAttribute('href', '/leaderboard')
   await expect(modify(page)).toBeVisible()
   for (const title of ['Avatar', 'À propos', 'Visibilité']) await expect(region(page, title)).toHaveCount(0)
   await expect(page.locator('main').getByText('Cette section arrive bientôt.')).toHaveCount(0)
+})
+
+test('/profile, sa guilde (O9) : son nom dans la méta du héros, en lien vers /guild ; lecture de la guilde en échec : rien, la page prête', async ({ page, login }) => {
+  const me = await viewer(login)
+  const name = `Guilde ${randomUUID().slice(0, 8)}`
+  const guild = makeGuild(me, [], name)
+  try {
+    await edit(page)
+    const hero = region(page, me.username)
+    await expect(hero.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/guild')
+    await routeOnce(page, '**/api/guilds', (r) => r.fulfill({ status: 500 }))
+    await edit(page)
+    await expect(hero.getByRole('link', { name: 'Profil public' })).toBeVisible()
+    await expect(hero.getByText(name, { exact: true })).toHaveCount(0)
+    await expect(hero.getByText('Sans guilde', { exact: true })).toHaveCount(0)
+  } finally {
+    sql(`delete from public.guilds where id = :'g'`, { g: guild })
+  }
 })
 
 test('/profile, héros : avatar d\'une carte (main .card-frame > img), bio, profil privé « Réservé à tes amis », sans PRO ; rang lu → « 1 284e » au classement des joueurs', async ({ page, login }) => {

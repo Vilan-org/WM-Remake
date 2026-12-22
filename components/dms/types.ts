@@ -13,5 +13,7 @@ export type Conversation = {
   last_message: string
   last_message_at: string
   unread_count: number
+  // Auteur du dernier message (2480, O9) : « Toi : » devant l'aperçu quand c'est soi.
+  last_sender_id: string
 }
 export type Thread = { messages: Message[]; peer: { id: string; username: string; avatar_url: string | null }; isFriend: boolean }

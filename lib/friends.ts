@@ -1,5 +1,10 @@
-// Profil public d'un joueur dans /api/friends (demandeur, destinataire) et sa recherche.
-export type Player = { id: string; username: string; avatar_url: string | null }
+import { formatAgo } from '@/lib/format'
+
+// PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9), absents quand son profil leur est fermé : profil entier, amitiés,
+// membres de guilde, classement des joueurs.
+export type PlayerTags = { pro?: boolean; guild?: { id: string; name: string } | null }
+// Profil public d'un joueur dans /api/friends (demandeur, destinataire, avec PlayerTags) et sa recherche (sans).
+export type Player = { id: string; username: string; avatar_url: string | null } & PlayerTags
 
 // Ligne de /api/friends (friendships) : demandeur et destinataire en profils publics.
 export type Friendship<P> = { status: string; requester_id: string; requester: P; addressee: P }
@@ -20,6 +25,8 @@ export function relationOf<F extends Friendship<{ id: string }>>(rows: F[], peer
   if (!f) return { kind: 'none' }
   return { kind: f.status === 'accepted' ? 'friend' : f.requester_id === peer ? 'received' : 'sent', f }
 }
+// Demande envoyée, datée (M amis--demandes, M profil) : /friends et le profil de son destinataire.
+export const sentSince = (at: string): string => `Envoyée ${formatAgo(at)} · en attente de sa réponse`
 // Statut de relation affiché (recherche de /friends, en-tête d'un fil) ; rien pour un ami.
 export const RELATION_STATUS = { friend: null, received: 'Te demande en ami', sent: 'Demande envoyée', none: 'Pas encore ami' } as const
 

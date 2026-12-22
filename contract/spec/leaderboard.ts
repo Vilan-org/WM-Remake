@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused } from '../users.ts'
+import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 import { guildWith } from './guilds.ts'
 
@@ -18,10 +18,13 @@ const GuildBoard = z.strictObject({
   mine: z.strictObject({ ...GuildEntry, my_score: z.int().min(0), my_wins: z.int().min(0), my_wb: z.int().min(0),
     ahead: z.strictObject({ guild_name: z.string(), total_score: z.int().min(1) }).nullable() }).nullable(),
 })
-// me.losses (2470) : au classement des victoires seulement.
+// me.losses (2470) : au classement des victoires seulement. pro et guild (2480, O9) : profils publics seulement.
 const PlayerBoard = z.strictObject({
   board: Board, period: z.enum(['week', 'all']), week_start: Iso.nullable(),
-  entries: z.array(z.strictObject({ rank: z.int().min(1), user_id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), value: z.int().min(1) })),
+  entries: z.array(z.strictObject({
+    rank: z.int().min(1), user_id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), value: z.int().min(1),
+    pro: Tags.pro.optional(), guild: Tags.guild.optional(),
+  })),
   me: z.strictObject({ rank: z.int().min(1), value: z.int().min(1), losses: z.int().min(0).optional() }).nullable(),
 })
 
@@ -111,6 +114,24 @@ export const leaderboards: RouteSpec[] = [
           assert.equal(other.me, null)
           await refused(await get(env, '/api/leaderboard?board=x', a.uid), 400, 'Classement inconnu', 'invalid_request')
           await refused(await get(env, '/api/leaderboard?period=y', a.uid), 400, 'Période inconnue', 'invalid_request')
+        },
+      },
+      {
+        name: 'pro et guild des entrées (2480, O9) : un joueur public PRO dans une guilde → pro vrai, guild { id, name } ; un joueur privé → ni l\'un '
+          + 'ni l\'autre ; entries = leaderboard_top en psql',
+        run: async (env) => {
+          const [open, shy, loser] = [1, 2, 3].map(() => makeUser(env.backend.databaseUrl))
+          sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: open.uid })
+          sql(env, `update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
+          const g = guildWith(env, open.uid)
+          won(env, open.uid, loser.uid)
+          won(env, shy.uid, loser.uid)
+          // Victoires de toujours : un tableau qu'aucun cas précédent ne lit (le top est en cache).
+          const body = await ok(await get(env, '/api/leaderboard?board=battles&period=all', loser.uid), PlayerBoard)
+          assert.deepEqual(body.entries, json(env, `select wm.leaderboard_top('battles', 'all') -> 'entries'`))
+          const row = (uid: string) => body.entries.find((e) => e.user_id === uid)!
+          assert.deepEqual([row(open.uid).pro, row(open.uid).guild?.id], [true, g])
+          assert.ok(!('pro' in row(shy.uid)) && !('guild' in row(shy.uid)), JSON.stringify(row(shy.uid)))
         },
       },
     ],

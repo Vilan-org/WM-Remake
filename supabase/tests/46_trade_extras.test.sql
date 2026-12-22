@@ -47,6 +47,8 @@ select pg_temp.inv('début de 46');
 \ir ../migrations/2450_wm_trade_extras.sql
 \ir ../migrations/2450_wm_trade_extras.sql
 \ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('trade_json', 'trade_detail'))

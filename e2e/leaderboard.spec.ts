@@ -108,6 +108,22 @@ select from wm.battle_action(:'q', :'id', 'forfeit');`, { a: a.uid, b: b.uid, q:
   }
 })
 
+test('PRO et guilde des profils publics (O9, corps posé) : la pastille PRO à côté du pseudo et le nom de sa guilde dessous ; rien pour une entrée sans ces clés', async ({ page, login }) => {
+  const me = await login()
+  try {
+    const body = board(null)
+    Object.assign(body.entries[0], { pro: true, guild: { id: randomUUID(), name: 'Les Sages' } })
+    await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: body }))
+    await open(page)
+    const row = (name: string) => page.getByRole('table').getByRole('row', { name: new RegExp(name) })
+    await expect(row('Alice').getByText('PRO', { exact: true })).toBeVisible()
+    await expect(row('Alice').getByText('Les Sages', { exact: true })).toBeVisible()
+    await expect(row('Bob').getByText('PRO', { exact: true })).toHaveCount(0)
+  } finally {
+    wipe(me)
+  }
+})
+
 test('sans victoire : « Tu n\'es pas encore classé. »', async ({ page, login }) => {
   await login()
   await open(page)

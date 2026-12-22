@@ -198,7 +198,7 @@ test('onglet caché : la lecture ne marque rien lu ; au retour en visible, le po
   expect(patches).toHaveLength(1)
 })
 
-test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et « 2 messages non lus » ; ce fil ouvert puis quitté → plus de pastille', async ({ page, login }) => {
+test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et « 2 messages non lus » ; « Toi : » devant son dernier message seulement (O9) ; ce fil ouvert puis quitté → plus de pastille', async ({ page, login }) => {
   const me = await viewer(login)
   const [a, b] = [player(), player()]
   befriend(me, a)
@@ -214,7 +214,8 @@ test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et
   await expect(entry(page, a)).toContainText('Second')
   await expect(entry(page, a).getByText('2', { exact: true })).toBeVisible()
   await expect(entry(page, a).getByText('2 messages non lus', { exact: true })).toHaveCount(1)
-  await expect(entry(page, b)).toContainText('Pour B')
+  await expect(entry(page, b)).toContainText('Toi : Pour B')
+  await expect(entry(page, a)).not.toContainText('Toi')
   await expect(entry(page, b)).not.toContainText('non lu')
   await hydrated(entry(page, a))
   await entry(page, a).click()

@@ -92,6 +92,8 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2420_wm_pack_extras.sql
 -- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
 \ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';

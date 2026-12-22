@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api } from '@/lib/api'
+import type { PlayerTags } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -31,7 +32,7 @@ export const ownRarityCounts = (username: string): Promise<RarityCounts | null> 
     .then((r) => rarityCountsOf(r?.rarityCounts), () => null)
 
 // Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
-export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number }
+export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number } & PlayerTags
 // me.losses : au classement des victoires seulement, les défaites de la même période (wm.leaderboard_me, 2470).
 export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: number; losses?: number } | null }
 export const readBoard = (board: string, period: string): Promise<PlayerBoard | null> =>

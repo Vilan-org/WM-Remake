@@ -1,34 +1,48 @@
 'use client'
 
-import { ArrowRight, Crown, LogOut, Send, UserPlus, Users, UserX } from 'lucide-react'
+import { ArrowRight, Crown, LogOut, Send, TrendingUp, UserPlus, Users, UserX } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { Avatar } from '@/components/ui/Avatar'
 import { ChefPill, SelfMark } from '@/components/ui/Badge'
-import { danger, dangerLine, ghost, iconOnlyMd, line, link, primary, quiet } from '@/components/ui/button'
-import { DataTable } from '@/components/ui/DataTable'
+import { danger, dangerLine, ghost, line, link, primary, quiet } from '@/components/ui/button'
+import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { split, stack } from '@/components/ui/panel'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { rule, RuleList } from '@/components/ui/RuleList'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { formatShortDate } from '@/lib/format'
+import { formatInt, formatShortDate, formatW, plural } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
+import { pts, ROW, rankClass } from './GuildBoard'
 import { chefPowers, LEAVE } from './rules'
-import { isNoGuild, keepOnly, membersLabel, type Member, type MemberPage } from './types'
+import { isNoGuild, keepOnly, membersLabel, type Member, type MemberPage, type WeekMember } from './types'
 
 type Act = { kind: 'kick' | 'lead'; m: Member }
 
 // Une page de GET /api/guilds/members lisible (onglet, modale d'invitation, chef du héros de /guild) ; sinon null.
 export const readMembers = (r: MemberPage | null): MemberPage | null => (Array.isArray(r?.members) && typeof r.hasMore === 'boolean' ? r : null)
 const fail = (e: unknown) => (unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
-// Action de gestion d'une ligne (M .tbl .gerer) : icône et libellé sur une ligne, icône seule de 44 px au téléphone (libellé lu).
-const manage = `shrink-0 whitespace-nowrap ${iconOnlyMd}`
+// Le tableau se règle sur sa propre largeur (@container : une colonne au bureau étroit, deux dès 1 180 px, le téléphone) :
+// - action de gestion d'une ligne (M .tbl .gerer) : icône et libellé sous 60rem, icône seule de 44 px dessous (libellé lu) ;
+const manage = 'shrink-0 whitespace-nowrap @max-[60rem]:w-11 @max-[60rem]:justify-center @max-[60rem]:px-0'
+// - colonnes des statistiques (victoires, W des enchères, karma) dès 40rem, 48rem avec la colonne « Gérer » du chef ; dessous,
+//   victoires et W passent sous le pseudo.
+const stat = (leader: boolean) => {
+  const narrow = leader ? '@max-[48rem]:hidden' : '@max-[40rem]:hidden'
+  return { headerClassName: `w-[92px] text-right ${narrow}`, cellClassName: `${NUM_CELL} ${narrow}` }
+}
+const wide = (leader: boolean) => (leader ? '@min-[48rem]:hidden' : '@min-[40rem]:hidden')
+// Bilan de la semaine d'un membre (M .tbl .sub, « Cette semaine » : « 4 victoires · 160 W »).
+const weekLine = (m: { wins: number; wb: number }) => `${formatInt(m.wins)} ${plural(m.wins, 'victoire')} · ${formatW(m.wb)}`
 
-// Onglet « Membres » (M guilde--membres) : le tableau (le chef d'abord, 50 par page ; sans statistiques ni présence, Tasks 24 et 26),
-// puis « Inviter un ami » et les rôles avec « Quitter la guilde » (onLeave : la modale de la page). Exclusion et transfert (chef seulement)
-// confirmés en modale. isLeader : le rôle de l'adhésion lue par la page ; count : ses membres. onLost : un 404 « aucune guilde » (exclu
+// Onglet « Membres » (M guilde--membres) : le tableau classé par points de la semaine (rang de wm.guild_week_members, égaux au même rang ;
+// 50 par page, le chef d'abord côté serveur, les lignes lues rangées par points ; sans présence, Task 26) : avatar, PRO, victoires, W
+// gagnés aux enchères, karma (dons faits) et points ; puis « Inviter un ami » et les rôles avec « Quitter la guilde » (onLeave : la modale
+// de la page). Exclusion et transfert (chef seulement) confirmés en modale. isLeader : le rôle de l'adhésion lue par la page ; count : ses membres. onLost : un 404 « aucune guilde » (exclu
 // entre-temps) ; onChanged : relire la guilde ; onHeading / onTab : cibles du focus.
 export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading, onTab, onLeave }: {
   me: string; isLeader: boolean; count: number; onLost: () => void; onChanged: () => void; onHeading: () => void; onTab: () => void; onLeave: () => void
@@ -101,7 +115,9 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
   // isLeader : un « Nommer chef » réussi retire « Exclure » (le focus tombé sur body) quand la relecture de la guilde arrive.
   useEffect(() => refocus(), [members, failed, isLeader])
 
-  const others = members?.filter((m) => m.user_id !== me) ?? []
+  // Lignes rangées par points (tri stable : à égalité, l'ordre du serveur) ; l'ordre du DOM, celui des « Exclure » (pending).
+  const shown = members && [...members].sort((a, b) => a.rank - b.rank)
+  const others = shown?.filter((m) => m.user_id !== me) ?? []
   const chef = members?.find((m) => m.role === 'leader')
 
   async function confirm() {
@@ -141,45 +157,55 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
       <section aria-labelledby={`${id}-t`} className="card-frame panel">
         <div className="panel-h">
           <h2 id={`${id}-t`}><Users />Membres</h2>
-          <small>{membersLabel(count)}</small>
+          <small>{membersLabel(count)}<span className="max-md:hidden"> · classés par points de la semaine</span></small>
         </div>
-        {members ? (
-          <div ref={list} className="space-y-3">
+        {shown ? (
+          <div ref={list} className="@container space-y-3">
             <DataTable
               look="panel"
-              caption="Membres de la guilde"
-              rows={members}
+              caption="Membres de la guilde, classés par points de la semaine"
+              rows={shown}
               rowKey={(m) => m.user_id}
               current={(m) => m.user_id === me}
               columns={[
+                { key: 'rank', header: 'Rang', headerClassName: RANK_HEAD, cellClassName: RANK_CELL, cell: (m) => formatInt(m.rank) },
                 {
                   key: 'member',
                   header: 'Membre',
                   cell: (m) => (
-                    <span className="grid min-w-0">
-                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-                        <Link id={`${id}-who-${m.user_id}`} href={`/profile/${encodeURIComponent(m.username)}`} className={`${link} min-w-0 font-semibold wrap-anywhere`}>{m.username}</Link>
-                        {m.role === 'leader' && <ChefPill />}
-                        {m.user_id === me && <SelfMark label="Toi" />}
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Avatar url={m.avatar_url} name={m.username} size="md" className="max-md:hidden" />
+                      <span className="grid min-w-0">
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <Link id={`${id}-who-${m.user_id}`} href={`/profile/${encodeURIComponent(m.username)}`} className={`${link} min-w-0 font-semibold wrap-anywhere`}>{m.username}</Link>
+                          {m.role === 'leader' && <ChefPill />}
+                          {m.pro && <ProBadge />}
+                          {m.user_id === me && <SelfMark label="Toi" />}
+                        </span>
+                        <small className="text-[12.5px] text-[var(--color-foreground)]/60">{`Membre depuis le ${formatShortDate(m.joined_at)}`}</small>
+                        <small className={`text-[12.5px] text-[var(--color-foreground)]/60 ${wide(isLeader)}`}>{weekLine(m)}</small>
                       </span>
-                      <small className="text-[12.5px] text-[var(--color-foreground)]/60">{`Membre depuis le ${formatShortDate(m.joined_at)}`}</small>
                     </span>
                   ),
                 },
+                { key: 'wins', header: 'Victoires', ...stat(isLeader), cell: (m) => formatInt(m.wins) },
+                { key: 'wb', header: 'W enchères', ...stat(isLeader), cell: (m) => formatW(m.wb) },
+                { key: 'karma', header: 'Karma', ...stat(isLeader), cell: (m) => formatInt(m.karma) },
+                { key: 'points', header: 'Points', headerClassName: 'w-[76px] text-right md:w-24', cellClassName: `${NUM_CELL} font-extrabold`, cell: (m) => pts(m.points) },
                 ...(isLeader ? [{
                   key: 'manage',
                   header: 'Gérer',
-                  headerClassName: 'w-[108px] text-right md:w-[290px]',
+                  headerClassName: 'w-[108px] text-right @min-[60rem]:w-[290px]',
                   cellClassName: 'text-right',
                   cell: (m: Member) => m.user_id !== me && (
                     <span className="flex justify-end gap-1.5 max-md:gap-0.5">
                       <button type="button" aria-haspopup="dialog" aria-describedby={`${id}-who-${m.user_id}`} onClick={() => setAct({ kind: 'lead', m })} className={`${quiet} ${manage}`}>
                         <Crown aria-hidden="true" className="size-[18px] shrink-0 text-[var(--color-coin)]" />
-                        <span className="max-md:sr-only">Nommer chef</span>
+                        <span className="@max-[60rem]:sr-only">Nommer chef</span>
                       </button>
                       <button type="button" data-kick="" aria-haspopup="dialog" aria-describedby={`${id}-who-${m.user_id}`} onClick={() => setAct({ kind: 'kick', m })} className={`${dangerLine} ${manage}`}>
                         <UserX aria-hidden="true" className="size-[18px] shrink-0" />
-                        <span className="max-md:sr-only">Exclure</span>
+                        <span className="@max-[60rem]:sr-only">Exclure</span>
                       </button>
                     </span>
                   ),
@@ -229,6 +255,54 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
         </Modal>
       )}
     </div>
+  )
+}
+
+// « Cette semaine » de l'accueil (M guilde : « points des membres ») : les cinq meilleurs de la semaine et sa propre ligne (week_members de
+// GET /api/guilds, 2480), son rang, avatar, pseudo, « Chef », PRO, bilan et points ; la sienne hors des cinq premiers séparée (M : « … ») ;
+// « Les N membres » ouvre l'onglet Membres (onAll). Sans point dans la guilde : la phrase seule.
+export function WeekPanel({ rows, me, count, onAll }: { rows: WeekMember[]; me: string; count: number; onAll: () => void }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={`${id}-t`} className="card-frame panel">
+      <div className="panel-h">
+        <h2 id={`${id}-t`}><TrendingUp />Cette semaine</h2>
+        <small>points des membres</small>
+      </div>
+      {rows.some((r) => r.points > 0) ? (
+        <ol className="grid">
+          {rows.map((r, i) => {
+            const own = r.user_id === me
+            return (
+              <li
+                key={r.user_id}
+                aria-current={own || undefined}
+                className={`${ROW} rounded-xl${own ? ' bg-[var(--color-accent)]/8' : ''}${i >= 5 ? ' mt-2 border-t border-dashed border-[var(--color-border)]' : ''}`}
+              >
+                <span className={rankClass(r.rank)}>{formatInt(r.rank)}</span>
+                <Avatar url={r.avatar_url} name={r.username} size="md" />
+                <span className="grid min-w-0 flex-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <Link href={`/profile/${encodeURIComponent(r.username)}`} className={`${link} min-w-0 font-semibold wrap-anywhere`}>{r.username}</Link>
+                    {r.role === 'leader' && <ChefPill />}
+                    {r.pro && <ProBadge />}
+                    {own && <SelfMark label="Toi" />}
+                  </span>
+                  <small className="text-[12.5px] text-[var(--color-foreground)]/70">{weekLine(r)}</small>
+                </span>
+                <b className="shrink-0 font-[family-name:var(--font-heading)] text-sm font-extrabold tabular-nums">{pts(r.points)}</b>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className="text-[13px] text-[var(--color-foreground)]/70">Aucun point cette semaine.</p>
+      )}
+      <button type="button" onClick={onAll} className={`${link} mt-1.5 gap-1`}>
+        {count > 1 ? `Les ${membersLabel(count)}` : 'Les membres'}
+        <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+      </button>
+    </section>
   )
 }
 

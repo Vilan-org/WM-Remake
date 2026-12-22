@@ -17,6 +17,7 @@ import { Empty } from '@/components/ui/Empty'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { Loading } from '@/components/ui/Loading'
 import { Place, Podium, Stat } from '@/components/ui/Podium'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { rule, RuleList } from '@/components/ui/RuleList'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
@@ -179,8 +180,15 @@ export function LeaderboardClient() {
                               cell: (e) => (
                                 <span className="flex min-w-0 items-center gap-3">
                                   <Avatar url={e.avatar_url} name={e.username} size="md" />
-                                  <Link href={profile(e.username)} className={`${link} min-w-0 wrap-anywhere`}>{e.username}</Link>
-                                  {e.user_id === meId && <SelfMark label="Toi" />}
+                                  {/* PRO et guilde d'un profil public (wm.player_tags, 2480). */}
+                                  <span className="grid min-w-0">
+                                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <Link href={profile(e.username)} className={`${link} min-w-0 wrap-anywhere`}>{e.username}</Link>
+                                      {e.pro && <ProBadge />}
+                                      {e.user_id === meId && <SelfMark label="Toi" />}
+                                    </span>
+                                    {e.guild && <small className="text-[12.5px] text-[var(--color-foreground)]/70 wrap-anywhere">{e.guild.name}</small>}
+                                  </span>
                                 </span>
                               ),
                             },

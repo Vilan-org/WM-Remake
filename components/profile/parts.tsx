@@ -1,4 +1,5 @@
-import { Calendar, Layers, Plus, type LucideIcon } from 'lucide-react'
+import { Calendar, Castle, Layers, Plus, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
 import { useId, type ReactNode, type Ref } from 'react'
 import { Card, copyFace } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
@@ -8,6 +9,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { RarityCount } from '@/components/ui/Badge'
 import { subTitle } from '@/components/ui/panel'
 import { formatMonthYear } from '@/lib/format'
+import type { PlayerTags } from '@/lib/friends'
 import { RARITY, rarityOf } from '@/lib/rarity'
 import type { RarityCounts } from '@/lib/reads'
 
@@ -16,13 +18,31 @@ import type { RarityCounts } from '@/lib/reads'
 // Icône d'un élément de la ligne de méta du héros (M .p-meta .ic).
 export const metaIcon = 'size-4 shrink-0 text-[var(--color-foreground)]/60'
 
+// Lien de la ligne de méta de son propre profil (visibilité vers /settings, sa guilde vers /guild) : 44 px de haut.
+export const metaLink = 'inline-flex min-h-11 items-center gap-1.5 hover:text-[var(--color-foreground)] hover:underline'
+
 // Élément de la ligne de méta (M .p-meta > span) : son icône, puis son texte.
 export function MetaItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex min-w-0 items-center gap-1.5">
       <Icon aria-hidden="true" className={metaIcon} />
       {children}
     </span>
+  )
+}
+
+// Guilde du joueur dans la ligne de méta (M .p-meta : son nom, « Sans guilde » sinon) ; rien quand le serveur ne la montre pas (profil
+// privé lu par un tiers, wm.player_tags, 2480). own : la sienne, en lien vers /guild.
+export function GuildMeta({ guild, own }: { guild: PlayerTags['guild']; own?: boolean }) {
+  if (guild === undefined) return null
+  if (!guild) return <MetaItem icon={Castle}>Sans guilde</MetaItem>
+  return own ? (
+    <Link href="/guild" className={`${metaLink} min-w-0`}>
+      <Castle aria-hidden="true" className={metaIcon} />
+      <span className="min-w-0 wrap-anywhere">{guild.name}</span>
+    </Link>
+  ) : (
+    <MetaItem icon={Castle}><span className="min-w-0 wrap-anywhere">{guild.name}</span></MetaItem>
   )
 }
 

@@ -224,8 +224,9 @@ do $$ declare a uuid := pg_temp.player('AmiA1'); b uuid := pg_temp.player('AmiB1
   r := wm.friend_request(a, b);
   f := (r #>> '{friendship,id}')::uuid;
   assert r -> 'friendship' = (select to_jsonb(x) from public.friendships x where id = f) || jsonb_build_object(
-    'requester', jsonb_build_object('id', a, 'username', 'AmiA1', 'avatar_url', null),
-    'addressee', jsonb_build_object('id', b, 'username', 'AmiB1', 'avatar_url', null)), r::text;
+    -- pro et guild (2480, O9) : profils publics, montrés même en attente.
+    'requester', jsonb_build_object('id', a, 'username', 'AmiA1', 'avatar_url', null, 'pro', false, 'guild', null),
+    'addressee', jsonb_build_object('id', b, 'username', 'AmiB1', 'avatar_url', null, 'pro', false, 'guild', null)), r::text;
   assert r #>> '{friendship,status}' = 'pending' and r #>> '{friendship,requester_id}' = a::text, r::text;
   assert (select array_agg(data) from public.notifications where user_id = b and type = 'friend_request')
     = array[jsonb_build_object('friendship_id', f, 'user_id', a, 'username', 'AmiA1')], 'notification de demande';

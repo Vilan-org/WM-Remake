@@ -4,6 +4,7 @@ import { ArrowRight, Castle, Check, Mail, Plus, X } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { navEntry } from '@/components/shell/nav'
+import { Avatar } from '@/components/ui/Avatar'
 import { dangerLine, link, okLine, playSmOff } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { control, fieldHint } from '@/components/ui/field'
@@ -20,8 +21,8 @@ const field = `${control} w-full py-2 read-only:opacity-80`
 const counter = 'text-xs font-medium text-[var(--color-foreground)]/60 tabular-nums'
 const Medal = navEntry('/leaderboard').icon
 
-// Vue sans guilde (M guilde--sans-guilde) : invitations reçues (Rejoindre, Refuser), formulaire de création, et les guildes de la semaine
-// (board : le classement lu par la page, qui dit aussi les membres et le rang d'une guilde invitante classée). Une écriture à la fois
+// Vue sans guilde (M guilde--sans-guilde) : invitations reçues (Rejoindre, Refuser ; avatar de l'invitant, membres et rang de la semaine
+// de la guilde, 2480), formulaire de création, et les guildes de la semaine (board : le classement lu par la page). Une écriture à la fois
 // (aria-disabled, jamais disabled) ; une issue incertaine garde sa clé (apiOnce) et relit la guilde (onRead). Un succès rend l'état tel
 // quel (onState).
 export function NoGuild({ invites, onState, onRead, board }: {
@@ -101,15 +102,17 @@ export function NoGuild({ invites, onState, onRead, board }: {
             <ul ref={list} className="grid gap-2.5">
               {invites.map((g, i) => {
                 const who = `${id}-guild-${g.guild_id}`
-                // Membres et rang de la semaine, si la guilde est classée (sinon rien : aucune donnée inventée, Task 23).
-                const ranked = board.data?.entries.find((e) => e.guild_id === g.guild_id)
                 return (
                   <li key={g.guild_id} className="flex flex-wrap items-center gap-3.5 rounded-2xl bg-[var(--color-surface-light)] p-3.5 max-md:p-3">
                     <GuildCrest name={g.guild_name} size={56} />
                     <div className="grid min-w-0 flex-1 gap-0.5 text-[13px] text-[var(--color-foreground)]/70">
                       <p id={who} className="font-[family-name:var(--font-heading)] text-base leading-tight font-bold text-[var(--color-foreground)] wrap-anywhere">{g.guild_name}</p>
-                      <p className="wrap-anywhere">{`Invitation de ${g.inviter_username} · `}<time dateTime={g.created_at}>{formatAgo(g.created_at)}</time></p>
-                      {ranked && <p>{`${membersLabel(ranked.member_count)} · ${ordinal(ranked.rank, 'f')} cette semaine`}</p>}
+                      <p className="flex min-w-0 items-center gap-1.5">
+                        <Avatar url={g.inviter_avatar_url} name={g.inviter_username} size="xs" />
+                        <span className="min-w-0 wrap-anywhere">{`Invitation de ${g.inviter_username} · `}<time dateTime={g.created_at}>{formatAgo(g.created_at)}</time></span>
+                      </p>
+                      {/* Le rang, si la guilde a marqué cette semaine (sinon rien : aucune donnée inventée). */}
+                      <p>{membersLabel(g.member_count)}{g.rank !== null && ` · ${ordinal(g.rank, 'f')} cette semaine`}</p>
                     </div>
                     <div className="flex gap-2 max-md:w-full max-md:[&>*]:flex-1">
                       <button type="button" data-join="" aria-disabled={busy || undefined} aria-describedby={who} onClick={() => void join(g)} className={okLine}>

@@ -131,7 +131,9 @@ do $$ declare ws timestamptz := wm.week_start(now()); a uuid := pg_temp.player('
   r := wm.leaderboard_top('battles', 'week');
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['board', 'entries', 'period', 'week_start']
     and r ->> 'board' = 'battles' and r ->> 'period' = 'week' and (r ->> 'week_start')::timestamptz = ws, r::text;
-  assert (select array_agg(k order by k) from jsonb_object_keys(r -> 'entries' -> 0) k) = array['avatar_url', 'rank', 'user_id', 'username', 'value'], r::text;
+  -- pro et guild (2480, O9) : profils publics seulement (LbC est privé, G17).
+  assert (select array_agg(k order by k) from jsonb_object_keys(r -> 'entries' -> 0) k)
+    = array['avatar_url', 'guild', 'pro', 'rank', 'user_id', 'username', 'value'], r::text;
   r := wm.leaderboard_top('battles', 'all');
   assert r -> 'week_start' = 'null'::jsonb, 'week_start nul en all';
   -- Valeurs par défaut du contrat côté route : refus.

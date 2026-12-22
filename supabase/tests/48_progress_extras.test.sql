@@ -67,6 +67,8 @@ select pg_temp.inv('début de 48');
 -- (guild_leaderboard, leaderboard_me) n'est rejouée par aucun test. Réglages des fonctions neuves et redéfinies, aucun droit hors service_role.
 \ir ../migrations/2470_wm_progress_extras.sql
 \ir ../migrations/2470_wm_progress_extras.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit guild_board_me : « ta part » lue des statistiques par membre (wm.guild_member_scores).
+\ir ../migrations/2480_wm_social_extras.sql
 do $$ declare fs text[] := array['achievements_check', 'achievements_progress', 'guild_board_me', 'guild_leaderboard', 'guild_week_values',
   'leaderboard_me']; begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
@@ -156,7 +158,7 @@ end $$;
 -- depuis n'y change rien), bornée au total.
 do $$ declare ws timestamptz := wm.week_start(now()); g1 uuid; ga uuid; gb uuid; g uuid; lone uuid := pg_temp.player('GbmSeul');
   l uuid := pg_temp.player('GbmChef', 1000); u uuid := pg_temp.player('GbmMembre', 1000); o uuid := pg_temp.player('GbmAutre', 1000);
-  buyer uuid := pg_temp.player('GbmAcheteur', 5000); m jsonb; r jsonb; e jsonb; x uuid; begin
+  buyer uuid := pg_temp.player('GbmAcheteur', 5000); m jsonb; r jsonb; e jsonb; begin
   assert wm.guild_board_me(lone) = '{"user_guild_id": null, "mine": null}', 'sans guilde : ' || wm.guild_board_me(lone)::text;
   insert into public.guilds (name, leader_id) values ('Gbm Nous', l) returning id into g;
   insert into public.guild_members (guild_id, user_id, role) values (g, l, 'leader');
@@ -200,16 +202,16 @@ do $$ declare ws timestamptz := wm.week_start(now()); g1 uuid; ga uuid; gb uuid;
     r::text;
   assert wm.guild_board_me(u) -> 'mine' ->> 'rank' = '3', 'hors du top';
   update wm.config set value = jsonb_set(value, '{leaderboard}', '100') where key = 'list_caps';
-  -- Une victoire de la semaine passée ne compte pas dans la part (ni dans le total de la semaine, rangé le lundi).
-  x := pg_temp.win(u, o);
-  update public.battles set updated_at = ws - interval '1 second' where id = x;
+  -- Une victoire de la semaine passée ne compte pas dans la part (ni dans le total de la semaine, rangé le lundi) : depuis 2480, ses points
+  -- sont écrits à la semaine de leur instant (guild_score_add).
+  perform wm.guild_score_add(u, 'battles', 500, ws - interval '1 second');
   m := wm.guild_board_me(u);
   assert m -> 'mine' ->> 'my_wins' = '1' and m -> 'mine' ->> 'my_score' = '570', 'semaine passée exclue : ' || m::text;
   -- Points crédités à la fin de la victoire (game_state.guildPoints) : un barème changé depuis ne change pas la part.
   update wm.config set value = jsonb_set(value, '{guild_points_win}', '100000') where key = 'battle';
   assert wm.guild_board_me(u) -> 'mine' ->> 'my_score' = '570', 'barème changé après coup';
   update wm.config set value = jsonb_set(value, '{guild_points_win}', '500') where key = 'battle';
-  -- Bornée au total de la guilde (shortcut de 2470).
+  -- Bornée au total de la guilde.
   update public.guild_weekly_scores set score_battles = 0 where guild_id = g and week_start = ws;
   m := wm.guild_board_me(u);
   assert m -> 'mine' ->> 'total_score' = '70' and m -> 'mine' ->> 'my_score' = '70', 'borné au total : ' || m::text;

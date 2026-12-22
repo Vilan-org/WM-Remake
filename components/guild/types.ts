@@ -1,13 +1,24 @@
 import type { CardFace } from '@/components/card/Card'
 import { ApiError } from '@/lib/api'
 import { formatInt } from '@/lib/format'
+import type { PlayerTags } from '@/lib/friends'
 
 // Formes des réponses de /api/guilds/** (contract/spec/guilds.ts, leaderboard.ts) ; ids en chaînes simples, jamais z.uuid().
 export type Guild = { id: string; name: string; description: string | null; leader_id: string | null; created_at: string }
 export type Membership = { guild_id: string; user_id: string; role: 'leader' | 'member'; joined_at: string }
-export type GuildInvite = { guild_id: string; guild_name: string; inviter_username: string; created_at: string }
-export type GuildState = { guild: Guild | null; membership: Membership | null; member_count: number; invites: GuildInvite[] }
-export type Member = { user_id: string; id: string; username: string; role: 'leader' | 'member'; joined_at: string }
+// Avatar de l'invitant, membres et rang de la semaine de la guilde (nul sans point) : 2480 (O9).
+export type GuildInvite = {
+  guild_id: string; guild_name: string; inviter_username: string; created_at: string; inviter_avatar_url: string | null; member_count: number
+  rank: number | null
+}
+// Semaine d'un membre dans sa guilde (wm.guild_week_members, 2480) : rang par points, victoires, W des ventes, points.
+export type MemberWeek = { rank: number; wins: number; wb: number; points: number }
+// week_members : les cinq meilleurs de la semaine (points > 0) et soi (2480) ; absent d'un état posé par la page (départ).
+export type WeekMember = { user_id: string; username: string; avatar_url: string | null; role: 'leader' | 'member' } & MemberWeek & PlayerTags
+export type GuildState = { guild: Guild | null; membership: Membership | null; member_count: number; invites: GuildInvite[]; week_members?: WeekMember[] }
+export type Member = {
+  user_id: string; id: string; username: string; role: 'leader' | 'member'; joined_at: string; avatar_url: string | null; karma: number
+} & MemberWeek & PlayerTags
 export type MemberPage = { members: Member[]; hasMore: boolean }
 type Who = { id: string; username: string }
 export type Wish = {

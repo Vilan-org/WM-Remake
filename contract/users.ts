@@ -70,6 +70,8 @@ export const idem = () => ({ 'Idempotency-Key': randomUUID() })
 export const RARITIES = ['C', 'PC', 'R', 'SR', 'UR', 'L'] as const
 export const Rarity = z.enum(RARITIES)
 export const Iso = z.iso.datetime({ offset: true })
+// PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9) : profil entier, amitiés, membres de guilde, classement.
+export const Tags = { pro: z.boolean(), guild: z.strictObject({ id: z.uuid(), name: z.string() }).nullable() }
 
 // Corps D§8.2 : error = message, code exact (absent si non donné) ; renvoie le corps pour ses clés en plus.
 // Statut vérifié avant JSON.parse : une page HTML (404, 500) s'affiche avec son statut.

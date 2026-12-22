@@ -186,6 +186,8 @@ update wm.config set value = '7' where key = 'start_packs';
 \ir ../migrations/2420_wm_pack_extras.sql
 -- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
 \ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
 do $$ begin
   assert (select value from wm.config where key = 'start_packs') = '7'::jsonb, 'start_packs écrasé par le rejeu';
   assert (select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p) = (select v from start_profiles), 'profils existants modifiés';

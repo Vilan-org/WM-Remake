@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { dangerLine, flat, iconLine, line, lineSm, okLine, quiet } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
@@ -30,7 +31,7 @@ import { toastWrite } from '@/components/ui/toast'
 import { api, userMessage } from '@/lib/api'
 import { challengeToast, readBattleList } from '@/lib/challenge'
 import { formatAgo, formatInt, plural } from '@/lib/format'
-import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, type Friendship as Row, type Player } from '@/lib/friends'
+import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, sentSince, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -315,7 +316,7 @@ export function FriendsClient() {
                       {/* Lien étiré du pseudo vers le profil (M .ami-who) ; Message et Échanger (R§2.2) décrits par le pseudo. */}
                       <Link href={`/profile/${encodeURIComponent(o.username)}`} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl [&:hover_b]:underline">
                         <Avatar url={o.avatar_url} name={o.username} size="md" />
-                        <b id={desc} className={who}>{o.username}</b>
+                        <Name p={o} desc={desc} />
                       </Link>
                       <div className="flex gap-2 max-md:gap-1">
                         <Link href={`/dms?with=${o.id}`} aria-describedby={desc} className={lineSm}>
@@ -395,7 +396,7 @@ export function FriendsClient() {
                 >
                   {(f, i, desc) => (
                     <>
-                      <Who p={other(f)} desc={desc}>{`Envoyée ${formatAgo(f.created_at)} · en attente de sa réponse`}</Who>
+                      <Who p={other(f)} desc={desc}>{sentSince(f.created_at)}</Who>
                       <div className={ACTS}>
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void remove(f, 'sent', i, 'Retirer')} className={quiet}>
                           <Undo2 aria-hidden="true" className="size-[18px] shrink-0" />
@@ -530,14 +531,26 @@ export function FriendsClient() {
 
 // Un joueur dans une ligne (M .row) : avatar, pseudo (l'id `desc` : la description des contrôles de la ligne, dont le nom reste le texte
 // visible) et une ligne d'état (« Demande reçue hier », « Pas encore ami »).
-function Who({ p, desc, children }: { p: Player; desc: string; children?: ReactNode }) {
+function Who({ p, desc, children }: { p: Player; desc: string; children?: string | null | false }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
       <Avatar url={p.avatar_url} name={p.username} size="md" />
-      <span className="grid min-w-0">
+      <Name p={p} desc={desc}>{children}</Name>
+    </span>
+  )
+}
+
+// Pseudo (l'id `desc`), sa pastille PRO, puis la ligne d'état et sa guilde (M .row .who small : « En ligne · Les Notes de bas de page » ;
+// sans présence, Task 26) quand le serveur les montre (wm.player_tags : ami, ou profil public).
+function Name({ p, desc, children }: { p: Player; desc: string; children?: string | null | false }) {
+  const sub = [children, p.guild?.name].filter(Boolean)
+  return (
+    <span className="grid min-w-0">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <b id={desc} className={who}>{p.username}</b>
-        {children && <small className="text-[13px] text-[var(--color-foreground)]/70">{children}</small>}
+        {p.pro && <ProBadge />}
       </span>
+      {sub.length > 0 && <small className="text-[13px] text-[var(--color-foreground)]/70 wrap-anywhere">{sub.join(' · ')}</small>}
     </span>
   )
 }

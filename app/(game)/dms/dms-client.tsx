@@ -162,7 +162,7 @@ export function DmsClient() {
             ) : list.length ? (
               // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
               <ul ref={conversations} aria-label="Conversations" className={`${frameless} min-h-0 flex-1 overflow-y-auto rounded-none px-2 pb-2.5 max-md:px-1.5`}>
-                {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} />)}
+                {list.map((c) => <Entry key={c.peer_id} c={c} current={c.peer_id === peerId} me={me} />)}
               </ul>
             ) : (
               <Empty title="Aucune conversation.">{none}</Empty>
@@ -184,9 +184,10 @@ export function DmsClient() {
   )
 }
 
-// Une conversation (M .conv) : avatar décoratif de 40 px (alt vide, D:753), pseudo, heure du jour ou date, dernier message sur une ligne ; les non-lues
-// en gras, leur date en émeraude, avec leur pastille (son nombre dit en toutes lettres aux lecteurs d'écran) ; l'ouverte cerclée d'émeraude.
-function Entry({ c, current }: { c: Conversation; current: boolean }) {
+// Une conversation (M .conv) : avatar décoratif de 40 px (alt vide, D:753), pseudo, heure du jour ou date, dernier message sur une ligne,
+// précédé de « Toi : » quand il est de soi (last_sender_id, 2480) ; les non-lues en gras, leur date en émeraude, avec leur pastille (son
+// nombre dit en toutes lettres aux lecteurs d'écran) ; l'ouverte cerclée d'émeraude.
+function Entry({ c, current, me }: { c: Conversation; current: boolean; me?: string | null }) {
   const n = c.unread_count
   return (
     <li>
@@ -202,7 +203,7 @@ function Entry({ c, current }: { c: Conversation; current: boolean }) {
             <span className={`min-w-0 wrap-anywhere ${n ? '' : 'font-medium'}`}>{c.peer_username}</span>
             <span className={`shrink-0 text-xs ${n ? 'text-[var(--color-accent-light)]' : 'text-[var(--color-foreground)]/70'}`}>{daysAgo(c.last_message_at) ? formatShortDate(c.last_message_at) : formatTime(c.last_message_at)}</span>
           </span>
-          <span className={`line-clamp-1 wrap-anywhere text-sm ${n ? '' : 'text-[var(--color-foreground)]/70'}`}>{c.last_message}</span>
+          <span className={`line-clamp-1 wrap-anywhere text-sm ${n ? '' : 'text-[var(--color-foreground)]/70'}`}>{c.last_sender_id === me && 'Toi\u00a0: '}{c.last_message}</span>
         </span>
         {n > 0 && (
           <span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] px-1.5 text-xs font-bold text-[var(--color-accent-foreground)]">

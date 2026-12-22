@@ -1,15 +1,16 @@
 import type { CatalogCard } from '@/components/card/CardModal'
+import type { PlayerTags } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 
-// Profil de wm.profile_json (B2) : sans bio quand il est privé et lu par un non-ami (M4b-5).
-export type Profile = { id: string; username: string; avatar_url: string | null; bio?: string | null; is_public: boolean; created_at: string }
+// Profil de wm.profile_json (B2) : sans bio ni PlayerTags quand il est privé et lu par un non-ami (M4b-5, O9).
+export type Profile = { id: string; username: string; avatar_url: string | null; bio?: string | null; is_public: boolean; created_at: string } & PlayerTags
 
 // GET /api/profile/{username} ; friendship : la ligne de la paire, quel qu'en soit le statut.
 export type ProfileView = {
   profile: Profile
   isOwn: boolean
   isFriend: boolean
-  friendship: { id: string; status: 'pending' | 'accepted'; requester_id: string } | null
+  friendship: { id: string; status: 'pending' | 'accepted'; requester_id: string; created_at: string } | null
 }
 
 // Copie d'un autre joueur (B2), dans sa vitrine ou sa collection : card est l'objet card de wm.my_collection.

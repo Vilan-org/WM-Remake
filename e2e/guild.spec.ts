@@ -203,6 +203,67 @@ test('chef de trois membres : trois lignes, « Chef » sur lui ; « Exclure » �
   expect(guildOf(a)).toBe('')
 })
 
+// Statistiques de la semaine posées par wm.guild_score_add (2480, O9) : A vend pour 70 W ; B gagne une bataille (500 points) et fait un don
+// (karma 1).
+function weekOf(g: string, me: User, a: User, b: User) {
+  sql(`select wm.guild_score_add(:'a', 'wb', 70, now()), wm.guild_score_add(:'b', 'battles', 500, now())`, { a: a.uid, b: b.uid })
+  sql(`with w as (insert into public.guild_wishlists (guild_id, user_id, card_id, fulfilled_at)
+    values (:'g', :'m', (select id from public.cards order by id limit 1), now()) returning id)
+    insert into public.guild_donations (guild_id, wishlist_id, donor_id, recipient_id, user_card_id) select :'g', id, :'b', :'m', gen_random_uuid() from w`,
+  { g, m: me.uid, b: b.uid })
+}
+
+test('membres classés par points de la semaine (O9) : rang, victoires, W des enchères, karma et points ; PRO ; au téléphone, le bilan sous le pseudo', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player({ pro: true }), player()]
+  weekOf(makeGuild(me, [a, b]), me, a, b)
+  // Bureau large : le tableau a la place des colonnes des statistiques (dès 44rem de large).
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openTab(page)
+  await expect(panel(page).getByRole('columnheader')).toHaveText(['Rang', 'Membre', 'Victoires', 'W enchères', 'Karma', 'Points', 'Gérer'])
+  await expect(memberRows(page)).toHaveCount(3)
+  // B (500), A (70), puis moi (0), le chef : l'ordre du classement, pas celui du serveur (le chef d'abord).
+  for (const [i, u] of [b, a, me].entries()) await expect(memberRows(page).nth(i)).toContainText(u.username)
+  // Cellules par position (td) : une cellule masquée sort de l'arbre d'accessibilité, pas du DOM.
+  const cells = (u: User) => row(page, u.username).locator('td')
+  await expect(cells(b).nth(0)).toHaveText('1')
+  await expect(cells(b).nth(2)).toHaveText('1')
+  await expect(cells(b).nth(4)).toHaveText('1')
+  await expect(cells(b).nth(5)).toHaveText('500 pts')
+  await expect(cells(a).nth(0)).toHaveText('2')
+  await expect(cells(a).nth(3)).toHaveText('70 W')
+  await expect(cells(a).nth(5)).toHaveText('70 pts')
+  await expect(row(page, a.username).getByText('PRO', { exact: true })).toBeVisible()
+  await expect(row(page, b.username).getByText('PRO', { exact: true })).toHaveCount(0)
+  await expect(cells(me).nth(0)).toHaveText('3')
+  await expect(cells(me).nth(5)).toHaveText('0 pts')
+  // Téléphone (et tableau étroit) : les colonnes des statistiques passent sous le pseudo, sans défilement horizontal.
+  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeHidden()
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expect(cells(b).nth(2)).toBeHidden()
+  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeVisible()
+  await noSideScroll(page)
+})
+
+test('accueil, « Cette semaine » (O9) : les membres qui ont marqué, leur bilan et leurs points, et sa ligne « Toi » ; « Les 3 membres » ouvre l\'onglet Membres', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player({ pro: true }), player()]
+  weekOf(makeGuild(me, [a, b]), me, a, b)
+  await open(page)
+  const week = page.getByRole('region', { name: 'Cette semaine', exact: true })
+  await expect(week.getByRole('listitem')).toHaveCount(3)
+  await expect(week.getByRole('listitem').nth(0)).toContainText(b.username)
+  await expect(week.getByRole('listitem').nth(0)).toContainText('1 victoire · 0 W')
+  await expect(week.getByRole('listitem').nth(0)).toContainText('500 pts')
+  await expect(week.getByRole('listitem').nth(1).getByText('PRO', { exact: true })).toBeVisible()
+  await expect(week.getByRole('listitem').nth(2)).toHaveAttribute('aria-current', 'true')
+  await expect(week.getByRole('listitem').nth(2)).toContainText(`${me.username}`)
+  await expect(week.getByRole('listitem').nth(2)).toContainText('0 pts')
+  await week.getByRole('button', { name: 'Les 3 membres' }).click()
+  await expect(page.getByRole('tab', { name: /^Membres/ })).toBeFocused()
+  await expect(memberRows(page)).toHaveCount(3)
+})
+
 test('chef : « Nommer chef » → la pastille passe, plus aucun « Exclure », le h2 focalisé', async ({ page, login }) => {
   const me = await viewer(login)
   const a = player()
@@ -943,7 +1004,7 @@ for (const [label, reply] of FAILS) {
   })
 }
 
-test('sans guilde : « Guildes de la semaine » (les cinq premières, saison), « Tout le classement » vers /leaderboard ; l\'invitation d\'une guilde classée dit ses membres et son rang', async ({ page, login }) => {
+test('sans guilde : « Guildes de la semaine » (les cinq premières, saison), « Tout le classement » vers /leaderboard ; l\'invitation dit les membres de la guilde, et son rang une fois qu\'elle a marqué (O9)', async ({ page, login }) => {
   const me = await viewer(login)
   const a = player()
   const g = name()
@@ -965,9 +1026,15 @@ test('sans guilde : « Guildes de la semaine » (les cinq premières, saison), �
   await expect(week.getByRole('link', { name: 'Tout le classement' })).toHaveAttribute('href', '/leaderboard')
   const inv = page.getByRole('region', { name: 'Invitations' })
   await expect(inv).toContainText('1 en attente')
-  await expect(inv.getByRole('listitem')).toContainText('9 membres · 2e cette semaine')
+  // Membres et rang lus de l'invitation (guild_get, 2480), pas du classement posé : 1 membre, aucun point cette semaine, aucun rang.
+  await expect(inv.getByRole('listitem')).toContainText('1 membre')
+  await expect(inv.getByRole('listitem')).not.toContainText('cette semaine')
   // Le paragraphe de l'app reste (J4).
   await expect(inv).toContainText('Tu n\'as pas encore de guilde.')
+  // Une vente de son chef : la guilde est classée (son rang réel, parmi les guildes du banc).
+  sql(`select wm.guild_score_add(:'a', 'wb', 10, now())`, { a: a.uid })
+  await open(page)
+  await expect(inv.getByRole('listitem')).toContainText(/1 membre · \d+(re|e) cette semaine/)
 })
 
 test('accueil : le chat ; l\'entraide en bref (ma demande, « Tu peux aider » : « Donner » → la modale, toast, la ligne part, le vide focalisé) ; compteurs des onglets ; « Toutes les demandes » ouvre l\'onglet Entraide', async ({ page, login }) => {

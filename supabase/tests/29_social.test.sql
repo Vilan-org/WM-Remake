@@ -182,22 +182,25 @@ do $$ declare a uuid := pg_temp.player('Prof1'); b uuid := pg_temp.player('Prof2
   update public.profiles set bio = 'Bio ' || username, is_public = username = 'Prof2' where id in (a, b, c, d);
   perform pg_temp.friends(d, a);
   r := wm.profile_get(a, 'Prof1');
-  assert pg_temp.keys(r -> 'profile') = array['avatar_url', 'bio', 'created_at', 'id', 'is_public', 'username']
+  -- pro et guild (2480, O9) : le profil entier.
+  assert pg_temp.keys(r -> 'profile') = array['avatar_url', 'bio', 'created_at', 'guild', 'id', 'is_public', 'pro', 'username']
     and r - 'profile' = '{"isOwn":true,"isFriend":false,"friendship":null}', r::text;
   r := wm.profile_get(a, 'Prof2');
   assert r = jsonb_build_object('profile', (select jsonb_build_object('id', id, 'username', username, 'avatar_url', avatar_url, 'bio', bio,
-    'is_public', is_public, 'created_at', created_at) from public.profiles where id = b), 'isOwn', false, 'isFriend', false, 'friendship', null),
+    'is_public', is_public, 'created_at', created_at, 'pro', false, 'guild', null) from public.profiles where id = b), 'isOwn', false,
+    'isFriend', false, 'friendship', null),
     r::text;
   r := wm.profile_get(a, 'Prof3');
   assert pg_temp.keys(r -> 'profile') = array['avatar_url', 'created_at', 'id', 'is_public', 'username'] and r -> 'profile' -> 'is_public' = 'false'
     and r - 'profile' = '{"isOwn":false,"isFriend":false,"friendship":null}', r::text;
   r := wm.profile_get(a, 'Prof4');
   assert r -> 'profile' ->> 'bio' = 'Bio Prof4' and r -> 'isFriend' = 'true' and r -> 'friendship'
-    = (select jsonb_build_object('id', id, 'status', 'accepted', 'requester_id', d) from public.friendships where requester_id = d and addressee_id = a),
+    = (select jsonb_build_object('id', id, 'status', 'accepted', 'requester_id', d, 'created_at', created_at) from public.friendships
+      where requester_id = d and addressee_id = a),
     r::text;
   insert into public.friendships (requester_id, addressee_id) values (a, c) returning id into f;
   r := wm.profile_get(a, 'Prof3');
-  assert r -> 'friendship' = jsonb_build_object('id', f, 'status', 'pending', 'requester_id', a) and r -> 'isFriend' = 'false'
+  assert r -> 'friendship' = jsonb_build_object('id', f, 'status', 'pending', 'requester_id', a, 'created_at', now()) and r -> 'isFriend' = 'false'
     and not r -> 'profile' ? 'bio', r::text;
   assert wm.profile_get(a, 'PROF2') = wm.profile_get(a, 'Prof2'), 'pseudo en majuscules';
   r := pg_temp.err(format('select wm.profile_get(%L, %L)', a, 'Personne'));
@@ -478,9 +481,9 @@ do $$ declare a uuid := pg_temp.player('Conv1'); b uuid := pg_temp.player('Conv2
   r := wm.chat_conversations(a);
   assert r = jsonb_build_object('conversations', jsonb_build_array(
     jsonb_build_object('peer_id', c, 'peer_username', 'Conv3', 'peer_avatar_url', null, 'last_message', 'c1',
-      'last_message_at', now() - interval '10 seconds', 'unread_count', 1),
+      'last_message_at', now() - interval '10 seconds', 'unread_count', 1, 'last_sender_id', c),
     jsonb_build_object('peer_id', b, 'peer_username', 'Conv2', 'peer_avatar_url', null, 'last_message', 'b3',
-      'last_message_at', now() - interval '30 seconds', 'unread_count', 0))), r::text;
+      'last_message_at', now() - interval '30 seconds', 'unread_count', 0, 'last_sender_id', a))), r::text;
   insert into public.chat_messages (sender_id, recipient_id, content) select e, tests.make_user('ConvP' || i), 'p' from generate_series(1, 51) i;
   r := wm.chat_conversations(e);
   assert (select array_agg(x ->> 'peer_id' order by o) from jsonb_array_elements(r -> 'conversations') with ordinality t (x, o))

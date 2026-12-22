@@ -2,18 +2,20 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send } from '../users.ts'
+import { api, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
-// Formes strictes (B2) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
+// Formes strictes (B2) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual. pro et guild du profil entier et
+// created_at de l'amitié : 2480 (O9).
 const Profile = z.strictObject({
   id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), bio: z.string().nullable(), is_public: z.boolean(), created_at: Iso,
+  ...Tags,
 })
-// Profil privé lu par un tiers : sans bio (M4b-5).
-const ProfileReduced = Profile.omit({ bio: true })
+// Profil privé lu par un tiers : sans bio, ni pro ni guild (M4b-5, O9).
+const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true })
 const ProfileResponse = z.strictObject({
   profile: Profile, isOwn: z.boolean(), isFriend: z.boolean(),
-  friendship: z.strictObject({ id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid() }).nullable(),
+  friendship: z.strictObject({ id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid(), created_at: Iso }).nullable(),
 })
 const ReducedResponse = ProfileResponse.extend({ profile: ProfileReduced })
 // Copie d'un autre joueur (B2) : card est l'objet card de wm.my_collection (1700_wm_trade_core.sql:58-60).
@@ -64,7 +66,7 @@ export const profileGet: RouteSpec = {
         const me = player(env)
         const r = await ok(await api(env, at(me.username), { uid: me.uid }), ProfileResponse)
         assert.deepEqual(r, {
-          profile: { id: me.uid, username: me.username, avatar_url: null, bio: null, is_public: true, created_at: r.profile.created_at },
+          profile: { id: me.uid, username: me.username, avatar_url: null, bio: null, is_public: true, created_at: r.profile.created_at, pro: false, guild: null },
           isOwn: true, isFriend: false, friendship: null,
         })
       },
@@ -87,9 +89,21 @@ export const profileGet: RouteSpec = {
         const id = befriend(env, owner.uid, friend.uid)
         const r = await ok(await api(env, at(owner.username), { uid: friend.uid }), ProfileResponse)
         assert.deepEqual(r, {
-          profile: { id: owner.uid, username: owner.username, avatar_url: null, bio: 'Bio privée', is_public: false, created_at: r.profile.created_at },
-          isOwn: false, isFriend: true, friendship: { id, status: 'accepted', requester_id: owner.uid },
+          profile: { id: owner.uid, username: owner.username, avatar_url: null, bio: 'Bio privée', is_public: false, created_at: r.profile.created_at,
+            pro: false, guild: null },
+          isOwn: false, isFriend: true, friendship: { id, status: 'accepted', requester_id: owner.uid, created_at: r.friendship!.created_at },
         })
+        assert.equal(Date.parse(r.friendship!.created_at), Date.parse(sql(env, `select created_at from public.friendships where id = :'id'`, { id })))
+      },
+    },
+    {
+      name: 'profil public PRO dans une guilde, lu par un inconnu → pro vrai, guild { id, name } (2480, O9)',
+      run: async (env) => {
+        const owner = player(env)
+        sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: owner.uid })
+        const g = sql(env, `select wm.guild_create(:'u', 'O9 ' || substr(gen_random_uuid()::text, 1, 8)) -> 'guild' ->> 'id'`, { u: owner.uid })
+        const r = await ok(await api(env, at(owner.username), { uid: player(env).uid }), ProfileResponse)
+        assert.deepEqual([r.profile.pro, r.profile.guild], [true, { id: g, name: sql(env, `select name from public.guilds where id = :'g'`, { g }) }])
       },
     },
     {

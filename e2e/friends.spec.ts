@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés et échanges suivent en cascade).
 const trash: string[] = []
@@ -119,6 +119,29 @@ test('h1 « Amis », #friend-list-search rendu une seule fois, onglets « Mes am
   await expect(help.getByRole('listitem').nth(1)).toHaveText(/^Messages privés\. Réservés aux amis, 2\s000 caractères au plus\.$/)
   await help.getByRole('button', { name: 'Compris' }).click()
   await expect(help).toBeHidden()
+})
+
+test('PRO et guilde des joueurs (O9) : un ami PRO dans une guilde → la pastille PRO à côté du pseudo, sa guilde dessous ; une demande d\'un profil privé → ni l\'une ni l\'autre', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  const [friend, shy] = [player({ pro: true }), player({ pro: true })]
+  sql(`update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
+  befriend(friend, me)
+  ask(shy, me)
+  const g = `Guilde ${randomUUID().slice(0, 8)}`
+  const guild = makeGuild(friend, [], g)
+  try {
+    await open(page)
+    const row = section(page, 'Amis').getByRole('listitem').filter({ hasText: friend.username })
+    await expect(row.getByText('PRO', { exact: true })).toBeVisible()
+    await expect(row.getByText(g, { exact: true })).toBeVisible()
+    await tab(page, 'Demandes').click()
+    const asked = section(page, 'Demandes reçues').getByRole('listitem').filter({ hasText: shy.username })
+    await expect(asked).toContainText('Demande reçue')
+    await expect(asked.getByText('PRO', { exact: true })).toHaveCount(0)
+  } finally {
+    sql(`delete from public.guilds where id = :'g'`, { g: guild })
+  }
 })
 
 // Les deux lectures de défis du jour en échec : le message et « Réessayer » dans le panneau, la liste d'amis lue quand même.

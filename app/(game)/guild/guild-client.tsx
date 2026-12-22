@@ -6,12 +6,13 @@ import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStor
 import { Thread } from '@/components/dms/Thread'
 import { BoardView, useGuildBoard } from '@/components/guild/GuildBoard'
 import { GuildHelp } from '@/components/guild/GuildHelp'
-import { GuildMembers, InvitePanel, readMembers } from '@/components/guild/GuildMembers'
+import { GuildMembers, InvitePanel, readMembers, WeekPanel } from '@/components/guild/GuildMembers'
 import { NoGuild } from '@/components/guild/NoGuild'
 import { GuildRules, HelpRules, JoinRules } from '@/components/guild/rules'
 import { isGuildState, isNoGuild, keepOnly, membersLabel, type Guild, type GuildBoardData, type GuildState, type Member, type MemberPage } from '@/components/guild/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
+import { Avatar } from '@/components/ui/Avatar'
 import { ChefPill } from '@/components/ui/Badge'
 import { danger, ghost, link } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
@@ -199,7 +200,12 @@ export function GuildClient() {
                   </section>
                   <GuildHelp brief me={member.membership.user_id} onLost={lost} onTab={focusTab} onAll={() => openTab('help')} onHome={(h) => setWishes(h.wishlists.length)} />
                 </div>
-                <InvitePanel me={member.membership.user_id} onLost={lost} />
+                <div className={stack}>
+                  {state.week_members && (
+                    <WeekPanel rows={state.week_members} me={member.membership.user_id} count={state.member_count} onAll={() => openTab('members')} />
+                  )}
+                  <InvitePanel me={member.membership.user_id} onLost={lost} />
+                </div>
               </div>
             )}
             {tab === 'help' && <GuildHelp me={member.membership.user_id} onLost={lost} onTab={focusTab} onHome={(h) => setWishes(h.wishlists.length)} />}
@@ -258,9 +264,9 @@ function useChef(leaderId: string | null, skip: boolean): Member | null {
   return chef?.user_id === leaderId ? chef : null
 }
 
-// Héros de la guilde (M .g-hero) : blason, nom (cible du focus), description, chef, membres, date de création ; rang et points de la
-// semaine quand la guilde est classée (row : sa ligne du classement, sinon rien) ; « Classement des guildes » mène à l'onglet.
-// Sans présence ni avatar (Tasks 24 et 26).
+// Héros de la guilde (M .g-hero) : blason, nom (cible du focus), description, chef (son avatar, 2480), membres, date de création ; rang et
+// points de la semaine quand la guilde est classée (row : sa ligne du classement, sinon rien) ; « Classement des guildes » mène à
+// l'onglet. Sans présence (Task 26).
 function Hero({ guild, count, me, row, titleRef, onBoard }: {
   guild: Guild; count: number; me: boolean; row?: GuildBoardData['entries'][number]; titleRef: Ref<HTMLHeadingElement>; onBoard: () => void
 }) {
@@ -281,7 +287,10 @@ function Hero({ guild, count, me, row, titleRef, onBoard }: {
             {(me || chef) && (
               <span className={meta}>
                 {me ? <b className="font-semibold text-[var(--color-foreground)]">Toi</b> : (
-                  <Link href={`/profile/${encodeURIComponent(chef!.username)}`} className="inline-flex min-h-11 items-center font-semibold text-[var(--color-foreground)] wrap-anywhere hover:underline">{chef!.username}</Link>
+                  <>
+                    <Avatar url={chef!.avatar_url} name={chef!.username} size="xs" />
+                    <Link href={`/profile/${encodeURIComponent(chef!.username)}`} className="inline-flex min-h-11 items-center font-semibold text-[var(--color-foreground)] wrap-anywhere hover:underline">{chef!.username}</Link>
+                  </>
                 )}
                 <ChefPill />
               </span>
