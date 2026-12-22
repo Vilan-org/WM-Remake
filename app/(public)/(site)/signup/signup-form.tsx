@@ -10,7 +10,8 @@ import { Submit } from '@/components/auth/Submit'
 import { useCaptcha } from '@/components/auth/Turnstile'
 import { link, linkAccent } from '@/components/ui/button'
 import { Notice } from '@/components/ui/Notice'
-import { TERMS_VERSION, authErrorMessage, usernameProblem } from '@/lib/auth'
+import { api, userMessage } from '@/lib/api'
+import { TERMS_VERSION, authErrorMessage, releaseKey, usernameProblem } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // supabase-js envoie X-Supabase-Api-Version : GoTrue masque alors le refus du trigger sous ce message (500, sans code côté client).
@@ -54,9 +55,11 @@ export function SignupForm() {
   const [usernameError, setUsernameError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » rend l'adresse au formulaire, pas le pseudo, réservé par
-  // l'inscription en attente (changed : l'avis demande d'en choisir un autre).
+  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » (changed) les rend au formulaire.
   const [sent, setSent] = useState<{ username: string; email: string } | null>(null)
+  // Inscription en attente créée par ce formulaire (id GoTrue et clé, Task 27) : le prochain envoi la libère d'abord, pseudo compris.
+  // null sans clé (hors contexte sécurisé) : le pseudo reste tenu par elle, l'avis demande d'en choisir un autre.
+  const [held, setHeld] = useState<{ id: string; key: string } | null>(null)
   const [step, setStep] = useState<1 | 2>(1)
   const [changed, setChanged] = useState(false)
   const check = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -76,7 +79,8 @@ export function SignupForm() {
     const input = e.currentTarget
     const u = input.value
     clearTimeout(check.current)
-    if (!u) return
+    // Le pseudo de l'inscription en attente est pris par elle, jusqu'à sa libération au prochain envoi.
+    if (!u || (held && u.toLowerCase() === sent?.username.toLowerCase())) return
     check.current = setTimeout(async () => {
       // Réseau en échec : le trigger d'inscription vérifie de toute façon.
       const problem = await usernameProblem(u).catch(() => null)
@@ -91,17 +95,27 @@ export function SignupForm() {
     const [username, address, password] = ['username', 'email', 'password'].map((k) => String(f.get(k)))
     setPending(true)
     setError(null)
-    const { error } = await createBrowserSupabase().auth.signUp({
+    if (held) {
+      try {
+        await api('/api/signup/release', { method: 'POST', body: JSON.stringify({ user_id: held.id, key: held.key }) })
+      } catch (err) {
+        setPending(false)
+        return setError(userMessage(err, 'Ton inscription en attente n\'a pas pu être annulée, réessaie.'))
+      }
+    }
+    const release = await releaseKey()
+    const { data, error } = await createBrowserSupabase().auth.signUp({
       email: address,
       password,
       options: {
-        data: { username, age_confirmed: true, terms_version: TERMS_VERSION },
+        data: { username, age_confirmed: true, terms_version: TERMS_VERSION, ...(release && { release_hash: release.hash }) },
         captchaToken: captcha.take(),
         emailRedirectTo: `${location.origin}/callback?next=/pulls`,
       },
     })
     if (!error) {
       setPending(false)
+      setHeld(release && data.user ? { id: data.user.id, key: release.key } : null)
       setSent({ username, email: address })
       return setStep(2)
     }
@@ -148,8 +162,8 @@ export function SignupForm() {
     <>
       <Steps at={1} />
       <AuthHead title="Inscription">{'Collectionne des cartes Wikipédia, ouvre des paquets et affronte tes amis\u202f!'}</AuthHead>
-      {/* Retour de l'étape du code : le compte en attente garde son pseudo jusqu'à sa libération (Task 27, O11). */}
-      {changed && <Notice kind="info">{'Ton pseudo reste réservé par l\'inscription en attente\u00a0: choisis-en un autre avec ta nouvelle adresse.'}</Notice>}
+      {/* Retour de l'étape du code sans clé : le compte en attente garde son pseudo. */}
+      {changed && !held && <Notice kind="info">{'Ton pseudo reste réservé par l\'inscription en attente\u00a0: choisis-en un autre avec ta nouvelle adresse.'}</Notice>}
       <form id="signup-form" method="post" onSubmit={submit} className="avec-socle grid gap-3.5">
         <Field
           id="username"
@@ -158,6 +172,7 @@ export function SignupForm() {
           minLength={3}
           maxLength={24}
           hint={'3 à 24 caractères. C\'est le nom que voient les autres joueurs.'}
+          defaultValue={held ? sent?.username : undefined}
           error={usernameError}
           onBlur={checkUsername}
           onChange={() => setUsernameError(null)}

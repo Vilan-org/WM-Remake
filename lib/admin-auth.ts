@@ -70,22 +70,38 @@ export function withStripeCancel(fn: string): (args: Record<string, unknown>) =>
   }
 }
 
-// Enveloppe `call` de POST /api/settings/delete-account : la transaction, la résiliation Stripe (G10, avant GoTrue ; un échec laisse
-// stripe_pending vrai, « Résilier » au tableau de bord), puis la suppression douce GoTrue (G1) ; un échec GoTrue laisse auth_done_at
-// nul (auth_pending: true), rattrapé par POST auth-sync.
-export async function deleteAccountCall(args: Record<string, unknown>): Promise<RpcResult> {
-  const db = createAdminClient().schema('wm')
-  const res = await db.rpc('account_delete', args)
-  if (res.error) return res
-  const stripeOk = await cancelStripe(String(args.p_uid))
-  let ok = await applyAuthState({ user_id: String(args.p_uid), deleted: true, forever: false, ban_until: null })
+// Suppression douce GoTrue d'un compte déjà supprimé en SQL (pierre tombale de wm.account_delete), puis account_auth_done (G1, G12) ;
+// false si l'une échoue : auth_done_at reste nul, rattrapé par POST auth-sync.
+async function authDelete(uid: string): Promise<boolean> {
+  let ok = await applyAuthState({ user_id: uid, deleted: true, forever: false, ban_until: null })
   if (ok) {
     try {
-      ok = !(await db.rpc('account_auth_done', { p_uid: args.p_uid })).error
+      ok = !(await createAdminClient().schema('wm').rpc('account_auth_done', { p_uid: uid })).error
     } catch {
       ok = false
     }
     if (!ok) syncFailed()
   }
+  return ok
+}
+
+// Enveloppe `call` de POST /api/settings/delete-account : la transaction, la résiliation Stripe (G10, avant GoTrue ; un échec laisse
+// stripe_pending vrai, « Résilier » au tableau de bord), puis la suppression douce GoTrue (G1) ; un échec GoTrue laisse auth_done_at
+// nul (auth_pending: true), rattrapé par POST auth-sync.
+export async function deleteAccountCall(args: Record<string, unknown>): Promise<RpcResult> {
+  const res = await createAdminClient().schema('wm').rpc('account_delete', args)
+  if (res.error) return res
+  const stripeOk = await cancelStripe(String(args.p_uid))
+  const ok = await authDelete(String(args.p_uid))
   return { data: { ...(res.data as object), auth_pending: !ok, stripe_pending: !stripeOk }, error: null }
+}
+
+// Enveloppe `call` de POST /api/signup/release (« Changer d'adresse », Task 27) : la libération SQL (wm.signup_release, pierre tombale),
+// puis la suppression douce GoTrue ; sans Stripe (un compte jamais confirmé n'a jamais eu de session, donc aucun abonnement). L'id du
+// compte reste ici : le client reçoit released et, après une libération, auth_pending (le pseudo est libre même si GoTrue a échoué).
+export async function signupReleaseCall(args: Record<string, unknown>): Promise<RpcResult> {
+  const res = await createAdminClient().schema('wm').rpc('signup_release', args)
+  const uid = (res.data as { user_id?: unknown } | null)?.user_id
+  if (res.error || typeof uid !== 'string') return res.error ? res : { data: { released: false }, error: null }
+  return { data: { released: true, auth_pending: !(await authDelete(uid)) }, error: null }
 }

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { TERMS_VERSION, authErrorMessage } from './auth'
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
+import { TERMS_VERSION, authErrorMessage, releaseKey } from './auth'
 
 describe('authErrorMessage', () => {
   it('message français du trigger (500 de GoTrue, sans code) → tel quel', () => {
@@ -39,5 +40,19 @@ describe('authErrorMessage', () => {
 describe('TERMS_VERSION', () => {
   it('date des conditions en vigueur (abonnement Pro, M6b) ; signup-form l\'enregistre telle quelle', () => {
     expect(TERMS_VERSION).toBe('2026-11-02')
+  })
+})
+
+describe('releaseKey', () => {
+  it('64 hex aléatoires et leur empreinte SHA-256 en hex, neuve à chaque appel', async () => {
+    const a = (await releaseKey())!
+    expect(a.key).toMatch(/^[0-9a-f]{64}$/)
+    expect(a.hash).toBe(createHash('sha256').update(a.key).digest('hex'))
+    expect((await releaseKey())!.key).not.toBe(a.key)
+  })
+
+  it('hors contexte sécurisé (crypto.subtle absent) → null', async () => {
+    vi.spyOn(crypto, 'subtle', 'get').mockReturnValueOnce(undefined as unknown as SubtleCrypto)
+    expect(await releaseKey()).toBeNull()
   })
 })

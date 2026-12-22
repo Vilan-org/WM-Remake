@@ -1,4 +1,4 @@
-import { cache } from 'react'
+import { cache, Suspense, type ReactNode } from 'react'
 import { connection } from 'next/server'
 import { CardBack } from '@/components/card/CardBack'
 import { CardView } from '@/components/card/Card'
@@ -6,6 +6,7 @@ import type { CatalogCard } from '@/components/card/CardModal'
 import { Aura } from '@/components/fx/Aura'
 import { FloatingPack, Pedestal } from '@/components/packs/Pedestal'
 import { showcaseCards } from '@/lib/catalog-cache'
+import { publicRules } from '@/lib/public-rules'
 import { rarityOf } from '@/lib/rarity'
 
 // Cartes de l'accueil et des apartés, lues à la requête (connection : jamais au build, où la base n'est pas là), une fois par requête
@@ -14,6 +15,27 @@ export const showcase = cache(async () => {
   await connection()
   return showcaseCards()
 })
+
+// Règles chiffrées des mêmes pages (Task 27), lues de la même façon ; null : lecture en échec, phrases sans chiffre.
+export const rules = cache(async () => {
+  await connection()
+  return publicRules()
+})
+
+type View<T> = (data: T | null, ready: boolean) => ReactNode
+
+async function Loaded<T>({ load, view }: { load: () => Promise<T | null>; view: View<T> }) {
+  return view(await load(), true)
+}
+
+// Une partie qui montre une de ces lectures : son chargement la rend sans donnée, à la même place (ready faux), comme un échec (null).
+export function WithData<T>({ load, view }: { load: () => Promise<T | null>; view: View<T> }) {
+  return (
+    <Suspense fallback={view(null, false)}>
+      <Loaded load={load} view={view} />
+    </Suspense>
+  )
+}
 
 // Une carte du catalogue, décor (aucun clic, aucune préférence lue : les cartes sensibles ou masquées sont déjà écartées). Largeur de
 // son conteneur (@container), aux proportions de la vedette ; sans carte, son dos.

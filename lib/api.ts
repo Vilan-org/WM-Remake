@@ -1,5 +1,6 @@
 import { noteServerDate } from './clock'
 import { frenchSpaces } from './format'
+import { hex } from './hex'
 
 // Erreur d'une route /api : statut et corps JSON tels quels ({code?, error, message} pour nos routes).
 export class ApiError extends Error {
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 
 // randomUUID n'existe qu'en contexte sécurisé (HTTPS, localhost) : en HTTP sur le réseau local, 128 bits de getRandomValues en hex.
 export const idemKey = (): string =>
-  crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+  crypto.randomUUID?.() ?? hex(crypto.getRandomValues(new Uint8Array(16)))
 
 // Jour calendaire du joueur (paquet Pro du jour, plafond quotidien) : en-tête lu par les routes (R§3.0).
 export const calendarTz = (): Record<string, string> => ({ 'x-wiki-calendar-tz': Intl.DateTimeFormat().resolvedOptions().timeZone })

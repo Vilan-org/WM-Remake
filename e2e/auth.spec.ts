@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { latestLink, latestOtp } from '../contract/mail.ts'
 import { pageTitle } from '../lib/brand.ts'
-import { type Account, expect, fresh, logIn, makePlayer, test } from './fixtures'
+import { type Account, expect, fresh, logIn, makePlayer, sql, test } from './fixtures'
 
 // Textes exacts des deux cases (R§2.1).
 const AGE = 'Je confirme avoir au moins 18 ans et je comprends que les cartes proviennent de Wikipédia et peuvent inclure du contenu sensible.'
@@ -122,8 +122,34 @@ test('inscription : étapes, aide du pseudo, focus sur l\'étape du code, « Cha
   await expect(steps.locator('[aria-current="step"]')).toContainText('Ton compte')
   await expect(form.locator('#email')).toHaveValue(a.email)
   await expect(form.locator('#email')).toBeFocused()
-  // Pseudo réservé par l'inscription en attente : le champ revient vide, l'avis demande d'en choisir un autre.
-  await expect(form.locator('#username')).toHaveValue('')
+  // Le pseudo revient aussi, sans l'avis « Ton pseudo reste réservé… » : le prochain envoi libère l'inscription en attente (Task 27).
+  await expect(form.locator('#username')).toHaveValue(a.username)
+  await expect(page.getByText(/^Ton pseudo reste réservé/)).toHaveCount(0)
+})
+
+test('« Changer d\'adresse » : l\'inscription en attente libérée, le même pseudo à la nouvelle adresse → code → /pulls', async ({ page }) => {
+  const a = await signUp(page)
+  const old = sql(`select id from auth.users where email = :'e'`, { e: a.email })
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  const checks: string[] = []
+  page.on('request', (r) => r.url().includes('/api/username-available') && checks.push(r.url()))
+  const form = page.locator('form#signup-form')
+  // Passer par le pseudo ne le dit pas « déjà pris » : il est tenu par l'inscription en attente, libérée à l'envoi.
+  await form.locator('#username').focus()
+  const email = `n${a.email}`
+  await form.locator('#email').fill(email)
+  await form.locator('#password').fill(a.password)
+  await form.getByLabel(AGE, { exact: true }).check()
+  await form.getByLabel(TERMS, { exact: true }).check()
+  await form.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(page.locator('#signup-otp-code')).toBeVisible()
+  await expect(page.getByRole('main')).toContainText(email)
+  expect(checks).toEqual([])
+  // L'ancienne : pierre tombale et suppression douce GoTrue faites ; le pseudo est celui du nouveau compte.
+  expect(sql(`select format('%s %s', u.deleted_at is not null, d.auth_done_at is not null) from auth.users u
+    join wm.deleted_accounts d on d.user_id = u.id where u.id = :'old'`, { old })).toBe('t t')
+  expect(sql(`select u.email from auth.users u join public.profiles p on p.id = u.id where p.username = :'u'`, { u: a.username })).toBe(email)
+  await enterCode(page, await latestOtp(email))
 })
 
 test('connexion : œil « Afficher le mot de passe », champs signalés quand l\'accès est refusé', async ({ page }) => {

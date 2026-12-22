@@ -8,7 +8,8 @@ import { Bar, Gauge } from '@/components/ui/Bar'
 import { claim, dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { WCoin } from '@/components/ui/WCoin'
-import { formatInt, formatW } from '@/lib/format'
+import { formatInt, formatW, frenchSpaces } from '@/lib/format'
+import type { PublicRules } from '@/lib/public-rules'
 import type { Showcase } from '@/lib/catalog-cache'
 import { Shown } from './scenes'
 
@@ -262,31 +263,34 @@ function Panel({ icon: Icon, title, note, children }: { icon: LucideIcon; title:
 }
 const ROW = 'flex min-h-14 items-center gap-3 border-t border-[var(--color-border)] py-2.5 first:border-t-0'
 
-// Trois succès du jeu (2050_wm_achievements.sql : first_l, wins_5, cards_250) et un classement d'exemple.
-export function ProgressDemo() {
-  const success: [string, string, ReactNode, number?][] = [
-    ['Légendaire\u202f!', 'Obtenir sa première L', <Badge key="b" tone="accent"><Check />Réclamé</Badge>],
-    ['Combattant', 'Gagner 5 batailles', <span key="c" className={claim}>Réclamer<WCoin className="size-4 text-amber-300" />50</span>],
-    ['Collectionneur', 'Posséder 250 cartes', <span key="w" className="inline-flex items-center gap-1 text-sm font-bold"><WCoin className="size-4 text-amber-300" />25</span>, 183],
+// Trois succès du jeu (first_l, wins_5, cards_250 : titre, but, gain et seuil lus par wm.public_rules, typographie à l'affichage, V11) et un
+// classement d'exemple ; sans la lecture, le classement seul.
+export function ProgressDemo({ demo }: { demo: PublicRules['demo'] | null }) {
+  const { first_l: l, wins_5: w, cards_250: c } = demo ?? {}
+  const success: [PublicRules['demo']['wins_5'] | undefined, ReactNode, number?][] = [
+    [l, <Badge key="b" tone="accent"><Check />Réclamé</Badge>],
+    [w, <span key="c" className={claim}>Réclamer<WCoin className="size-4 text-amber-300" />{w && formatInt(w.reward)}</span>],
+    [c, <span key="w" className="inline-flex items-center gap-1 text-sm font-bold"><WCoin className="size-4 text-amber-300" />{c && formatInt(c.reward)}</span>,
+      c && Math.round(c.threshold * 0.73)], // jauge d'exemple : 183 sur 250
   ]
   const board: [string, number, number][] = [['Ardoise', 212, 9860], ['Corail', 198, 9415], ['Lynx', 187, 8990]]
   return (
     <div aria-hidden="true" inert className="grid gap-5 md:grid-cols-2 max-md:gap-3.5">
-      <Panel icon={Trophy} title="Succès" note="récompenses en wikibidous">
-        {success.map(([name, goal, right, done]) => (
-          <li key={name} className={ROW}>
+      {demo && <Panel icon={Trophy} title="Succès" note="récompenses en wikibidous">
+        {success.map(([a, right, done]) => a && (
+          <li key={a.title} className={ROW}>
             <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${done ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/60' : 'bg-[var(--color-coin)]/12 text-[var(--color-coin)]'}`}>
               <Trophy className="size-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <b className="block text-sm">{name}</b>
-              <small className="block text-[12.5px] text-[var(--color-foreground)]/60">{goal}</small>
-              {done && <Gauge n={done} of={250} className="mt-1.5 max-w-60" />}
+              <b className="block text-sm">{frenchSpaces(a.title)}</b>
+              <small className="block text-[12.5px] text-[var(--color-foreground)]/60">{frenchSpaces(a.description)}</small>
+              {done && <Gauge n={done} of={a.threshold} className="mt-1.5 max-w-60" />}
             </span>
             {right}
           </li>
         ))}
-      </Panel>
+      </Panel>}
       <Panel icon={Medal} title="Classement" note="joueurs et guildes">
         {board.map(([name, wins, pts], i) => (
           <li key={name} className={ROW}>

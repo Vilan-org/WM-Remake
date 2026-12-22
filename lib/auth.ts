@@ -1,3 +1,5 @@
+import { hex } from './hex'
+
 // Version des CGU acceptée à l'inscription, lue par le trigger wm.handle_new_user.
 export const TERMS_VERSION = '2026-11-02'
 
@@ -42,4 +44,13 @@ export function authErrorMessage(err: { message?: string; code?: string } | null
 export async function usernameProblem(u: string): Promise<string | null> {
   const body = (await (await fetch(`/api/username-available?u=${encodeURIComponent(u)}`)).json()) as { available?: boolean; error?: string }
   return body.available === false ? body.error ?? null : null
+}
+
+// « Changer d'adresse » (Task 27) : l'inscription garde l'id du compte et 32 octets aléatoires ; GoTrue n'en reçoit que l'empreinte SHA-256
+// (release_hash des métadonnées, rendue à qui réinscrit la même adresse), que POST /api/signup/release compare. crypto.subtle n'existe qu'en
+// contexte sécurisé (HTTPS, localhost) : ailleurs, aucune clé, et le pseudo reste tenu par l'inscription en attente.
+export async function releaseKey(): Promise<{ key: string; hash: string } | null> {
+  if (!crypto.subtle) return null
+  const key = hex(crypto.getRandomValues(new Uint8Array(32)))
+  return { key, hash: hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))) }
 }

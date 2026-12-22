@@ -1,5 +1,5 @@
-import { formatInt } from '../lib/format.ts'
-import { expect, hydrated, noSideScroll, test } from './fixtures'
+import { every, formatHm, formatInt, frenchSpaces, plural } from '../lib/format.ts'
+import { expect, hydrated, noSideScroll, sql, test } from './fixtures'
 
 // [href, libellé, icône lucide, h1] dans l'ordre du DOM de la barre latérale : familles de V1 (E1, E2), puis le pied (Profil, roue).
 const NAV = [
@@ -279,4 +279,36 @@ test('accueil : tapis et pause, échelle des raretés, sections, appel final ; b
   await expect(page.getByRole('banner').getByRole('link', { name: 'Se connecter' })).toBeVisible()
   await page.setViewportSize({ width: 360, height: 740 })
   await noSideScroll(page)
+})
+
+// Règles chiffrées (Task 27, O11) : les nombres viennent de wm.public_rules, relue ici ; le quota de défis, que e2e/battle.spec.ts change le
+// temps d'un test (et que le cache d'une heure peut garder), par sa forme seulement.
+test('accueil et apartés : taille, recharge et réserve des paquets, défis, dons et succès lus de wm.public_rules', async ({ page }) => {
+  type Ach = { title: string; description: string; reward: number; threshold: number }
+  const r = JSON.parse(sql('select wm.public_rules()')) as {
+    config: { pack_size: number; pack_period_s: { free: number }; pack_cap_default: number; guild: { donations_per_day: number } }
+    achievements: number
+    demo: Record<'first_l' | 'wins_5' | 'cards_250', Ach>
+  }
+  const { pack_size: size, pack_period_s: { free }, pack_cap_default: cap, guild: { donations_per_day: d } } = r.config
+  await page.goto('/')
+  await page.locator('main [data-ready]').waitFor()
+  const fact = (text: string) => page.getByRole('list', { name: 'Le jeu en chiffres' }).getByRole('listitem').filter({ hasText: text }).locator('b')
+  await expect(fact('cartes par paquet')).toHaveText(formatInt(size))
+  await expect(fact('pour un paquet gratuit')).toHaveText(formatHm(free * 1000))
+  await expect(page.getByText(/^\d+ défis? par jour, à lancer contre un ami\.$/)).toBeVisible()
+  await expect(page.getByText(`un membre te la donne, jusqu'à ${formatInt(d)} ${plural(d, 'don')} par jour.`)).toBeVisible()
+  await expect(page.getByText(`${formatInt(r.achievements)} succès à décrocher`)).toBeVisible()
+  for (const a of Object.values(r.demo)) await expect(page.getByText(frenchSpaces(a.description), { exact: true })).toBeVisible()
+  await expect(page.getByText(frenchSpaces(r.demo.first_l.title), { exact: true })).toBeVisible()
+  await expect(page.getByText(`Ensuite, un paquet gratuit se recharge ${every(free)}, jusqu'à ${formatInt(cap)} en réserve, même quand`)).toBeVisible()
+
+  await page.goto('/login')
+  const aside = page.locator('aside.auth-aside')
+  await expect(aside).toContainText(`Un paquet gratuit se recharge ${every(free)}, même quand tu n'es pas là.`)
+  await expect(aside).toContainText(`Ta réserve en garde jusqu'à ${formatInt(cap)}, le temps que tu viennes les ouvrir.`)
+  await page.goto('/signup')
+  await expect(aside).toContainText(`Un paquet gratuit se recharge ${every(free)}, même quand tu n'es pas là.`)
+  await page.goto('/forgot-password')
+  await expect(aside).toContainText(`ta réserve en garde jusqu'à ${formatInt(cap)} pour ton retour.`)
 })

@@ -1,3 +1,5 @@
+import { hex } from './hex.ts'
+
 export const GATE_COOKIE = 'wm_gate'
 
 // Chemins bruts exacts : aucune normalisation, donc `/GATE` ou `/api/health/` ne passent pas.
@@ -16,7 +18,7 @@ export async function gateToken(secret: string, password: string): Promise<strin
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`gate:v1:${password}`))
-  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('')
+  return hex(sig)
 }
 
 // Temps constant sur des jetons de longueur fixe (64 hex) : seule la longueur, publique, peut fuiter.

@@ -146,6 +146,8 @@ export const ImageReportParams = z.object({ id: z.uuid() })
 
 // Suppression du compte : confirmée par la saisie du pseudo, comparé en SQL (wm.account_delete).
 export const AccountDelete = z.object({ username: pgText })
+// « Changer d'adresse » de l'inscription : l'id du compte en attente et la clé du formulaire (32 octets aléatoires en hex, Task 27).
+export const SignupRelease = z.object({ user_id: z.uuid(), key: z.string().regex(/^[0-9a-f]{64}$/, { error: 'Clé invalide' }) })
 
 // Boutique (M6b, G31) : article du Checkout ; session de retour, les ids du banc ont des `_`.
 export const CheckoutInput = z.object({ item: z.enum(['pro_monthly', 'wb_2500'], { error: 'Article inconnu' }) })

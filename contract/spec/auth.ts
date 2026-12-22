@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import type { RouteSpec } from '../../lib/contract.ts'
 import { latestMail, latestOtp } from '../mail.ts'
-import { authCookie, makeUser, psql } from '../users.ts'
+import { api, authCookie, failed, makeUser, ok, psql } from '../users.ts'
 
 const KEY = 'sb_publishable_test'
 
@@ -103,6 +104,69 @@ export const auth: RouteSpec = {
         const res = await fetch(`${backend.supabaseUrl}/auth/v1/user`, { headers: { apikey: KEY, authorization: `Bearer ${access_token}` } })
         assert.equal(res.status, 200, await res.clone().text())
         assert.equal(((await res.json()) as { id: string }).id, uid)
+      },
+    },
+  ],
+}
+
+// Inscription du formulaire (Task 27) : l'empreinte de sa clé dans les métadonnées ; id du compte et clé gardés par le client.
+async function pendingSignup(supabaseUrl: string, username: string): Promise<{ id: string; key: string; email: string }> {
+  const key = randomBytes(32).toString('hex')
+  const body = signupBody(username)
+  const res = await gotrue(supabaseUrl, '/signup', { ...body, data: { ...body.data, release_hash: createHash('sha256').update(key).digest('hex') } })
+  assert.equal(res.status, 200, await res.clone().text())
+  return { id: ((await res.json()) as { id: string }).id, key, email: body.email }
+}
+
+const Released = z.strictObject({ released: z.literal(true), auth_pending: z.literal(false) })
+const NotReleased = z.strictObject({ released: z.literal(false) })
+
+// « Changer d'adresse » de l'inscription (O11, Q22) : sans session, la clé du formulaire prouve le compte.
+export const signupRelease: RouteSpec = {
+  method: 'POST',
+  path: '/api/signup/release',
+  source: 'D§7.1',
+  confidence: 'ajouté',
+  cases: [
+    {
+      name: 'clé fausse → { released: false }, pseudo pris ; bonne clé → { released: true, auth_pending: false } : suppression douce GoTrue, pierre tombale faite, pseudo et adresse libres ; rejouée → { released: false }',
+      run: async (env) => {
+        const { supabaseUrl, databaseUrl } = env.backend
+        const username = `r_${randomUUID().slice(-12)}`
+        const { id, key, email } = await pendingSignup(supabaseUrl, username)
+        const release = (k: string) => api(env, '/api/signup/release', { method: 'POST', body: { user_id: id, key: k } })
+        await ok(await release(randomBytes(32).toString('hex')), NotReleased)
+        const taken = await gotrue(supabaseUrl, '/signup', signupBody(username))
+        assert.match(await taken.text(), /Ce pseudo est déjà pris/)
+        await ok(await release(key), Released)
+        assert.equal(psql(databaseUrl, `select format('%s %s %s', u.deleted_at is not null, u.email = :'email', d.auth_done_at is not null)
+          from auth.users u join wm.deleted_accounts d on d.user_id = u.id where u.id = :'id'`, { id, email }), 't f t')
+        // Le pseudo et l'adresse, pris de nouveau par une autre inscription.
+        const again = await gotrue(supabaseUrl, '/signup', { ...signupBody(username), email })
+        assert.equal(again.status, 200, await again.clone().text())
+        assert.equal(psql(databaseUrl, `select count(*) from public.profiles where lower(username) = lower(:'u')`, { u: username }), '1')
+        await ok(await release(key), NotReleased)
+      },
+    },
+    {
+      name: 'compte confirmé ou inconnu → { released: false }, compte intact',
+      run: async (env) => {
+        const { supabaseUrl, databaseUrl } = env.backend
+        const { id, key, email } = await pendingSignup(supabaseUrl, `r_${randomUUID().slice(-12)}`)
+        const verify = await gotrue(supabaseUrl, '/verify', { type: 'signup', email, token: await latestOtp(email) })
+        assert.equal(verify.status, 200)
+        for (const user_id of [id, randomUUID()]) {
+          await ok(await api(env, '/api/signup/release', { method: 'POST', body: { user_id, key } }), NotReleased)
+        }
+        assert.equal(psql(databaseUrl, `select count(*) from wm.deleted_accounts where user_id = :'id'`, { id }), '0')
+      },
+    },
+    {
+      name: 'clé courte, en majuscules ou id absent → 400 invalid_request',
+      run: async (env) => {
+        for (const body of [{ user_id: randomUUID(), key: 'ab' }, { user_id: randomUUID(), key: 'AB'.repeat(32) }, { key: 'ab'.repeat(32) }]) {
+          await failed(await api(env, '/api/signup/release', { method: 'POST', body }), 400, 'invalid_request')
+        }
       },
     },
   ],

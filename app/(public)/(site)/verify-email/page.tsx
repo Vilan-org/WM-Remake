@@ -13,7 +13,7 @@ export default function VerifyEmailPage() {
   return (
     <AuthPage
       aside={
-        <Suspense fallback={<FanAsideView s={null} />}>
+        <Suspense fallback={<FanAsideView s={null} r={null} />}>
           <FanAside />
         </Suspense>
       }

@@ -3,7 +3,7 @@ import {
   Tag, Timer, Trophy, type LucideIcon,
 } from 'lucide-react'
 import Link from 'next/link'
-import { Suspense, type CSSProperties, type ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { DURATIONS } from '@/components/market/types'
 import { MAX_CARDS, MAX_WB } from '@/components/trades/types'
 import { RarityTag } from '@/components/ui/Badge'
@@ -12,31 +12,23 @@ import { pubIn } from '@/components/ui/panel'
 import { rule, RuleList, type Rule } from '@/components/ui/RuleList'
 import { WCoin } from '@/components/ui/WCoin'
 import type { Showcase } from '@/lib/catalog-cache'
-import { formatInt, formatW } from '@/lib/format'
+import { formatHm, formatInt, formatW, plural } from '@/lib/format'
+import { recharge, type PublicRules } from '@/lib/public-rules'
 import { MIN_VIEWS, RARITY, threshold } from '@/lib/rarity'
 import { Belt } from './belt'
 import { BattleDemo, CollectionDemo, GuildDemo, ProgressDemo, TradeDemo } from './home-demos'
-import { HeroScene, PackScene, Shown, showcase } from './scenes'
+import { HeroScene, PackScene, rules, Shown, showcase, WithData } from './scenes'
 
 // Accueil public (M accueil.html) : héros, tapis de cartes, échelle des raretés, sections du jeu, appel final et, au téléphone, barre
 // d'appel collée en bas. Aucune lecture authentifiée : les cartes viennent de la page partagée du catalogue (showcase), lue à la requête
-// sous Suspense (le reste est statique) ; sans elle, des dos de carte et aucun chiffre. Règles chiffrées sans lecture publique de wm.config
-// avant la Task 27 (taille et période des paquets, quota de défis, dons) : écrites sans leur nombre ; les plafonds d'échange et les durées
-// d'enchère sont les constantes de l'app (MAX_CARDS, MAX_WB, DURATIONS), les seuils ceux de MIN_VIEWS.
+// sous Suspense (le reste est statique) ; sans elle, des dos de carte et aucun chiffre. Règles chiffrées (taille, période et réserve des
+// paquets, quota de défis, dons, nombre de succès et succès de la démonstration) : wm.public_rules, lue de même (rules, Task 27) ; sans
+// elle, les phrases sans leur nombre. Les plafonds d'échange et les durées d'enchère sont les constantes de l'app (MAX_CARDS, MAX_WB,
+// DURATIONS), les seuils ceux de MIN_VIEWS.
 
-type View = (s: Showcase | null, ready: boolean) => ReactNode
-
-async function Loaded({ view }: { view: View }) {
-  return view(await showcase(), true)
-}
-// Une partie qui montre des cartes : son chargement la rend sans cartes, à la même place.
-function WithCards({ view }: { view: View }) {
-  return (
-    <Suspense fallback={view(null, false)}>
-      <Loaded view={view} />
-    </Suspense>
-  )
-}
+// Une partie qui montre des cartes, ou des règles chiffrées.
+const WithCards = ({ view }: { view: (s: Showcase | null, ready: boolean) => ReactNode }) => <WithData load={showcase} view={view} />
+const WithRules = ({ view }: { view: (r: PublicRules | null) => ReactNode }) => <WithData load={rules} view={view} />
 
 // En-tête de section (M .sec-h) : surtitre à icône, h2, phrase.
 function SecHead({ icon: Icon, eyebrow, title, center, children }: { icon: LucideIcon; eyebrow: string; title: string; center?: boolean; children: ReactNode }) {
@@ -175,14 +167,19 @@ export default function HomePage() {
                   <span className={FACT_T}>cartes, une par article</span>
                 </li>
               )} />
-              <li className={FACT}>
-                <b className={FACT_N}>{formatInt(RARITY.length)}</b>
-                <span className={FACT_T}>raretés, selon les vues</span>
-              </li>
-              <li className={FACT}>
-                <b className={FACT_N}>{formatInt(MIN_VIEWS.L)}</b>
-                <span className={FACT_T}>vues par mois pour une Légendaire</span>
-              </li>
+              {/* M : taille et période des paquets ; une lecture en échec, les raretés ; en chargement, rien. */}
+              <WithData load={rules} view={(r, ready) => (r ? [
+                [formatInt(r.config.pack_size), 'cartes par paquet'],
+                [formatHm(r.config.pack_period_s.free * 1000), 'pour un paquet gratuit'],
+              ] : ready ? [
+                [formatInt(RARITY.length), 'raretés, selon les vues'],
+                [formatInt(MIN_VIEWS.L), 'vues par mois pour une Légendaire'],
+              ] : []).map(([n, text]) => (
+                <li key={text} className={FACT}>
+                  <b className={FACT_N}>{n}</b>
+                  <span className={FACT_T}>{text}</span>
+                </li>
+              ))} />
             </ul>
           </div>
         </section>
@@ -233,7 +230,10 @@ export default function HomePage() {
           items={[
             [Layers, 'soft', rule('3 cartes chacun.', 'Tes PV sont la somme de leurs DEF.')],
             [BookOpen, 'soft', rule('Un QCM sur l\'article', 'de la carte qui t\'attaque. Dégâts\u00a0: ATK × mauvaises réponses ÷ nombre de questions.')],
-            [Timer, 'soft', rule('Des défis chaque jour', ', à lancer contre un ami.')],
+            [Timer, 'soft', <WithRules key="q" view={(r) => {
+              const q = r?.config.battle.quota_free
+              return rule(q ? `${formatInt(q)} ${plural(q, 'défi')} par jour` : 'Des défis chaque jour', ', à lancer contre un ami.')
+            }} />],
           ]}
           demo={<WithCards view={(s) => <BattleDemo cards={s?.byRarity ?? null} />} />}
         />
@@ -241,7 +241,10 @@ export default function HomePage() {
           inv
           head={<SecHead icon={Castle} eyebrow="Guildes" title="Rejoins une guilde">Un chat, de l&apos;entraide entre membres et un classement des guildes qui repart chaque lundi.</SecHead>}
           items={[
-            [Gift, 'soft', rule('L\'entraide', '\u00a0: demande une carte, un membre te la donne.')],
+            [Gift, 'soft', <WithRules key="d" view={(r) => {
+              const d = r?.config.guild.donations_per_day
+              return rule('L\'entraide', `\u00a0: demande une carte, un membre te la donne${d ? `, jusqu'à ${formatInt(d)} ${plural(d, 'don')} par jour` : ''}.`)
+            }} />],
             [Medal, 'soft', rule('Le classement de la semaine', '\u00a0: tes batailles gagnées font monter ta guilde.')],
           ]}
           demo={<WithCards view={(s) => <GuildDemo cards={s?.byRarity ?? null} />} />}
@@ -250,9 +253,9 @@ export default function HomePage() {
         <section className="py-16 max-md:py-10">
           <div className={pubIn}>
             <SecHead icon={Trophy} eyebrow="Progresser" title="Succès et classements" center>
-              Des succès à décrocher, un classement des joueurs et celui des guildes, chaque semaine.
+              <WithRules view={(r) => `${r ? formatInt(r.achievements) : 'Des'} succès à décrocher, un classement des joueurs et celui des guildes, chaque semaine.`} />
             </SecHead>
-            <ProgressDemo />
+            <WithRules view={(r) => <ProgressDemo demo={r?.demo ?? null} />} />
           </div>
         </section>
 
@@ -265,7 +268,8 @@ export default function HomePage() {
               <div className="grid justify-items-start gap-3.5">
                 <h2 className="text-[40px] leading-[1.08] font-extrabold tracking-[-0.015em] text-balance max-md:text-[28px]">{'Ton premier paquet t\'attend'}</h2>
                 <p className="max-w-[520px] text-base leading-[1.55] text-[var(--color-foreground)]/70 max-md:text-[15px]">
-                  Crée ton compte et ouvre tes premières cartes. Ensuite, un paquet gratuit se recharge régulièrement, même quand tu n&apos;es pas là.
+                  <WithRules view={(r) => `Crée ton compte et ouvre tes premières cartes. Ensuite, un paquet gratuit se recharge ${recharge(r)}${
+                    r ? `, jusqu'à ${formatInt(r.config.pack_cap_default)} en réserve` : ''}, même quand tu n'es pas là.`} />
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-x-[22px] gap-y-3 max-md:mt-0">
                   <Link href="/signup" className={`${play} max-md:hidden`}>Créer un compte</Link>
