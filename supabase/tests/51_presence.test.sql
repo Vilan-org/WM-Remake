@@ -1,8 +1,9 @@
 -- Présence en ligne (2500_wm_presence.sql, M6c Task 26, O8, V9) : last_seen_at posé par access_seen au plus une fois toutes les 5 min ;
--- montrée (wm.presence : last_seen_at et online) aux amis (friendship_json acceptée), aux membres de sa guilde (guild_members, online_count
--- de guild_get) et sur un profil entier lu par un ami ou un membre de sa guilde (profile_get), jamais à un inconnu, sur un profil privé
--- réduit ou à soi ; « Masquer ma présence » (wm.user_prefs.hide_presence : get_prefs, set_pref) ; effacement G1 et garde-fou de
--- check_invariants. Une seule transaction pour tout le fichier (now() figé).
+-- montrée (wm.presence : last_seen_at et online) aux amis (friendship_json acceptée), aux membres de sa guilde quand le profil est public
+-- (guild_members, online_count de guild_get) et sur le profil d'un ami ou d'un membre public de sa guilde (profile_get) : wm.presence_seen_by ;
+-- jamais à un inconnu, à un non-ami sur un profil privé ou à soi sur son profil ; « Masquer ma présence » (wm.user_prefs.hide_presence :
+-- get_prefs, set_pref) ; effacement G1 (et pierres tombales d'avant 2500) et garde-fou de check_invariants. Une seule transaction pour tout
+-- le fichier (now() figé).
 
 create function pg_temp.err(p_sql text) returns jsonb language plpgsql as $$
 declare d text; begin
@@ -39,11 +40,11 @@ select pg_temp.inv('début de 51');
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2500_wm_presence.sql
 do $$ declare fs text[] := array['access_seen', 'check_invariants', 'friendship_json', 'get_prefs', 'guild_get', 'guild_members',
-  'presence', 'presence_forget', 'profile_get', 'set_pref']; begin
+  'presence', 'presence_forget', 'presence_seen_by', 'profile_get', 'set_pref']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname = any (fs) and proconfig = array['search_path=""'])
     = array['access_seen:t:v', 'check_invariants:t:v', 'friendship_json:t:s', 'get_prefs:t:v', 'guild_get:t:s', 'guild_members:t:s',
-      'presence:t:s', 'presence_forget:t:v', 'profile_get:t:s', 'set_pref:t:v'], 'réglages des fonctions';
+      'presence:t:s', 'presence_forget:t:v', 'presence_seen_by:t:s', 'profile_get:t:s', 'set_pref:t:v'], 'réglages des fonctions';
   assert not exists (select from pg_proc p where p.pronamespace = 'wm'::regnamespace and p.proname = any (fs)
     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))), 'droits';
   assert (select count(*) from pg_trigger where tgname = 'deleted_accounts_presence' and not tgisinternal) = 1, 'trigger G1';
@@ -71,18 +72,19 @@ do $$ declare u uuid := pg_temp.player('MoiO8'); s uuid := pg_temp.player('Suspe
 end $$;
 
 -- Joueurs de la visibilité : MoiO8 ; AmiO8 (ami) ; MasqueO8 (ami qui masque sa présence) ; DemandeO8 (demande en attente) ; MembreO8
--- (membre public de ma guilde, pas ami) ; PriveO8 (membre privé de ma guilde, pas ami) ; InconnuO8 (profil public, aucun lien).
+-- (membre public de ma guilde, pas ami) ; PriveO8 (membre privé de ma guilde, pas ami) ; AmiPriveO8 (membre privé de ma guilde, ami) ;
+-- InconnuO8 (profil public, aucun lien).
 do $$ declare me uuid := pg_temp.id('MoiO8'); g uuid; n text; begin
-  foreach n in array array['AmiO8', 'MasqueO8', 'DemandeO8', 'MembreO8', 'PriveO8', 'InconnuO8'] loop
+  foreach n in array array['AmiO8', 'MasqueO8', 'DemandeO8', 'MembreO8', 'PriveO8', 'AmiPriveO8', 'InconnuO8'] loop
     perform pg_temp.player(n);
     perform pg_temp.seen(n, interval '1 minute');
   end loop;
-  update public.profiles set is_public = false where username = 'PriveO8';
+  update public.profiles set is_public = false where username in ('PriveO8', 'AmiPriveO8');
   insert into public.friendships (requester_id, addressee_id, status) values (me, pg_temp.id('AmiO8'), 'accepted'),
-    (pg_temp.id('MasqueO8'), me, 'accepted'), (me, pg_temp.id('DemandeO8'), 'pending');
+    (pg_temp.id('MasqueO8'), me, 'accepted'), (me, pg_temp.id('DemandeO8'), 'pending'), (pg_temp.id('AmiPriveO8'), me, 'accepted');
   g := (wm.guild_create(me, 'Guilde O8') -> 'guild' ->> 'id')::uuid;
   insert into public.guild_members (guild_id, user_id, role) values (g, pg_temp.id('MembreO8'), 'member'), (g, pg_temp.id('PriveO8'), 'member'),
-    (g, pg_temp.id('MasqueO8'), 'member');
+    (g, pg_temp.id('MasqueO8'), 'member'), (g, pg_temp.id('AmiPriveO8'), 'member');
 end $$;
 
 -- Préférence : défaut faux ; set_pref la pose (liste blanche : hide_presence en plus de reduce_motion), réponse de get_prefs.
@@ -115,10 +117,10 @@ do $$ declare me uuid := pg_temp.id('MoiO8'); l jsonb; begin
   perform pg_temp.seen('AmiO8', interval '1 minute');
 end $$;
 
--- Profil (profile_get) : présence dans profile pour un ami et un membre public de ma guilde ; jamais pour soi, un inconnu au profil public,
--- un membre au profil privé (vue réduite), un ami qui la masque.
+-- Profil (profile_get) : présence dans profile pour un ami (au profil privé compris) et un membre public de ma guilde ; jamais pour soi, un
+-- inconnu au profil public, un membre au profil privé non ami (vue réduite), un ami qui la masque.
 do $$ declare me uuid := pg_temp.id('MoiO8'); n text; begin
-  foreach n in array array['AmiO8', 'MembreO8'] loop
+  foreach n in array array['AmiO8', 'AmiPriveO8', 'MembreO8'] loop
     assert wm.profile_get(me, n) -> 'profile' @> jsonb_build_object('last_seen_at', now() - interval '1 minute', 'online', true), n;
   end loop;
   foreach n in array array['MoiO8', 'InconnuO8', 'PriveO8', 'MasqueO8', 'DemandeO8'] loop
@@ -129,23 +131,26 @@ do $$ declare me uuid := pg_temp.id('MoiO8'); n text; begin
   assert not (wm.profile_get(pg_temp.id('InconnuO8'), 'MoiO8') -> 'profile') ?| array['last_seen_at', 'online'], 'inconnu → moi';
 end $$;
 
--- Guilde : chaque membre porte sa présence (soi compris), sauf qui la masque ; online_count de guild_get compte les membres en ligne qui ne
--- la masquent pas (moi, MembreO8, PriveO8 : 3 ; MasqueO8 en ligne mais masqué).
+-- Guilde : chaque membre porte sa présence (soi compris), sauf qui la masque et un membre au profil privé qui n'est pas mon ami (V9) ;
+-- online_count de guild_get compte les membres en ligne dont je vois la présence (moi, MembreO8, AmiPriveO8 : 3 ; MasqueO8 masqué et PriveO8
+-- privé non ami, en ligne tous les deux, ne comptent pas).
 do $$ declare me uuid := pg_temp.id('MoiO8'); m jsonb := wm.guild_members(me) -> 'members'; begin
   assert (select jsonb_object_agg(x ->> 'username', jsonb_build_object('online', x -> 'online', 'last_seen_at', x -> 'last_seen_at'))
     from jsonb_array_elements(m) x) = jsonb_build_object(
       'MoiO8', jsonb_build_object('online', true, 'last_seen_at', now()),
       'MembreO8', jsonb_build_object('online', true, 'last_seen_at', now() - interval '1 minute'),
-      'PriveO8', jsonb_build_object('online', true, 'last_seen_at', now() - interval '1 minute'),
+      'PriveO8', jsonb_build_object('online', null, 'last_seen_at', null),
+      'AmiPriveO8', jsonb_build_object('online', true, 'last_seen_at', now() - interval '1 minute'),
       'MasqueO8', jsonb_build_object('online', null, 'last_seen_at', null)), 'membres : ' || m::text;
   assert wm.guild_get(me) -> 'online_count' = '3', 'en ligne : ' || (wm.guild_get(me) -> 'online_count')::text;
-  perform pg_temp.seen('PriveO8', interval '2 hours');
+  perform pg_temp.seen('AmiPriveO8', interval '2 hours');
   assert wm.guild_get(me) -> 'online_count' = '2', 'un de moins';
   assert wm.guild_get(pg_temp.id('InconnuO8')) -> 'online_count' = '0', 'sans guilde : 0';
 end $$;
 
 -- Suppression du compte (G1) : last_seen_at effacé par le trigger, préférence partie avec wm.user_prefs ; garde-fou de check_invariants
--- pour une présence écrite après la pierre tombale ; access_seen refuse ensuite le compte sans rien écrire.
+-- pour une présence gardée par la pierre tombale, effacée par 2500 rejouée (pierres tombales d'avant 2500) ; access_seen refuse ensuite le
+-- compte sans rien écrire.
 do $$ declare u uuid := pg_temp.id('InconnuO8'); x jsonb; begin
   perform wm.set_pref(u, 'hide_presence', true);
   x := wm.account_export(u);
@@ -157,7 +162,8 @@ do $$ declare u uuid := pg_temp.id('InconnuO8'); x jsonb; begin
   update public.profiles set last_seen_at = now() where id = u;
   assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', u, 'problem', 'last_seen')),
     wm.check_invariants()::text;
-  update public.profiles set last_seen_at = null where id = u;
 end $$;
+\ir ../migrations/2500_wm_presence.sql
+select pg_temp.inv('2500 rejouée sur une pierre tombale datée');
 
 select pg_temp.inv('fin de 51');

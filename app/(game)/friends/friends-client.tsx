@@ -569,7 +569,8 @@ function Section({ part, title, icon: Icon, empty, rows, groups, head, children 
           {head}
         </div>
       ) : (
-        <h2 className="sr-only">{title}</h2>
+        // Lu seul au-dessus des sur-titres de ses groupes ; visible (M .sous) sur la liste vide, qui n'en a pas.
+        <h2 className={rows.length ? 'sr-only' : 'eyebrow mb-1'}>{title}</h2>
       )}
       {rows.length ? (
         (groups ?? [rows]).map((list, j) => list.length > 0 && (

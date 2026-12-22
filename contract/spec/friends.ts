@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, giveCards, hidePresence, idem, Iso, lastSeen, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
+import { api, failed, giveCards, hidePresence, idem, Iso, lastSeen, makePrivate, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 
 // Formes strictes (comme trades.ts et notifications.ts) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
 // Joueur de wm.friend_search et des deux côtés de wm.friendship_json (R§3.7).
@@ -67,7 +67,7 @@ export const friendsList: RouteSpec = {
       run: async (env) => {
         const [me, friend, shy, open] = Array.from({ length: 4 }, () => player(env))
         sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: friend.uid })
-        sql(env, `update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
+        makePrivate(db(env), shy.uid)
         const g = sql(env, `select wm.guild_create(:'u', 'O9 ' || substr(gen_random_uuid()::text, 1, 8)) -> 'guild' ->> 'id'`, { u: friend.uid })
         const name = sql(env, `select name from public.guilds where id = :'g'`, { g })
         befriend(env, friend.uid, me.uid)

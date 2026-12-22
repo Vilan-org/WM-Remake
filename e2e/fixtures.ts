@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Backend } from '../contract/harness.ts'
-import { authCookie, giveCards, hidePresence as hide, makeUser, psql, seenAgo as seen } from '../contract/users.ts'
+import { authCookie, giveCards, hidePresence as hide, makePrivate as privateOf, makeUser, psql, seenAgo as seen } from '../contract/users.ts'
 
 type User = ReturnType<typeof makeUser>
 
 // Écrit par contract/serve.ts au démarrage du banc.
 const backend = () => JSON.parse(readFileSync(new URL('../.cache/backend.json', import.meta.url), 'utf8')) as Omit<Backend, 'stop'>
 
-// Présence (2500, O8) : dernière visite il y a `ago` (intervalle SQL : « 2 hours ») ; « Masquer ma présence » cochée.
+// Présence (2500, O8) : dernière visite il y a `ago` (intervalle SQL : « 2 hours ») ; « Masquer ma présence » cochée ; profil privé.
 export const seenAgo = (u: Pick<User, 'uid'>, ago: string): string => seen(backend().databaseUrl, u.uid, ago)
 export const hidePresence = (u: Pick<User, 'uid'>): string => hide(backend().databaseUrl, u.uid)
+export const makePrivate = (u: Pick<User, 'uid'>): string => privateOf(backend().databaseUrl, u.uid)
 
 // Joueur neuf, confirmé et sans mot de passe, sans session dans le navigateur.
 export const makePlayer = (opts?: Parameters<typeof makeUser>[1]): User => makeUser(backend().databaseUrl, opts)

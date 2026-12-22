@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, created, failed, giveCards, hidePresence, idem, Iso, lastSeen, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
+import { api, created, failed, giveCards, hidePresence, idem, Iso, lastSeen, makePrivate, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (comme battles.ts) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
@@ -277,20 +277,28 @@ export const guilds: RouteSpec[] = [
       },
     },
     {
-      name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque → aucune clé ; GET / → online_count = membres '
-        + 'en ligne non masqués',
+      name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque, un membre privé non ami → aucune clé ; '
+        + 'GET / → online_count = membres en ligne dont la présence est montrée ; ami, le membre privé → présence et compté (V9)',
       run: async (env) => {
-        const { leader, rest: [a, b] } = guildOf(env, 2)
+        const { leader, rest: [a, b, c] } = guildOf(env, 3)
         seenAgo(db(env), leader.uid, '2 hours')
-        seenAgo(db(env), b.uid, '0 seconds')
+        for (const u of [b, c]) seenAgo(db(env), u.uid, '0 seconds')
         hidePresence(db(env), b.uid)
-        const { members } = await ok(await get(env, '/members', a.uid), Members)
-        const by = (uid: string) => members.find((m) => m.user_id === uid)!
+        makePrivate(db(env), c.uid)
+        const members = async () => (await ok(await get(env, '/members', a.uid), Members)).members
+        const none = (m: object) => assert.ok(!('online' in m) && !('last_seen_at' in m), JSON.stringify(m))
+        const by = (list: z.infer<typeof Member>[], uid: string) => list.find((m) => m.user_id === uid)!
         const seen = (uid: string) => lastSeen(db(env), uid)
-        assert.deepEqual([by(leader.uid).online, by(leader.uid).last_seen_at, by(a.uid).online, by(a.uid).last_seen_at],
+        let list = await members()
+        assert.deepEqual([by(list, leader.uid).online, by(list, leader.uid).last_seen_at, by(list, a.uid).online, by(list, a.uid).last_seen_at],
           [false, seen(leader.uid), true, seen(a.uid)])
-        assert.ok(!('online' in by(b.uid)) && !('last_seen_at' in by(b.uid)), JSON.stringify(by(b.uid)))
+        none(by(list, b.uid))
+        none(by(list, c.uid))
         assert.equal((await ok(await get(env, '', a.uid), State)).online_count, 1)
+        befriend(env, a.uid, c.uid)
+        list = await members()
+        assert.deepEqual([by(list, c.uid).online, by(list, c.uid).last_seen_at], [true, seen(c.uid)])
+        assert.equal((await ok(await get(env, '', a.uid), State)).online_count, 2)
       },
     },
     {

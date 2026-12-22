@@ -54,6 +54,9 @@ export const seenAgo = (databaseUrl: string, uid: string, ago: string): string =
 export const lastSeen = (databaseUrl: string, uid: string): string =>
   psql(databaseUrl, `select to_json(last_seen_at) #>> '{}' from public.profiles where id = :'uid'`, { uid })
 export const hidePresence = (databaseUrl: string, uid: string): string => psql(databaseUrl, `select wm.set_pref(:'uid', 'hide_presence', true)`, { uid })
+// Profil privé (réservé à ses amis).
+export const makePrivate = (databaseUrl: string, uid: string): string =>
+  psql(databaseUrl, `update public.profiles set is_public = false where id = :'uid'`, { uid })
 
 // Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions).
 export function api(

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, idem, Iso, lastSeen, makeUser, noSession, ok, psql, Rarity, refused, Seen, seenAgo, send, Tags } from '../users.ts'
+import { api, failed, idem, Iso, lastSeen, makePrivate, makeUser, noSession, ok, psql, Rarity, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (B2) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual. pro et guild du profil entier et
@@ -144,7 +144,7 @@ select :'u', id, now() - row_number() over (order by sort_order, id) * interval 
         const none = (p: object) => assert.ok(!('online' in p) && !('last_seen_at' in p), JSON.stringify(p))
         none((await ok(await api(env, at(mate.username), { uid: player(env).uid }), ProfileResponse)).profile)
         none((await ok(await api(env, at(me.username), { uid: me.uid }), ProfileResponse)).profile)
-        sql(env, `update public.profiles set is_public = false where id = :'u'`, { u: mate.uid })
+        makePrivate(db(env), mate.uid)
         none((await ok(await api(env, at(mate.username), { uid: me.uid }), ReducedResponse)).profile)
       },
     },

@@ -1,25 +1,27 @@
 -- ADDITIVE : présence en ligne du M6c (Task 26, O8, V9) — last_seen_at posé au plus une fois toutes les 5 min par wm.access_seen (contrôle
 -- des lectures connectées de route(), lib/access.ts) ; montrée (wm.presence : last_seen_at et online, en ligne = vu depuis moins de
--- 10 min) aux amis (friendship_json, amitié acceptée), aux membres de sa guilde (guild_members, online_count de guild_get) et sur un
--- profil entier lu par un ami ou un membre de sa guilde (profile_get) ; jamais à un inconnu, sur un profil privé lu en vue réduite, ni à
--- soi sur son profil ; « Masquer ma présence » (wm.user_prefs.hide_presence, lue par get_prefs, écrite par set_pref) ; effacement G1
--- (trigger) ; check_invariants : présence gardée par une pierre tombale.
+-- 10 min) aux amis (friendship_json, amitié acceptée), aux membres de sa guilde quand son profil est public (guild_members, online_count de
+-- guild_get) et sur le profil d'un ami ou d'un membre public de sa guilde (profile_get) : wm.presence_seen_by ; jamais à un inconnu, sur
+-- un profil privé hors amis, ni à soi sur son profil ; « Masquer ma présence » (wm.user_prefs.hide_presence, lue par get_prefs, écrite par
+-- set_pref) ; effacement G1 (trigger, et pierres tombales d'avant 2500) ; check_invariants : présence gardée par une pierre tombale.
 -- Effet sur les règles du jeu : aucun (une date de passage, des lectures, une préférence). Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
 -- « Masquer ma présence » (/settings) : défaut faux (V9), la présence est montrée aux amis et à la guilde.
 alter table wm.user_prefs add column if not exists hide_presence boolean not null default false;
 
--- Contrôle des lectures connectées (access_check, rendu tel quel : 401, 403) puis passage du joueur : last_seen_at relevé au plus une fois
+-- Passage du joueur puis contrôle des lectures connectées (access_check, rendu tel quel : 401, 403) : last_seen_at relevé au plus une fois
 -- toutes les 5 min (une écriture par joueur actif, idempotente par nature : sans idem_claim ni actor). SKIP LOCKED : un profil tenu par une
 -- écriture en cours n'attend pas, le passage suivant le relèvera. access_check reste stable (37_moderation) : la lecture qui écrit est ici.
+-- Écrire d'abord : un refus annule l'écriture, et une suppression du compte validée entre les deux serait lue par access_check (instantané
+-- de sa commande) au lieu de laisser une date à la pierre tombale ; une suppression qui commence après attend le verrou de la ligne.
 create or replace function wm.access_seen(p_uid uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
-  perform wm.access_check(p_uid);
   update public.profiles set last_seen_at = now()
   where id = (select id from public.profiles where id = p_uid and (last_seen_at is null or last_seen_at <= now() - interval '5 minutes')
     for no key update skip locked);
+  perform wm.access_check(p_uid);
   return '{"ok": true}'::jsonb;
 end $$;
 
@@ -31,6 +33,13 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   select case when p_shown and not coalesce((select u.hide_presence from wm.user_prefs u where u.user_id = p.id), false)
     then jsonb_build_object('last_seen_at', p.last_seen_at, 'online', coalesce(p.last_seen_at > now() - interval '10 minutes', false))
     else '{}' end
+$$;
+
+-- Qui voit la présence de p (V9) : soi, un ami, ou un membre de sa guilde quand le profil de p est public ; jamais un inconnu, ni un non-ami
+-- sur un profil privé. Écrite une fois : membres et online_count de la guilde, profil.
+create or replace function wm.presence_seen_by(p_uid uuid, p public.profiles)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select p.id = p_uid or (p.is_public and wm.guild_of(p_uid) = wm.guild_of(p.id)) or wm.are_friends(p_uid, p.id)
 $$;
 
 -- G1 (M6a) : la pierre tombale garde sa ligne profiles ; la date du dernier passage du joueur est effacée avec ses autres données
@@ -45,6 +54,9 @@ end $$;
 
 create or replace trigger deleted_accounts_presence after insert on wm.deleted_accounts
   for each row execute function wm.presence_forget();
+
+-- Pierres tombales d'avant 2500 (last_seen_at du miroir ou de l'import) : date effacée une fois, comme le trigger le fait depuis.
+update public.profiles p set last_seen_at = null from wm.deleted_accounts d where d.user_id = p.id and p.last_seen_at is not null;
 
 -- Redéfinie de 2480 : même signature, même corps et même réponse qu'en 2480 (non encore déployée, livrée avec elle), plus la présence
 -- de chaque joueur d'une amitié acceptée (wm.presence ; aucune clé pour une demande en attente).
@@ -61,7 +73,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Redéfinie de 2480 : même signature, même corps et même réponse qu'en 2480 (non encore déployée, livrée avec elle), plus online_count :
--- les membres de sa guilde en ligne qui ne masquent pas leur présence, soi compris (« 7 en ligne » du chat de /guild ; 0 sans guilde).
+-- les membres de sa guilde en ligne dont il voit la présence (wm.presence_seen_by : soi, un ami, un profil public) et qui ne la masquent pas
+-- (« 7 en ligne » du chat de /guild ; 0 sans guilde).
 -- À chaque invitation, l'avatar de l'invitant, les membres de la guilde et son rang de la semaine (nul si elle n'a pas marqué) ; et week_members :
 -- les cinq membres de sa guilde qui ont le plus de points cette semaine (points > 0), et sa propre ligne (M guilde, « Cette semaine »).
 create or replace function wm.guild_get(p_uid uuid)
@@ -91,11 +104,11 @@ returns jsonb language sql stable security definer set search_path = '' as $$
         where me.user_id = p_uid) x
       where (x.points > 0 and x.n <= 5) or x.user_id = p_uid), '[]'),
     'online_count', (select count(*) from public.guild_members me join public.guild_members o on o.guild_id = me.guild_id
-      join public.profiles p on p.id = o.user_id where me.user_id = p_uid and (wm.presence(p, true) ->> 'online')::boolean))
+      join public.profiles p on p.id = o.user_id where me.user_id = p_uid and (wm.presence(p, wm.presence_seen_by(p_uid, p)) ->> 'online')::boolean))
 $$;
 
 -- Redéfinie de 2480 : même signature, même corps et même réponse qu'en 2480 (non encore déployée, livrée avec elle), plus la présence
--- de chaque membre (wm.presence : ils sont tous de sa guilde, soi compris).
+-- de chaque membre qu'il voit (wm.presence_seen_by : soi, un ami, un profil public ; jamais un membre privé non ami).
 -- Par membre, son avatar, pro et guild (wm.player_tags), son rang et ses victoires, W des ventes et points de la semaine (wm.guild_week_members),
 -- et son karma (dons faits, la métrique guild_donations des succès). Ordre inchangé : le chef d'abord (le héros de /guild le lit en tête).
 create or replace function wm.guild_members(p_uid uuid, p_limit int default null, p_offset int default 0)
@@ -120,7 +133,7 @@ begin
     coalesce(max(r.n), 0) > v_lim
   into v_members, v_more
   from (select s.*, row_number() over (order by (s.role = 'leader') desc, s.joined_at, s.user_id) n
-    from (select m.user_id, m.role, m.joined_at, p.username, p.avatar_url, wm.player_tags(p, true) tags, wm.presence(p, true) seen, w.rnk,
+    from (select m.user_id, m.role, m.joined_at, p.username, p.avatar_url, wm.player_tags(p, true) tags, wm.presence(p, wm.presence_seen_by(p_uid, p)) seen, w.rnk,
         w.wins, w.wb, w.points
       from public.guild_members m join public.profiles p on p.id = m.user_id join wm.guild_week_members(g) w on w.user_id = m.user_id
       where m.guild_id = g order by (m.role = 'leader') desc, m.joined_at, m.user_id limit v_lim + 1 offset v_off) s) r;
@@ -128,7 +141,7 @@ begin
 end $$;
 
 -- Redéfinie de 2490 : même signature, même corps et même réponse qu'en 2490 (non encore déployée, livrée avec elle), plus la présence
--- dans profile (wm.presence) pour un profil entier lu par un ami ou un membre de sa guilde, jamais par soi ni sur une vue réduite (V9).
+-- dans profile (wm.presence) pour le profil d'un ami ou d'un membre public de sa guilde (wm.presence_seen_by), jamais pour soi (V9).
 -- Pour une vue entière (soi, un ami, un profil public ; rien d'autre qu'une clé nulle sinon) : stats (cartes et cartes différentes, paquets ouverts,
 -- batailles gagnées et jouées, ventes, échanges, enchères remportées : les métriques des succès, wm.achievement_value, et
 -- user_stats.packs_opened), rank (rang au classement des victoires de la semaine, celui de leaderboard_me : nul hors classement) et
@@ -140,7 +153,6 @@ declare
   p public.profiles;
   v_friend boolean;
   v_full boolean;
-  v_seen boolean;
 begin
   select * into p from public.profiles where lower(username) = lower(p_username);
   if not found then
@@ -148,9 +160,7 @@ begin
   end if;
   v_friend := wm.are_friends(p_uid, p.id);
   v_full := p.id = p_uid or v_friend or p.is_public;
-  v_seen := p.id <> p_uid and v_full and (v_friend or exists (select from public.guild_members a join public.guild_members b on b.guild_id = a.guild_id
-    where a.user_id = p_uid and b.user_id = p.id));
-  return jsonb_build_object('profile', wm.profile_json(p, v_full) || wm.presence(p, v_seen), 'isOwn', p.id = p_uid, 'isFriend', v_friend,
+  return jsonb_build_object('profile', wm.profile_json(p, v_full) || wm.presence(p, p.id <> p_uid and wm.presence_seen_by(p_uid, p)), 'isOwn', p.id = p_uid, 'isFriend', v_friend,
     'friendship', (select jsonb_build_object('id', f.id, 'status', f.status, 'requester_id', f.requester_id, 'created_at', f.created_at)
       from public.friendships f
       where least(f.requester_id, f.addressee_id) = least(p_uid, p.id) and greatest(f.requester_id, f.addressee_id) = greatest(p_uid, p.id)),

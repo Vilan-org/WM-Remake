@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makeStaff, noSideScroll, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makePrivate, makeStaff, noSideScroll, sql, test } from './fixtures'
 import { stubPush } from './push-stub'
 
 type Known = { rule: string; selector: string }
@@ -539,7 +539,7 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
   try {
     befriend(me, friend)
     sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', 0, :'copy')`, { uid: friend.uid, copy: imageCopy(friend) })
-    sql(`update public.profiles set is_public = false where id = :'uid'`, { uid: hidden.uid })
+    makePrivate(hidden)
     // Statistiques et succès récents de l'ami (O10, Task 25).
     sql(`insert into public.user_achievements (user_id, achievement_id) values (:'uid', md5('wm-ach:first_c')::uuid)`, { uid: friend.uid })
     for (const u of [me, friend, hidden]) {

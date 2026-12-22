@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused, Tags } from '../users.ts'
+import { api, giveCards, Iso, makePrivate, makeUser, noSession, ok, psql, refused, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 import { guildWith } from './guilds.ts'
 
@@ -122,7 +122,7 @@ export const leaderboards: RouteSpec[] = [
         run: async (env) => {
           const [open, shy, loser] = [1, 2, 3].map(() => makeUser(env.backend.databaseUrl))
           sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: open.uid })
-          sql(env, `update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
+          makePrivate(env.backend.databaseUrl, shy.uid)
           const g = guildWith(env, open.uid)
           won(env, open.uid, loser.uid)
           won(env, shy.uid, loser.uid)

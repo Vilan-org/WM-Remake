@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { befriend, expect, giveCopies, hidePresence, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test } from './fixtures'
+import { befriend, expect, giveCopies, hidePresence, hydrated, makeGuild, makePlayer, makePrivate, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés et échanges suivent en cascade).
 const trash: string[] = []
@@ -102,6 +102,8 @@ test('h1 « Amis », #friend-list-search rendu une seule fois, onglets « Mes am
   await expect(tab(page, 'Mes amis')).toHaveAttribute('aria-selected', 'true')
   // Sections h2 gardées dans les panneaux : « Amis » sous « Mes amis », les deux autres sous « Demandes ».
   await expect(section(page, 'Amis')).toContainText(NO_FRIENDS)
+  // Liste vide : le titre « Amis » visible (sur-titre), lu seul seulement au-dessus des groupes « En ligne » et « Hors ligne ».
+  expect((await section(page, 'Amis').getByRole('heading', { level: 2 }).boundingBox())!.height).toBeGreaterThan(1)
   await expect(section(page, 'Demandes reçues')).toHaveCount(0)
   await tab(page, 'Demandes').click()
   await expect(section(page, 'Demandes reçues')).toContainText('Aucune demande reçue.')
@@ -125,7 +127,7 @@ test('PRO et guilde des joueurs (O9) : un ami PRO dans une guilde → la pastill
   const me = await login()
   trash.push(me.uid)
   const [friend, shy] = [player({ pro: true }), player({ pro: true })]
-  sql(`update public.profiles set is_public = false where id = :'u'`, { u: shy.uid })
+  makePrivate(shy)
   befriend(friend, me)
   ask(shy, me)
   const [g, h] = [`Guilde ${randomUUID().slice(0, 8)}`, `Guilde ${randomUUID().slice(0, 8)}`]

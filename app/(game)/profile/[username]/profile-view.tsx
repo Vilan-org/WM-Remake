@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRightLeft, Check, Flag, Hourglass, Lock, Medal, MessageCircle, Pencil, Search, Sparkles, Swords, TrendingUp, Trophy, UserPlus, Users, X } from 'lucide-react'
+import { ArrowRightLeft, Check, Clock, Flag, Hourglass, Lock, Medal, MessageCircle, Pencil, Search, Sparkles, Swords, TrendingUp, Trophy, UserPlus, Users, X } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
@@ -29,6 +29,7 @@ import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatAgo, formatInt, ordinal, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS, sentSince } from '@/lib/friends'
+import { seenText } from '@/lib/presence'
 import { profileStatsOf, rarityCountsOf, type RarityCounts } from '@/lib/reads'
 
 const entry = navEntry('/profile')
@@ -256,8 +257,9 @@ export function ProfileView() {
             since={shown ? p.created_at : undefined}
             meta={shown ? (
               <>
-                {/* Présence (M profil d'un ami : « En ligne » en tête de la méta), servie aux amis et à la guilde seulement. */}
-                {seenLine(p)}
+                {/* Présence (M profil d'un ami : « ● En ligne » en tête de la méta, le point pour icône ; « Vu il y a 2 h » avec l'horloge, comme
+                    les autres éléments), servie aux amis et à la guilde seulement. */}
+                {p.online ? seenLine(p) : seenText(p) && <MetaItem icon={Clock}>{seenText(p)}</MetaItem>}
                 <GuildMeta guild={p.guild} />
                 {/* Rang au classement des victoires de la semaine (M « 7ᵉ au classement »), rien hors classement. */}
                 {view.rank ? <MetaItem icon={Medal}>{`${ordinal(view.rank)} au classement`}</MetaItem> : null}

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
-  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test, titleOf,
-  toasts,
+  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test,
+  titleOf, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -40,7 +40,6 @@ const showcase = (u: User, copy: string, position = 0) =>
 // Demande en attente de `from` vers `to`, posée par SQL.
 const ask = (from: User, to: User) =>
   sql(`insert into public.friendships (requester_id, addressee_id) values (:'r', :'a')`, { r: from.uid, a: to.uid })
-const hide = (u: User) => sql(`update public.profiles set is_public = false where id = :'uid'`, { uid: u.uid })
 const reportOf = (from: User, to: User) => sql(`select coalesce(string_agg(reason || ':' || coalesce(details, '<null>'), ','), '')
 from public.reports where reporter_id = :'f' and reported_user_id = :'t'`, { f: from.uid, t: to.uid })
 const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
@@ -70,7 +69,7 @@ test('soi : h1 = son pseudo, « Membre depuis <mois année> », « Modifier mon 
 test('PRO et guilde (O9) : un profil public PRO dans une guilde → la pastille PRO à côté du pseudo et sa guilde dans la méta ; sans guilde → « Sans guilde » ; un profil privé lu par un inconnu → ni l\'une ni l\'autre', async ({ page, login }) => {
   await viewer(login)
   const [owner, loner, shy] = [player({ pro: true }), player(), player({ pro: true })]
-  hide(shy)
+  makePrivate(shy)
   const name = `Guilde ${randomUUID().slice(0, 8)}`
   const guild = makeGuild(owner, [], name)
   try {
@@ -221,7 +220,7 @@ test('profil passé privé après sa lecture : l\'onglet « Collection » (403) 
   giveCopies(owner, 'C')
   await open(page, owner.username)
   await expect(tabs(page)).toBeVisible()
-  hide(owner)
+  makePrivate(owner)
   await tabs(page).getByRole('tab', { name: 'Collection' }).click()
   await expect(page.getByText('Ce profil est réservé aux amis.', { exact: true })).toBeVisible()
   await expect(tabs(page)).toHaveCount(0)
@@ -256,7 +255,7 @@ test('« Réessayer » de la vitrine pendant la relecture qui suit « Ajouter en
 test('inconnu privé : « Ce profil est réservé aux amis. », aucun onglet, ni vitrine ni collection lues ; « Ajouter en ami »', async ({ page, login }) => {
   await viewer(login)
   const owner = player()
-  hide(owner)
+  makePrivate(owner)
   const reads: string[] = []
   page.on('request', (r) => {
     const path = new URL(r.url()).pathname
@@ -278,7 +277,7 @@ test('inconnu privé : « Ce profil est réservé aux amis. », aucun onglet, ni
 test('demande reçue d\'un joueur au profil privé : aucun onglet ; « Accepter sa demande » → toast, les onglets et les raretés, le focus sur « Message »', async ({ page, login }) => {
   const me = await viewer(login)
   const other = player()
-  hide(other)
+  makePrivate(other)
   ask(other, me)
   await open(page, other.username)
   await expect(page.getByRole('tablist')).toHaveCount(0)
@@ -705,7 +704,7 @@ test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 
 for (const [state, setup, names] of [
   ['demande reçue', (me: User) => { const u = player({ username: longUsername() }); ask(u, me); return u.username }, ['Accepter sa demande', 'Refuser', 'Signaler']],
   ['demande envoyée', (me: User) => { const u = player({ username: longUsername() }); ask(me, u); return u.username }, ['Annuler la demande', 'Signaler']],
-  ['profil privé', () => { const u = player({ username: longUsername() }); hide(u); return u.username }, ['Ajouter en ami', 'Signaler']],
+  ['profil privé', () => { const u = player({ username: longUsername() }); makePrivate(u); return u.username }, ['Ajouter en ami', 'Signaler']],
   ['pseudo inconnu', () => longUsername(), ['Chercher un joueur']],
 ] as const) {
   test(`360 px, ${state}, pseudo de 24 caractères : aucun défilement horizontal ; ${names.join(', ')} ≥ 44 px`, async ({ page, login }) => {
@@ -1243,7 +1242,7 @@ where id in (md5('wm-ach:first_r')::uuid, md5('wm-ach:first_c')::uuid)`).split('
 test('profil privé d\'un autre : ni statistiques ni succès récents pour un inconnu (vue réduite, O10) ; devenu ami, les deux', async ({ page, login }) => {
   const me = await viewer(login)
   const owner = player()
-  hide(owner)
+  makePrivate(owner)
   sql(`insert into public.user_achievements (user_id, achievement_id) values (:'o', md5('wm-ach:first_c')::uuid)`, { o: owner.uid })
   await open(page, owner.username)
   await expect(page.getByText(/au classement$/)).toHaveCount(0)
@@ -1275,13 +1274,15 @@ test('présence (O8, V9) : « En ligne » en tête de la méta d\'un ami, « Vu 
   try {
     // Amis du chef par makeGuild : la vue d'un membre (et non d'un ami) se lit par une amitié retirée.
     sql(`delete from public.friendships where requester_id = :'m' and addressee_id in (:'a', :'b')`, { m: me.uid, a: mate.uid, b: shy.uid })
-    hide(shy)
+    makePrivate(shy)
     for (const u of [friend, shy, stranger]) seenAgo(u, '1 minute')
     seenAgo(mate, '2 hours')
     await open(page, friend.username)
     await expect(hero(page, friend).getByText('En ligne', { exact: true })).toBeVisible()
     await open(page, mate.username)
     await expect(hero(page, mate).getByText('Vu il y a 2 h', { exact: true })).toBeVisible()
+    // L'horloge des autres éléments de la méta ; « En ligne » a son point.
+    await expect(hero(page, mate).getByText('Vu il y a 2 h', { exact: true }).locator('svg')).toHaveCount(1)
     for (const u of [stranger, shy, me]) {
       await open(page, u.username)
       await expect(h1(page)).toHaveText(u.username)
