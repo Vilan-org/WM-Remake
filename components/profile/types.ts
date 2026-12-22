@@ -1,4 +1,3 @@
-import type { CardFace } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import type { RarityCode } from '@/lib/rarity'
 
@@ -18,7 +17,3 @@ export type CopyFace = { id: string; card: CatalogCard; count: number; is_shiny:
 
 // Emplacement de vitrine (B2) ; un emplacement vide n'a pas d'entrée.
 export type ShowcaseItem = { position: number; user_card_id: string; user_card: CopyFace }
-
-// La copie d'un autre ne porte que sa rareté figée (C11) : titre et stats restent ceux de la carte ; de même l'élément d'un échange (P2,
-// carte complète depuis 2450). Le faceOf de CardModal lit une copie à soi.
-export const copyFace = (c: { card: Omit<CardFace, 'rarity'>; snapshot_rarity: RarityCode }): CardFace => ({ ...c.card, rarity: c.snapshot_rarity })

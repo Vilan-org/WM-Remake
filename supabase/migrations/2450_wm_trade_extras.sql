@@ -40,9 +40,10 @@ begin
   return jsonb_build_object('trade', j || jsonb_build_object('items', (select coalesce(jsonb_agg(case when i ->> 'offered_by' = p_uid::text
       then i || jsonb_build_object('my_count', h.n + s.n, 'my_on_sale', s.n) else i end order by o), '[]')
     from jsonb_array_elements(j -> 'items') with ordinality e (i, o),
-      lateral (select coalesce(sum(uc.count), 0) n from public.user_cards uc where uc.user_id = p_uid and uc.card_id = (i ->> 'card_id')::uuid) h,
-      lateral (select count(*) n from public.auctions a where a.seller_id = p_uid and a.card_id = (i ->> 'card_id')::uuid
-        and a.status = 'active') s)));
+      lateral (select coalesce(sum(uc.count), 0) n from public.user_cards uc where i ->> 'offered_by' = p_uid::text and uc.user_id = p_uid
+        and uc.card_id = (i ->> 'card_id')::uuid) h,
+      lateral (select count(*) n from public.auctions a where i ->> 'offered_by' = p_uid::text and a.seller_id = p_uid
+        and a.card_id = (i ->> 'card_id')::uuid and a.status = 'active') s)));
 end $$;
 
 revoke all on schema wm from public, anon, authenticated;

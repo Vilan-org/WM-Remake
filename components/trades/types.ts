@@ -1,3 +1,4 @@
+import type { Player } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 
 // Objet Trade de wm.trade_json (P7, contract/spec/trades.ts) ; un pending échu arrive déjà en expired (P3).
@@ -22,7 +23,6 @@ export type TradeItem = {
   my_count?: number
   my_on_sale?: number
 }
-type Player = { id: string; username: string; avatar_url: string | null }
 
 export type Trade = {
   id: string

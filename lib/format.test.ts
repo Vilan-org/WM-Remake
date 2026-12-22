@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
-import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatGain, formatHm, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous } from './format'
+import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatGain, formatHm, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous, youHave } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
-  expect(formatInt(6974)).toBe('6 974')
-  expect(formatInt(1234567)).toBe('1 234 567')
+  expect(formatInt(6974)).toBe('6\u202f974')
+  expect(formatInt(1234567)).toBe('1\u202f234\u202f567')
   expect(formatInt(42)).toBe('42')
 })
 
@@ -118,8 +118,6 @@ test('frenchSpaces (V11) : espace normale devant ; ! ? → U+202F, devant : → 
   expect(frenchSpaces('12:30')).toBe('12:30')
   expect(frenchSpaces('Bravo!')).toBe('Bravo!') // aucune espace ajoutée
 })
-
-import { youHave } from './format'
 
 test('youHave : la seule copie dite, mes ventes en cours en plus, aucune ; milliers en espace fine', () => {
   expect([[1], [3], [1500], [3, 1], [1, 1], [0]].map(([n, s]) => youHave(n, s))).toEqual(['Tu en as 1\u00a0: ta seule copie', 'Tu en as 3',

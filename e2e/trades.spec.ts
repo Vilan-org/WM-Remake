@@ -581,6 +581,8 @@ test('O5 : vraies cartes (image, catégorie, ATK, DEF) au face-à-face et dans l
   const scene = page.getByRole('region', { name: 'Contenu de l\'offre' })
   await expect(scene.locator(`img[src="${avatar('ami')}"][alt=""]`)).toHaveCount(1)
   await expect(scene.locator(`img[src="${avatar('moi')}"][alt=""]`)).toHaveCount(1)
+  // Aparté « Avec X » : l'avatar de l'autre joueur, lu avec l'échange.
+  await expect(page.getByRole('region', { name: `Avec ${other.username}` }).locator(`img[src="${avatar('ami')}"][alt=""]`)).toHaveCount(1)
   for (const title of [theirTitle, myTitle]) {
     const card = scene.locator('div[class*="glow-"]').filter({ has: page.getByRole('heading', { name: title }) })
     await expect(card.locator(`img[src="${IMG}"]`)).toBeVisible()
@@ -1116,7 +1118,7 @@ test('pages (E15) et filtre : « Suivant » → la page 2 (12 par page), le choi
   await pager.getByRole('button', { name: 'Précédent' }).click()
   await expect(offer.getByRole('checkbox')).toHaveCount(12)
   await expect(offer.getByRole('checkbox').first()).toBeChecked()
-  // Le filtre garde une autre copie que celle choisie ; un titre du seed se termine par un numéro unique (contract/spec/collection.ts).
+  // Le filtre garde une autre copie que celle choisie ; un titre du catalogue d'essai se termine par un numéro unique (contract/spec/collection.ts).
   const picked = (await offer.getByRole('checkbox').first().getAttribute('aria-label'))!.replace('Donner ', '')
   const kept = titleOf(mine[0]) === picked ? mine[1] : mine[0]
   const filter = offer.getByRole('searchbox', { name: 'Filtrer mes cartes' })

@@ -54,6 +54,10 @@ type Props = {
 export const showsImage = (card: Pick<CardFace, 'image_url' | 'hide_image' | 'nsfw_image'>, hideSensitive: boolean): boolean =>
   !!card.image_url && !card.hide_image && !(card.nsfw_image && hideSensitive)
 
+// La copie d'un autre ne porte que sa rareté figée (C11) : titre et stats restent ceux de la carte ; de même l'élément d'un échange (P2,
+// carte complète depuis 2450). Le faceOf de CardModal lit une copie à soi.
+export const copyFace = (c: { card: Omit<CardFace, 'rarity'>; snapshot_rarity: RarityCode }): CardFace => ({ ...c.card, rarity: c.snapshot_rarity })
+
 // Carte d'une page connectée : préférence « Masquer les images sensibles » lue (usePrefs).
 export function Card(props: Props) {
   return <CardView {...props} hideSensitive={usePrefs().hideSensitive} />

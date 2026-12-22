@@ -1,5 +1,4 @@
-import { Card } from '@/components/card/Card'
-import { copyFace } from '@/components/profile/types'
+import { Card, copyFace } from '@/components/card/Card'
 import { rarityOf } from '@/lib/rarity'
 import { chipText, type TradeItem } from './types'
 

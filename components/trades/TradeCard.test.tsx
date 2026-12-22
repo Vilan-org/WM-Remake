@@ -7,7 +7,11 @@ import type { Trade, TradeItem, TradeStatus } from './types'
 const A = 'a1a1a1a1-0000-4000-8000-000000000001'
 const B = 'b2b2b2b2-0000-4000-8000-000000000002'
 const AT = '2026-09-20T12:00:00Z'
+// Préférences pilotées par le test (« Masquer les images sensibles »), comme dans Card.test.tsx.
+const prefs = vi.hoisted(() => ({ sounds: true, hideSensitive: true, ready: true }))
+vi.mock('@/lib/prefs', () => ({ usePrefs: () => prefs }))
 beforeEach(() => {
+  prefs.hideSensitive = true
   vi.useFakeTimers()
   vi.setSystemTime(Date.parse(AT) + 2 * 3_600_000)
 })
@@ -89,6 +93,13 @@ describe('TradeCard (DOM du contrat, R§6.8)', () => {
     expect(h.match(/<img [^>]*src="[^"]*"/g)).toEqual([expect.stringContaining('src="https://upload.wikimedia.org/x.jpg"')])
     // Phrasé seulement dans le bouton (MDN, button) : la vignette est faite de span.
     expect(inside(h)).not.toMatch(/<div\b/)
+  })
+
+  test('vignette d\'une image sensible (O5) : masquée sous « Masquer les images sensibles », montrée sinon', () => {
+    const nsfw = { ...base.items[0], card: { ...base.items[0].card, image_url: 'https://upload.wikimedia.org/x.jpg', nsfw_image: true } }
+    expect(html({ items: [nsfw] })).not.toContain('<img')
+    prefs.hideSensitive = false
+    expect(html({ items: [nsfw] })).toContain('src="https://upload.wikimedia.org/x.jpg"')
   })
 
   test('avatar de l\'initiateur à côté de « De Alice » (O5), décoratif ; l\'initiale sans image', () => {
