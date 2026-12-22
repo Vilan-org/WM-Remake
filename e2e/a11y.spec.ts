@@ -540,10 +540,13 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
     befriend(me, friend)
     sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', 0, :'copy')`, { uid: friend.uid, copy: imageCopy(friend) })
     sql(`update public.profiles set is_public = false where id = :'uid'`, { uid: hidden.uid })
+    // Statistiques et succès récents de l'ami (O10, Task 25).
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'uid', md5('wm-ach:first_c')::uuid)`, { uid: friend.uid })
     for (const u of [me, friend, hidden]) {
       await page.goto(`/profile/${encodeURIComponent(u.username)}`)
       await page.locator(READY['/profile/[username]']).waitFor()
       await expect(page.locator('main h1')).toHaveText(u.username)
+      if (u === friend) await expect(page.getByRole('region', { name: 'Succès récents' }).getByRole('listitem')).toHaveCount(1)
       await expectNoSeriousViolations(page)
     }
     await page.getByRole('button', { name: 'Signaler' }).click()
@@ -843,6 +846,19 @@ test('axe /settings : erreurs affichées (pseudo pris, mots de passe différents
   await expectNoSeriousViolations(page)
 })
 
+test('axe /settings : « Modifier » l\'adresse courriel ouvert, adresse saisie ; formulaire de contact rempli (O10)', async ({ page, login }) => {
+  await login()
+  await page.goto('/settings')
+  await page.locator(READY['/settings']).waitFor()
+  const account = page.getByRole('region', { name: 'Compte', exact: true })
+  await account.getByText('Modifier', { exact: true }).click()
+  await account.getByLabel('Nouvelle adresse courriel').fill('nouvelle@test.local')
+  const contact = page.getByRole('region', { name: 'Contact', exact: true })
+  await contact.getByLabel('Message').fill('Une question sur les enchères.')
+  await expect(account.getByRole('button', { name: 'Envoyer le lien de confirmation' })).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
 test('axe /settings : modale de suppression de compte ouverte', async ({ page, login }) => {
   await login()
   await page.goto('/settings')
@@ -978,11 +994,13 @@ values ('sub_bench_a11y' || :'h', :'u', 'cus_bench_a11y' || :'h', 'active', '202
   }
 })
 
-test('axe /admin (staff) : tuiles et listes Stripe (achat sur compte supprimé compris), ActionModal « Résilier » ouverte', async ({ page, context, baseURL }) => {
+test('axe /admin (staff) : tuiles et listes Stripe (achat sur compte supprimé compris), messages de contact, ActionModal « Résilier » ouverte', async ({ page, context, baseURL }) => {
   const u = makeStaff()
   const d = makePlayer()
+  const c = makePlayer()
   const h = randomUUID().replaceAll('-', '')
   try {
+    sql(`select wm.contact_send(:'c', 'bug', 'Une carte ne s''ouvre pas.')`, { c: c.uid })
     sql(`insert into wm.subscriptions (id, user_id, customer_id, status, event_created) values ('sub_bench_a11y' || :'h', :'u', 'cus_bench_a11y' || :'h', 'active', now());
 insert into wm.deleted_accounts (user_id, auth_done_at) values (:'u', now());
 insert into wm.stripe_disputes (id, charge_id, amount, currency, reason, status, created_at, event_created)
@@ -994,6 +1012,7 @@ insert into wm.purchases (session_id, user_id, item, amount, currency, wb, creat
     await page.locator(READY['/admin']).waitFor()
     await expect(page.getByRole('button', { name: /^Résilier/ }).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Paiements reçus après la suppression du compte' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Messages de contact', exact: true }).getByRole('listitem').filter({ hasText: c.username })).toBeVisible()
     await settled(page)
     await expectNoSeriousViolations(page)
     await page.getByRole('listitem').filter({ hasText: d.username }).getByRole('button', { name: /^Résilier/ }).click()
@@ -1002,6 +1021,6 @@ insert into wm.purchases (session_id, user_id, item, amount, currency, wb, creat
   } finally {
     sql(`delete from wm.stripe_disputes where id = 'dp_bench_a11y' || :'h';
 select set_config('wm.allow_tombstone_delete', 'on', false);
-delete from auth.users where id in (:'u', :'s')`, { h, u: d.uid, s: u.uid })
+delete from auth.users where id in (:'u', :'s', :'c')`, { h, u: d.uid, s: u.uid, c: c.uid })
   }
 })

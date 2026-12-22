@@ -1,4 +1,6 @@
+import type { z } from 'zod'
 import type { RarityCode } from '@/lib/rarity'
+import type { ContactSubject } from '@/lib/schemas'
 
 export type StaffRole = 'admin' | 'moderator'
 
@@ -30,7 +32,7 @@ export type Dashboard = {
 }
 
 export type ContactMessage = {
-  id: string; subject: 'game' | 'bug' | 'billing' | 'data'; body: string; created_at: string; user_id: string; username: string; email: string | null
+  id: string; subject: z.infer<typeof ContactSubject>; body: string; created_at: string; user_id: string; username: string; email: string | null
 }
 
 export type StripeDispute = { id: string; amount: number; currency: string; reason: string | null; status: string; created_at: string }
@@ -58,7 +60,7 @@ export const ACTION_LABELS: Record<string, string> = {
   report_review: 'Signalement traité', dm_read: 'Messages lus', dm_delete: 'Message supprimé', card_flags: 'Drapeaux d\'image',
   image_auto_hide: 'Image masquée d\'office', card_remove: 'Carte retirée', card_restore: 'Carte remise', quiz_clear: 'Banque effacée',
   guild_dissolve: 'Guilde dissoute', guild_message_delete: 'Message de guilde supprimé', guild_wish_remove: 'Souhait retiré',
-  ban_carryover: 'Bannissement reporté',
+  ban_carryover: 'Bannissement reporté', contact_done: 'Message de contact traité',
 }
 
 export type SanctionKind = 'warning' | 'restriction' | 'suspension' | 'ban'

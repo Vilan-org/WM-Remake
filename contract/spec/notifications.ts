@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { api, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, send } from '../users.ts'
+import { imageCopy } from './profile.ts'
 import { rest } from './rest.ts'
 
 // Ligne de wm.notifications_list (R§3.7) ; data tel qu'écrit par wm.notify_* (M3-8, M4-12). Stricts : les cinq clés sont tout le contrat,
@@ -29,17 +30,18 @@ export const notificationsList: RouteSpec = {
   cases: [
     noSession('GET', '/api/notifications'),
     {
-      name: 'surenchère réelle (place_bid) → la face de la copie dans data : rarity, image_url, hide_image, nsfw_image (2490, O10 : vignette)',
+      name: 'surenchère réelle (place_bid), carte masquée et sensible ensuite → data : rarity de la copie, image_url et drapeaux actuels de la carte (2490, O10 : vignette)',
       run: async (env) => {
         const [seller, first, second] = [1, 2, 3].map(() => makeUser(db(env), { balance: 500, humanVerified: true }))
-        const [copy] = giveCards(db(env), seller.uid, 'SR')
+        const copy = imageCopy(env, seller.uid)
         const id = sql(env, `select wm.create_auction(:'s', :'c', 10, 60) ->> 'id'`, { s: seller.uid, c: copy })
         sql(env, `select wm.place_bid(:'a', :'id', 10) \\g /dev/null
 select wm.place_bid(:'b', :'id', 20) \\g /dev/null`, { a: first.uid, b: second.uid, id })
+        // Décision du staff après la notification (admin_card_flags) : la cloche relit la carte.
+        const card = sql(env, `update public.cards c set hide_image = true, nsfw_image = true from public.auctions a
+where a.id = :'id' and c.id = a.card_id returning json_build_object('image_url', c.image_url, 'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)`, { id })
         const { notifications } = await ok(await api(env, '/api/notifications', { uid: first.uid }), List)
-        const card = sql(env, `select json_build_object('image_url', c.image_url, 'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)
-from public.auctions a join public.cards c on c.id = a.card_id where a.id = :'id'`, { id })
-        assert.deepEqual(notifications.map((n) => [n.type, n.data.rarity, n.data.amount]), [['auction_outbid', 'SR', 20]])
+        assert.deepEqual(notifications.map((n) => [n.type, n.data.rarity, n.data.amount]), [['auction_outbid', 'R', 20]])
         assert.deepEqual(Object.fromEntries(['image_url', 'hide_image', 'nsfw_image'].map((k) => [k, notifications[0].data[k]])), JSON.parse(card))
       },
     },

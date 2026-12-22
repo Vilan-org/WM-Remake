@@ -20,6 +20,10 @@ export type RpcResult = { data: unknown; error: { code?: string; message?: strin
 export const fail = (status: number, message: string, code?: string): HttpError =>
   ({ status, body: { ...(code && { code }), error: message, message } })
 
+// Erreur au format de wm.raise_err (détail JSON d'un P0001), lue par toHttpError comme une erreur SQL : refus de Stripe et de GoTrue.
+export const rpcFail = (status: number, message: string, code?: string): RpcResult =>
+  ({ data: null, error: { code: 'P0001', message, details: JSON.stringify({ status, ...fail(status, message, code).body }) } })
+
 function parseDetail(details: string | null | undefined): Record<string, unknown> | null {
   try {
     const d: unknown = JSON.parse(details ?? '')

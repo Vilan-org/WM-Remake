@@ -106,14 +106,16 @@ export const setPreferences: RouteSpec = {
       },
     },
     {
-      name: '{ reduce_motion: true } seul (wm.set_pref, O10) → relu par GET ; avec sounds → les deux écrits ; { reduce_motion: 1 } → 400',
+      name: '{ reduce_motion: true } seul (wm.set_pref, O10) → relu par GET ; avec sounds → 400, rien d\'écrit ; { reduce_motion: 1 } → 400',
       run: async (env) => {
         const { uid } = makeUser(env.backend.databaseUrl)
         const on = { sounds: true, hide_sensitive: true, is_public: true, reduce_motion: true }
         assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { reduce_motion: true }), Prefs), on)
         assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs), on)
-        assert.deepEqual(await ok(await post(env, '/api/settings/preferences', uid, { reduce_motion: false, sounds: false }), Prefs),
-          { ...on, sounds: false, reduce_motion: false })
+        // Deux fonctions, deux transactions : un corps mêlé est refusé plutôt qu'écrit à moitié.
+        assert.equal((await failed(await post(env, '/api/settings/preferences', uid, { reduce_motion: false, sounds: false }), 400,
+          'invalid_request')).error, 'reduce_motion s\'envoie seul')
+        assert.deepEqual(await ok(await api(env, '/api/settings/preferences', { uid }), Prefs), on)
         await failed(await post(env, '/api/settings/preferences', uid, { reduce_motion: 1 }), 400, 'invalid_request')
       },
     },

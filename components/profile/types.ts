@@ -6,7 +6,7 @@ import type { RarityCode } from '@/lib/rarity'
 export type Profile = { id: string; username: string; avatar_url: string | null; bio?: string | null; is_public: boolean; created_at: string } & PlayerTags
 
 // Succès atteint d'un joueur (recent_achievements de wm.profile_get, 2490).
-export type RecentAchievement = { id: string; title: string; description: string; unlocked_at: string }
+export type RecentAchievement = { id: string; title: string; description: string; category: string; unlocked_at: string }
 
 // GET /api/profile/{username} ; friendship : la ligne de la paire, quel qu'en soit le statut. stats (compteurs bruts, lus par profileStatsOf),
 // rank (classement des victoires de la semaine) et recent_achievements (2490, O10) : nuls pour une vue réduite.

@@ -183,8 +183,8 @@ do $$ declare s uuid := (select id from public.profiles where username = 'Pile1'
   assert wm.notify_auction(array[o, null], 'auction_outbid', x, 11) = 1;
   select * into n from public.notifications where user_id = o and type = 'auction_outbid';
   assert n.data = jsonb_build_object('auction_id', x, 'card_id', (select card_id from public.auctions where id = x), 'card_title', 'Pile marché',
-    'wikipedia_title', 'Pile marché (renommée)', 'amount', 11, 'rarity', 'R', 'image_url', null, 'hide_image', false, 'nsfw_image', false)
-    and not n.read, n.data::text;  -- face de la copie : 2490 (O10)
+    'wikipedia_title', 'Pile marché (renommée)', 'amount', 11, 'rarity', 'R')
+    and not n.read, n.data::text;  -- rareté de la copie : 2490 (O10)
   assert wm.notify_auction(array[o], 'wishlist_listed', x, 10) = 1;
   assert (select data = n.data || jsonb_build_object('amount', 10, 'end_at', (select end_at from public.auctions where id = x))
           from public.notifications where user_id = o and type = 'wishlist_listed'), 'wishlist_listed';

@@ -2,9 +2,10 @@
 -- (profile_get) ; sujets push en plus (batailles, succès, guilde : wm.config.push_types, avec PUSH_FAMILIES de lib/notification-view.ts) ;
 -- « Pro depuis » (wm.subscriptions.started_at, servi par shop_state) ; formulaire de contact (wm.contact_messages, file du staff dans
 -- staff_dashboard, admin_contact_done) ; débit par fenêtre partagé (wm.rate_take : contact, changement d'adresse) ; rareté et image de la
--- carte dans les notifications d'enchère et de souhait (notification_data, vignettes de la cloche) ; vitrine en une écriture
--- (showcase_set_all) ; préférence « Réduire les animations » (wm.user_prefs.reduce_motion, lue par get_prefs, écrite par wm.set_pref) ;
--- effacement G1 (trigger) et export des données neuves ; check_invariants : contact et débit gardés par une pierre tombale.
+-- carte dans les notifications d'enchère et de souhait (notification_data ; image et drapeaux relus par notifications_list : vignettes
+-- de la cloche) ; vitrine en une écriture (showcase_set_all) ; préférence « Réduire les animations » (wm.user_prefs.reduce_motion, lue
+-- par get_prefs, écrite par wm.set_pref) ; effacement G1 (trigger) et export des données neuves ; check_invariants : contact et débit
+-- gardés par une pierre tombale.
 -- Effet sur les règles du jeu : aucun (lectures, préférences, messages au staff). Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : tout DELETE/UPDATE garde un WHERE.
 
@@ -26,8 +27,9 @@ where key = 'push_types';
 alter table wm.user_prefs add column if not exists reduce_motion boolean not null default false;
 
 -- « Pro depuis » : date de la première application d'un événement de l'abonnement (stripe_apply insère la ligne sans la nommer : le
--- défaut la pose, la mise à jour sur conflit ne la touche pas). Lignes d'avant : la date du premier pro_started de l'abonnement, nulle
--- sans lui (aucune date inventée).
+-- défaut la pose, la mise à jour sur conflit ne la touche pas), donc celle de la création de l'abonnement, même encore `incomplete` ;
+-- lignes d'avant : la date du premier pro_started (premier passage actif), nulle sans lui (aucune date inventée). Les deux ne diffèrent
+-- que du délai du premier paiement (23 h au plus chez Stripe, après quoi l'abonnement passe incomplete_expired).
 alter table wm.subscriptions add column if not exists started_at timestamptz;
 update wm.subscriptions s set started_at = (select min(n.created_at) from public.notifications n
     where n.user_id = s.user_id and n.type = 'pro_started' and n.data ->> 'subscription_id' = s.id)
@@ -104,23 +106,33 @@ begin
     return v_resp;
   end if;
   perform wm.actor(p_uid);
-  if p_subject is null or p_subject not in ('game', 'bug', 'billing', 'data') or p_body is null
-     or char_length(btrim(p_body)) not between 1 and 2000 then
-    perform wm.raise_err(400, 'invalid_request', 'Message invalide');
-  end if;
   perform set_config('lock_timeout', '2s', true);
   perform wm.lock_user(p_uid);
   perform wm.rate_take(p_uid, 'contact');
-  insert into wm.contact_messages (user_id, subject, body) values (p_uid, p_subject, btrim(p_body)) returning id into v_id;
+  begin
+    -- Blancs de bord retirés, retours à la ligne et tabulations compris (btrim n'ôte que les espaces) : un message fait de blancs est vide.
+    insert into wm.contact_messages (user_id, subject, body) values (p_uid, p_subject, regexp_replace(p_body, '^\s+|\s+$', '', 'g'))
+    returning id into v_id;
+  exception when check_violation or not_null_violation then
+    -- Sujet hors des quatre, texte vide ou trop long (contraintes de la table, seule liste des règles) : l'erreur annule aussi la demande
+    -- comptée par rate_take.
+    perform wm.raise_err(400, 'invalid_request', 'Message invalide');
+  end;
   return wm.idem_store(p_uid, p_idem, jsonb_build_object('ok', true, 'id', v_id));
 end $$;
 
 -- POST /api/account/email, avant la demande à GoTrue : la demande est comptée (rate_limits.email_change), qu'elle aboutisse ou non chez
--- GoTrue (une adresse déjà prise compte aussi : pas de sondage d'adresses). Aucune adresse n'est écrite ici.
-create or replace function wm.email_change_take(p_uid uuid)
+-- GoTrue (une adresse déjà prise compte aussi : le sondage d'adresses par la route est borné par ce débit ; GoTrue, appelé en direct avec
+-- la session du navigateur, répond de même sous ses seules limites). L'adresse actuelle, à la casse près, est refusée sans être comptée :
+-- GoTrue n'enverrait rien. Aucune adresse n'est écrite ici.
+drop function if exists wm.email_change_take(uuid);
+create or replace function wm.email_change_take(p_uid uuid, p_email text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
   perform wm.actor(p_uid);
+  if lower(p_email) = (select lower(email) from auth.users where id = p_uid) then
+    perform wm.raise_err(400, 'invalid_request', 'C''est déjà ton adresse courriel.');
+  end if;
   perform set_config('lock_timeout', '2s', true);
   perform wm.lock_user(p_uid);
   perform wm.rate_take(p_uid, 'email_change');
@@ -177,13 +189,15 @@ begin
   if p_key is null or p_key not in ('reduce_motion') or p_value is null then
     perform wm.raise_err(400, 'invalid_request', 'Préférence inconnue');
   end if;
+  perform set_config('lock_timeout', '2s', true);
   perform wm.lock_user(p_uid);
   execute format('update wm.user_prefs set %I = $1 where user_id = $2', p_key) using p_value, p_uid;
   return wm.get_prefs(p_uid);
 end $$;
 
--- Redéfinie de 1600 : même signature, même corps et même réponse qu'en 1600 (déployée, non retouchée), plus la face de la copie vendue
--- (rareté de la copie, image et ses drapeaux de la carte) : la vignette de la cloche (notificationCard, lib/notification-view.ts).
+-- Redéfinie de 1600 : même signature, même corps et même réponse qu'en 1600 (déployée, non retouchée), plus la rareté de la copie vendue :
+-- la vignette de la cloche (notificationCard, lib/notification-view.ts). Image et drapeaux de la carte : relus à la lecture
+-- (notifications_list ci-dessous), jamais figés ici (modération).
 -- data des notifications (M3-8), en snake_case. Lit le séquestre : à appeler avant escrow_release.
 create or replace function wm.notification_data(p_type text, p_auction_id uuid, p_amount int default null)
 returns jsonb language sql stable security definer set search_path = '' as $$
@@ -191,10 +205,24 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       'wikipedia_title', c.wikipedia_title)
     || jsonb_strip_nulls(jsonb_build_object('amount', p_amount))
     || case when p_type = 'wishlist_listed' then jsonb_build_object('end_at', a.end_at) else '{}' end
-    || jsonb_build_object('rarity', coalesce(e.user_card ->> 'snapshot_rarity', c.rarity::text), 'image_url', c.image_url,
-      'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)
+    || jsonb_build_object('rarity', coalesce(e.user_card ->> 'snapshot_rarity', c.rarity::text))
   from public.auctions a join public.cards c on c.id = a.card_id join wm.auction_escrow e on e.auction_id = a.id
   where a.id = p_auction_id
+$$;
+
+-- Redéfinie de 1740 : même signature, même corps et même réponse qu'en 1740 (déployée, non retouchée), plus, dans data d'une notification
+-- d'enchère ou de souhait qui porte sa rareté (notification_data ci-dessus), l'image et les drapeaux actuels de la carte : une image
+-- masquée ou marquée sensible après la notification l'est aussi dans la cloche (lecture comme last_pack, 2420 ; carte absente du
+-- catalogue : sans image).
+create or replace function wm.notifications_list(p_uid uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('notifications', coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'type', n.type,
+      'data', n.data || case when n.card then jsonb_build_object('image_url', c.image_url, 'hide_image', coalesce(c.hide_image, false),
+        'nsfw_image', coalesce(c.nsfw_image, false)) else '{}' end,
+      'read', n.read, 'created_at', n.created_at) order by n.created_at desc, n.id desc), '[]'))
+  from (select *, type ~ '^(auction|wishlist)_' and data ? 'rarity' card from public.notifications where user_id = p_uid
+    order by created_at desc, id desc limit (select (value ->> 'notifications')::int from wm.config where key = 'list_caps')) n
+  left join public.cards c on c.id = case when n.card then (n.data ->> 'card_id')::uuid end
 $$;
 
 -- La vitrine entière en une écriture (O10, M « Enregistrer la vitrine ») : p_slots = [{ position, user_card_id }], 0 à 4 entrées ; mêmes
@@ -213,13 +241,14 @@ begin
      or (select count(distinct s ->> 'position') from jsonb_array_elements(p_slots) s) <> jsonb_array_length(p_slots) then
     perform wm.raise_err(400, 'invalid_request', 'Emplacement de vitrine inconnu (0 à 3)');
   end if;
-  if (select count(distinct s ->> 'user_card_id') from jsonb_array_elements(p_slots) s) <> jsonb_array_length(p_slots) then
+  -- Ids comparés en minuscules (le texte d'un uuid en base) : un id en majuscules, que z.uuid() accepte, désigne la même copie.
+  if (select count(distinct lower(s ->> 'user_card_id')) from jsonb_array_elements(p_slots) s) <> jsonb_array_length(p_slots) then
     perform wm.raise_err(400, 'invalid_request', 'Cette carte est déjà dans ta vitrine');
   end if;
   perform set_config('lock_timeout', '2s', true);
   perform wm.lock_user(p_uid);
   if exists (select from jsonb_array_elements(p_slots) s
-             where not exists (select from public.user_cards where id::text = s ->> 'user_card_id' and user_id = p_uid)) then
+             where not exists (select from public.user_cards where id::text = lower(s ->> 'user_card_id') and user_id = p_uid)) then
     perform wm.raise_err(403, '42501', 'Vous ne possédez pas cette carte');
   end if;
   delete from public.showcase where user_id = p_uid;
@@ -232,7 +261,7 @@ end $$;
 -- entière (soi, un ami, un profil public ; rien d'autre qu'une clé nulle sinon) : stats (cartes et cartes différentes, paquets ouverts,
 -- batailles gagnées et jouées, ventes, échanges, enchères remportées : les métriques des succès, wm.achievement_value, et
 -- user_stats.packs_opened), rank (rang au classement des victoires de la semaine, celui de leaderboard_me : nul hors classement) et
--- recent_achievements (les quatre derniers succès atteints, du plus récent).
+-- recent_achievements (les quatre derniers succès atteints, du plus récent, avec la catégorie qui choisit leur médaille).
 -- Profil par pseudo (M4b-5) : entier pour soi, un ami ou un profil public. friendship : la ligne de la paire, quel qu'en soit le statut.
 create or replace function wm.profile_get(p_uid uuid, p_username text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -259,8 +288,9 @@ begin
       'auctions_won', wm.achievement_value(p.id, 'auctions_won')) end,
     'rank', case when v_full then wm.leaderboard_me(p.id, 'battles', 'week') -> 'rank' end,
     'recent_achievements', case when v_full then coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title,
-        'description', x.description, 'unlocked_at', x.unlocked_at) order by x.unlocked_at desc, x.id)
-      from (select a.id, a.title, a.description, u.unlocked_at from public.user_achievements u join public.achievements a on a.id = u.achievement_id
+        'description', x.description, 'category', x.category, 'unlocked_at', x.unlocked_at) order by x.unlocked_at desc, x.id)
+      from (select a.id, a.title, a.description, a.category, u.unlocked_at from public.user_achievements u
+        join public.achievements a on a.id = u.achievement_id
         where u.user_id = p.id order by u.unlocked_at desc, a.id limit 4) x), '[]') end);
 end $$;
 

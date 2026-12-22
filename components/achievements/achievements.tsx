@@ -1,7 +1,7 @@
 'use client'
 
 import { Check, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Amount } from '@/components/ui/Amount'
@@ -41,7 +41,7 @@ const ICONS: Record<string, LucideIcon> = {
   Échanges: navEntry('/trades').icon,
   Enchères: navEntry('/marketplace').icon,
 }
-export const iconOf = (a: Ach) => ICONS[a.category] ?? Trophy
+export const iconOf = (a: Pick<Ach, 'category'>) => ICONS[a.category] ?? Trophy
 
 // Catalogue (data) et mes succès lus sous RLS, check discret, réclamation une fois : /achievements et les succès récents de /profile.
 // Relu à chaque affichage (Activity compris). Focus après le rendu qui suit : `head` (« Réessayer » disparu) ou la cible
@@ -172,6 +172,29 @@ export function Medal({ icon: I, look, compact = false }: { icon: LucideIcon; lo
   )
 }
 
+// Titre (h3, attributs `heading`) et but d'un succès, typographie à l'affichage (V11) : la ligne d'AchievementRow et celle des succès récents
+// d'un autre (components/profile/parts.tsx). note : la fin du but (date, état dit aux lecteurs d'écran) ; children : sous le but (jauge).
+export function AchievementText({ a, compact = false, heading, note, children }: {
+  a: Pick<Ach, 'title' | 'description'>
+  compact?: boolean
+  heading?: ComponentProps<'h3'> & { 'data-claimed'?: string }
+  note?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="min-w-0">
+      <h3 {...heading} className={`${compact ? 'text-sm' : 'text-[15px]'} leading-tight font-bold wrap-anywhere outline-none`}>
+        {frenchSpaces(a.title)}
+      </h3>
+      <p className={`mt-0.5 ${compact ? 'text-[12.5px]' : 'text-[13px]'} text-[var(--color-foreground)]/70 wrap-anywhere`}>
+        {frenchSpaces(a.description)}
+        {note}
+      </p>
+      {children}
+    </div>
+  )
+}
+
 // Ligne d'un succès (M .succ) : médaillon, titre (h3, id `titleId` qui décrit « Réclamer ») et but, puis l'état : « Pas encore atteint »,
 // « Réclamer » ou « Réclamé le … » et le gain éteint. compact (M .succ.compact, succès récents du profil) : plus serrée, le réclamé sans
 // sa date (dite aux lecteurs d'écran) ; son titre devient la cible du focus après la réclamation. progress (/achievements) : la jauge
@@ -199,21 +222,14 @@ export function AchievementRow({ a, state, alert, busy, onClaim, titleId, compac
         : `rounded-none bg-transparent ${compact ? 'px-0.5 py-2.5' : 'px-1 py-3'}`}`}
     >
       <Medal icon={iconOf(a)} look={state === undefined ? 'locked' : due ? 'go' : 'done'} compact={compact} />
-      <div className="min-w-0">
-        <h3
-          id={titleId}
-          data-claimed={compact && done ? a.id : undefined}
-          tabIndex={compact && done ? -1 : undefined}
-          className={`${compact ? 'text-sm' : 'text-[15px]'} leading-tight font-bold wrap-anywhere outline-none`}
-        >
-          {frenchSpaces(a.title)}
-        </h3>
-        <p className={`mt-0.5 ${compact ? 'text-[12.5px]' : 'text-[13px]'} text-[var(--color-foreground)]/70 wrap-anywhere`}>
-          {frenchSpaces(a.description)}
-          {compact && done && <span className="sr-only"> · réclamé</span>}
-        </p>
+      <AchievementText
+        a={a}
+        compact={compact}
+        heading={{ id: titleId, 'data-claimed': compact && done ? a.id : undefined, tabIndex: compact && done ? -1 : undefined }}
+        note={compact && done && <span className="sr-only"> · réclamé</span>}
+      >
         {state === undefined && progress && <Gauge n={progress.value} of={progress.threshold} className="mt-2 max-w-60" />}
-      </div>
+      </AchievementText>
       <div className={`grid justify-items-end gap-1 ${side}`}>
         {state === undefined ? (
           <>

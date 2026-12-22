@@ -1191,9 +1191,11 @@ test('adresse courriel : « Modifier » → lien demandé (POST /api/account/ema
   await expect(account.getByText(`En attente de confirmation : ${to}`, { exact: true })).toBeVisible()
   expect(sql(`select email from auth.users where id = :'u'`, { u: me.uid })).toBe(old)
 
-  for (const link of [await latestLink(to), await latestLink(old)]) expect([302, 303]).toContain((await page.request.get(link, { maxRedirects: 0 })).status())
+  expect([302, 303]).toContain((await page.request.get(await latestLink(to), { maxRedirects: 0 })).status())
+  // Le second lien ouvert dans la page : GoTrue change l'adresse puis ramène sur /settings (emailRedirectTo), qui la relit.
+  await page.goto(await latestLink(old))
+  await expect(page).toHaveURL((u) => u.pathname === '/settings')
   expect(sql(`select email from auth.users where id = :'u'`, { u: me.uid })).toBe(to)
-  await page.goto('/settings')
   await expect(account.getByText(to, { exact: true })).toBeVisible()
 
   const ctx = await browser.newContext({ baseURL })

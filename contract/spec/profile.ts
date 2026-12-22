@@ -17,7 +17,7 @@ const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true })
 // pour une vue réduite. Ids des succès : md5 du catalogue (z.guid).
 const n = z.int().min(0)
 const Stats = z.strictObject({ cards: n, distinct: n, packs_opened: n, battles_won: n, battles_played: n, sales: n, trades: n, auctions_won: n })
-const Recent = z.strictObject({ id: z.guid(), title: z.string(), description: z.string(), unlocked_at: Iso })
+const Recent = z.strictObject({ id: z.guid(), title: z.string(), description: z.string(), category: z.string(), unlocked_at: Iso })
 const ProfileResponse = z.strictObject({
   profile: Profile, isOwn: z.boolean(), isFriend: z.boolean(),
   friendship: z.strictObject({ id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid(), created_at: Iso }).nullable(),

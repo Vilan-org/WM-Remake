@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format'
 import { rarityOf } from '../lib/rarity'
-import { befriend, makeCard, makeGuild, expect, hydrated, makePlayer, routeOnce, sellCopy, sql, test } from './fixtures'
+import { befriend, makeGuild, expect, hydrated, makePlayer, routeOnce, sellCopy, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a son joueur, supprimé à la fin (ses notifications suivent en cascade).
 const trash: string[] = []
@@ -131,21 +131,29 @@ returning data ->> 'auction_id'`, { uid, t: title })
   await expect(panel(page).getByRole('link', { name: `Tu as été surenchéri sur ${title}`, exact: true })).toHaveAttribute('href', `/marketplace/${auction}`)
 })
 
-test('surenchère réelle (wm.place_bid) : la vignette de la carte vendue dans sa ligne, nommée « <titre>, <rareté> » (notification_data, O10)', async ({ page, login }) => {
+test('surenchère réelle (wm.place_bid) : la vignette de la carte vendue dans sa ligne, nommée « <titre>, <rareté> », son image retirée quand le staff la masque ensuite (O10)', async ({ page, login }) => {
   const me = await login({ balance: 500, humanVerified: true })
   const [seller, rival] = [makePlayer({ humanVerified: true }), makePlayer({ balance: 500, humanVerified: true })]
   trash.push(me.uid, seller.uid, rival.uid)
-  const title = `Zz vignette e2e ${randomUUID().slice(-12)}`
-  const card = makeCard(title, 'SR')
+  const title = `Zz vignette e2e ${randomUUID().slice(-12)} z`
+  const card = sql(`select tests.image_card(:'t')`, { t: title })
   try {
     const auction = sellCopy(seller, card, 10)
     sql(`select wm.place_bid(:'me', :'a', 10) \\g /dev/null
 select wm.place_bid(:'rival', :'a', 20) \\g /dev/null`, { me: me.uid, rival: rival.uid, a: auction })
-    await page.goto('/pulls')
-    await expect(badge(page)).toHaveText('1')
-    await bell(page).click()
-    const row = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: `Tu as été surenchéri sur ${title}`, exact: true }) })
-    await expect(row.getByRole('img', { name: `${title}, ${rarityOf('SR').label}`, exact: true })).toBeVisible()
+    const thumb = async () => {
+      await page.goto('/pulls')
+      await expect(badge(page)).toHaveText('1')
+      await bell(page).click()
+      const row = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: `Tu as été surenchéri sur ${title}`, exact: true }) })
+      const img = row.getByRole('img', { name: `${title}, ${rarityOf('R').label}`, exact: true })
+      await expect(img).toBeVisible()
+      return img.locator('img')
+    }
+    await expect(await thumb()).toHaveCount(1)
+    // Décision du staff après la notification (admin_card_flags) : la cloche relit la carte (notifications_list), plus d'image.
+    sql(`update public.cards set hide_image = true where id = :'card'`, { card })
+    await expect(await thumb()).toHaveCount(0)
   } finally {
     sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[]);
 delete from public.cards where id = :'card'`, { uids: trash.splice(0).join(','), card })

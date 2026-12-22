@@ -61,7 +61,8 @@ export function notificationView({ type, data }: Pick<Notification, 'type' | 'da
 }
 
 // Vignette de la carte dans la cloche (enchère, souhait) seulement quand la notification porte sa rareté et son titre (notification_data
-// riche : Task 25) ; sinon null, et la ligne garde l'icône de son type.
+// riche : Task 25 ; image et drapeaux actuels de la carte joints à la lecture par notifications_list) ; sinon null, et la ligne garde
+// l'icône de son type.
 export function notificationCard({ type, data }: Pick<Notification, 'type' | 'data'>) {
   const rarity = Rarity.safeParse(data.rarity)
   const title = data.card_title ?? data.wikipedia_title

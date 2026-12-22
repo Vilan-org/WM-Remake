@@ -1,7 +1,7 @@
-import { Calendar, Castle, Layers, Plus, Trophy, type LucideIcon } from 'lucide-react'
+import { Calendar, Castle, Layers, Plus, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useId, type ReactNode, type Ref } from 'react'
-import { Medal } from '@/components/achievements/achievements'
+import { AchievementText, iconOf, Medal } from '@/components/achievements/achievements'
 import { Card, copyFace } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { Aura } from '@/components/fx/Aura'
@@ -10,7 +10,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { RarityCount } from '@/components/ui/Badge'
 import { subTitle } from '@/components/ui/panel'
 import { Stat } from '@/components/ui/Podium'
-import { carteWord, formatAgo, formatInt, formatMonthYear, frenchSpaces, plural } from '@/lib/format'
+import { carteWord, formatAgo, formatInt, formatMonthYear, plural } from '@/lib/format'
 import type { PlayerTags } from '@/lib/friends'
 import { RARITY, rarityOf } from '@/lib/rarity'
 import type { ProfileStats, RarityCounts } from '@/lib/reads'
@@ -177,21 +177,16 @@ export function StatTiles({ stats }: { stats: ProfileStats }) {
   )
 }
 
-// Succès récents d'un autre joueur (M .p-succes, profil d'un ami) : les quatre derniers atteints, la médaille faite (Medal de /achievements),
-// le titre et la description du catalogue (typographie à l'affichage, V11) et leur date ; sans réclamation, ce ne sont pas les siens.
+// Succès récents d'un autre joueur (M .p-succes, profil d'un ami) : les quatre derniers atteints, la médaille faite de sa catégorie, le titre
+// et le but de la ligne de /achievements (AchievementText) suivis de leur date ; sans réclamation, ce ne sont pas les siens.
 export function RecentAchievements({ list }: { list: RecentAchievement[] }) {
   if (!list.length) return <p className="text-sm text-[var(--color-foreground)]/70">Aucun succès pour l&apos;instant.</p>
   return (
     <ul className="divide-y divide-[var(--color-border)]">
       {list.map((a) => (
         <li key={a.id} className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 py-2.5">
-          <Medal icon={Trophy} look="done" compact />
-          <div className="min-w-0">
-            <p className="text-sm leading-tight font-bold wrap-anywhere">{frenchSpaces(a.title)}</p>
-            <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/70 wrap-anywhere">
-              {frenchSpaces(a.description)} · <time dateTime={a.unlocked_at}>{formatAgo(a.unlocked_at)}</time>
-            </p>
-          </div>
+          <Medal icon={iconOf(a)} look="done" compact />
+          <AchievementText a={a} compact note={<> · <time dateTime={a.unlocked_at}>{formatAgo(a.unlocked_at)}</time></>} />
         </li>
       ))}
     </ul>

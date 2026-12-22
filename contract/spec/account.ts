@@ -321,13 +321,17 @@ delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, {
           try {
             const d = await gotrueUser(env, users)
             const to = `${randomUUID()}@test.local`
-            assert.deepEqual(await ok(await send(env, 'POST', EMAIL, d.uid, { email: to }), z.strictObject({ ok: z.literal(true) })), { ok: true })
+            // Origin : celui que le navigateur joint à tout POST (la page de /settings).
+            assert.deepEqual(await ok(await send(env, 'POST', EMAIL, d.uid, { email: to }, { origin: env.plain }), z.strictObject({ ok: z.literal(true) })),
+              { ok: true })
             const email = () => sql(env, `select email from auth.users where id = :'u'`, { u: d.uid })
             assert.equal(email(), d.email)
             assert.equal((await latestMail(to)).subject, 'Confirme ta nouvelle adresse courriel')
             for (const link of [await latestLink(to), await latestLink(d.email)]) {
               const res = await fetch(link, { redirect: 'manual' })
               assert.ok([302, 303].includes(res.status), `${res.status} ${link}`)
+              // Retour sur /settings (emailRedirectTo), qui relit l'adresse : pas l'accueil de SITE_URL.
+              assert.ok(res.headers.get('location')?.startsWith(`${env.plain}/settings`), `${res.headers.get('location')}`)
             }
             assert.equal(email(), to)
             assert.equal((await login(env, d.email, d.password)).status, 400)
@@ -338,7 +342,8 @@ delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, {
         },
       },
       {
-        name: 'adresse invalide → 400 ; adresse d\'un autre compte → 422 « Cette adresse courriel est déjà utilisée. » (GoTrue email_exists)',
+        name: 'adresse invalide → 400 ; adresse d\'un autre compte → 422 « Cette adresse courriel est déjà utilisée. » (GoTrue email_exists) ; '
+          + 'la sienne → 400, non comptée',
         timeout: 60_000,
         run: async (env) => {
           const users: string[] = []
@@ -346,6 +351,10 @@ delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, {
             const [d, other] = [await gotrueUser(env, users), await gotrueUser(env, users)]
             await refused(await send(env, 'POST', EMAIL, d.uid, { email: 'pas-une-adresse' }), 400, 'Adresse courriel invalide', 'invalid_request')
             await refused(await send(env, 'POST', EMAIL, d.uid, { email: other.email }), 422, 'Cette adresse courriel est déjà utilisée.')
+            // L'adresse actuelle (casse comprise) : GoTrue n'enverrait rien ; refusée avant le débit.
+            await refused(await send(env, 'POST', EMAIL, d.uid, { email: d.email.toUpperCase() }), 400, 'C\'est déjà ton adresse courriel.',
+              'invalid_request')
+            assert.equal(sql(env, `select count(*) from wm.rate_events where user_id = :'u'`, { u: d.uid }), '1')
           } finally {
             dropUsers(env, users)
           }

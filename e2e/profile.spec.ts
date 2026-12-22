@@ -1210,8 +1210,14 @@ test('profil public d\'un autre : rang « Ne au classement », statistiques (don
   const me = await viewer(login)
   const owner = player()
   giveCopies(owner, 'C', 2)
-  sql(`update wm.user_stats set packs_opened = 9, battles_won = 1 where user_id = :'o';
-insert into public.battles (challenger_id, opponent_id, status, winner_id, game_state) values (:'o', :'m', 'completed', :'o', '{}');
+  // Victoire par la vraie fin de partie (battle_finish, profils tenus, comme 50_profile_extras) : compteurs, mouvements et classement justes.
+  sql(`update wm.user_stats set packs_opened = 9 where user_id = :'o';
+begin;
+insert into public.battles (challenger_id, opponent_id, status, game_state) values (:'o', :'m', 'active', '{"players": {}, "turnHistory": []}')
+returning id as battle \\gset
+select wm.lock_users(array[:'o', :'m']::uuid[]);
+select wm.battle_finish(:'battle', :'o');
+commit;
 insert into public.user_achievements (user_id, achievement_id, unlocked_at) values (:'o', md5('wm-ach:first_c')::uuid, now() - interval '2 days'),
   (:'o', md5('wm-ach:first_r')::uuid, now() - interval '1 hour')`, { o: owner.uid, m: me.uid })
   const titles = sql(`select string_agg(title, '|' order by sort_order) from public.achievements
@@ -1229,6 +1235,8 @@ where id in (md5('wm-ach:first_r')::uuid, md5('wm-ach:first_c')::uuid)`).split('
   await expect(recent.getByRole('listitem').first()).toContainText(r)
   await expect(recent.getByRole('listitem').last()).toContainText(c)
   await expect(recent.locator('time')).toHaveCount(2)
+  // Médaille de sa catégorie (« Cartes et rareté » : les étincelles de /achievements), pas un trophée pour tous.
+  await expect(recent.locator('svg.lucide-sparkles')).toHaveCount(2)
 })
 
 test('profil privé d\'un autre : ni statistiques ni succès récents pour un inconnu (vue réduite, O10) ; devenu ami, les deux', async ({ page, login }) => {

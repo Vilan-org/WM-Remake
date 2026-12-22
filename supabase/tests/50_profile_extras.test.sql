@@ -1,8 +1,8 @@
 -- Profil, paramètres et notifications enrichis (2490_wm_profile_extras.sql, M6c Task 25, O10) : statistiques, rang et succès récents
 -- d'un profil (profile_get) ; sujets push en plus ; « Pro depuis » (subscriptions.started_at, shop_state) ; contact (contact_send, file du
 -- staff, admin_contact_done) et débit partagé (rate_take, email_change_take) ; rareté et image des notifications d'enchère
--- (notification_data) ; vitrine en une écriture (showcase_set_all) ; « Réduire les animations » (get_prefs, set_pref) ; effacement G1,
--- export et garde-fou de check_invariants. Une seule transaction pour tout le fichier (now() figé).
+-- (notification_data, notifications_list) ; vitrine en une écriture (showcase_set_all) ; « Réduire les animations » (get_prefs,
+-- set_pref) ; effacement G1, export et garde-fou de check_invariants. Une seule transaction pour tout le fichier (now() figé).
 
 create function pg_temp.err(p_sql text) returns jsonb language plpgsql as $$
 declare d text; begin
@@ -60,12 +60,13 @@ select pg_temp.inv('début de 50');
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 do $$ declare fs text[] := array['account_export', 'admin_contact_done', 'check_invariants', 'contact_forget', 'contact_send', 'email_change_take',
-  'get_prefs', 'notification_data', 'profile_get', 'rate_take', 'set_pref', 'shop_state', 'showcase_set_all', 'staff_dashboard']; begin
+  'get_prefs', 'notification_data', 'notifications_list', 'profile_get', 'rate_take', 'set_pref', 'shop_state', 'showcase_set_all',
+  'staff_dashboard']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname = any (fs) and proconfig = array['search_path=""'])
     = array['account_export:t:v', 'admin_contact_done:t:v', 'check_invariants:t:v', 'contact_forget:t:v', 'contact_send:t:v',
-      'email_change_take:t:v', 'get_prefs:t:v', 'notification_data:t:s', 'profile_get:t:s', 'rate_take:t:v', 'set_pref:t:v', 'shop_state:t:s',
-      'showcase_set_all:t:v', 'staff_dashboard:t:s'], 'réglages des fonctions';
+      'email_change_take:t:v', 'get_prefs:t:v', 'notification_data:t:s', 'notifications_list:t:s', 'profile_get:t:s', 'rate_take:t:v',
+      'set_pref:t:v', 'shop_state:t:s', 'showcase_set_all:t:v', 'staff_dashboard:t:s'], 'réglages des fonctions';
   assert not exists (select from pg_proc p where p.pronamespace = 'wm'::regnamespace and p.proname = any (fs)
       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
         or not has_function_privilege('service_role', p.oid, 'execute'))), 'droits';
@@ -73,6 +74,9 @@ do $$ declare fs text[] := array['account_export', 'admin_contact_done', 'check_
     where has_table_privilege('authenticated', t, 'select') or has_table_privilege('anon', t, 'select')), 'tables fermées';
   assert (select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'wm.deleted_accounts'::regclass and tgname = 'deleted_accounts_contact')
     = 'CREATE TRIGGER deleted_accounts_contact AFTER INSERT ON wm.deleted_accounts FOR EACH ROW EXECUTE FUNCTION wm.contact_forget()', 'trigger G1';
+  -- Chemin d'écriture (P5) : lock_timeout à 2 s avant le verrou du joueur.
+  assert tests.lock_timeout_violations(array['contact_send', 'email_change_take', 'set_pref', 'showcase_set_all']) is null,
+    'lock_timeout : ' || tests.lock_timeout_violations(array['contact_send', 'email_change_take', 'set_pref', 'showcase_set_all']);
   -- set_prefs garde sa signature (Global Constraints) : la préférence neuve passe par set_pref.
   assert (select array_agg(pg_get_function_identity_arguments(oid)) from pg_proc where pronamespace = 'wm'::regnamespace and proname = 'set_prefs')
     = array['p_uid uuid, p_sounds boolean, p_hide_sensitive boolean, p_is_public boolean'], 'set_prefs inchangée';
@@ -100,19 +104,37 @@ do $$ declare u uuid := pg_temp.player('PrfO10'); begin
   assert wm.set_pref(u, 'reduce_motion', false) ->> 'reduce_motion' = 'false', 'remise à faux';
 end $$;
 
--- Notifications d'enchère (notification_data) : la face de la copie (rareté de la copie, image et drapeaux de la carte) en plus des clés de
--- 1600 ; la surenchère réelle (place_bid) la porte.
+-- Notifications d'enchère : notification_data ajoute la rareté de la copie aux clés de 1600 (rien de la carte n'est figé) ; la cloche
+-- (notifications_list) y joint l'image et les drapeaux actuels de la carte : une décision du staff après la notification s'y voit.
 do $$ declare s uuid := pg_temp.player('VdrO10'); b uuid := pg_temp.player('AchO10', 500); c uuid := pg_temp.player('SurO10', 500); a uuid;
-  d jsonb; begin
+  k uuid; d jsonb; begin
   a := pg_temp.auction(s, b, 20);
-  update public.cards set nsfw_image = true where id = (select card_id from public.auctions where id = a);
+  k := (select card_id from public.auctions where id = a);
   d := wm.notification_data('auction_won', a, 20);
-  assert d = (select jsonb_build_object('auction_id', a, 'card_id', x.card_id, 'card_title', k.wikipedia_title, 'wikipedia_title', k.wikipedia_title,
-      'amount', 20, 'rarity', 'R', 'image_url', k.image_url, 'hide_image', false, 'nsfw_image', true)
-    from public.auctions x join public.cards k on k.id = x.card_id where x.id = a), 'données : ' || d::text;
+  assert d = (select jsonb_build_object('auction_id', a, 'card_id', k, 'card_title', x.wikipedia_title, 'wikipedia_title', x.wikipedia_title,
+      'amount', 20, 'rarity', 'R') from public.cards x where x.id = k), 'données : ' || d::text;
   assert wm.notification_data('wishlist_listed', a) ? 'end_at' and wm.notification_data('wishlist_listed', a) ->> 'rarity' = 'R', 'souhait';
   perform wm.place_bid(c, a, 30);
-  assert (select data ->> 'rarity' from public.notifications where user_id = b and type = 'auction_outbid') = 'R', 'surenchère';
+  assert (select data from public.notifications where user_id = b and type = 'auction_outbid') ->> 'rarity' = 'R', 'surenchère';
+  d := wm.notifications_list(b) -> 'notifications' -> 0;
+  assert d -> 'data' = (select n.data || jsonb_build_object('image_url', x.image_url, 'hide_image', false, 'nsfw_image', false)
+    from public.notifications n, public.cards x where n.user_id = b and n.type = 'auction_outbid' and x.id = k), 'cloche : ' || d::text;
+  -- Décision du staff après la notification (admin_card_flags : masquée et sensible) : la cloche suit.
+  update public.cards set hide_image = true, nsfw_image = true where id = k;
+  d := wm.notifications_list(b) -> 'notifications' -> 0 -> 'data';
+  assert d ->> 'hide_image' = 'true' and d ->> 'nsfw_image' = 'true', 'drapeaux relus : ' || d::text;
+  -- Une notification sans rareté (d'avant 2490) ou d'un autre type ne reçoit rien ; une carte absente du catalogue : sans image.
+  insert into public.notifications (user_id, type, data) values
+    (b, 'auction_sold', jsonb_build_object('auction_id', a, 'card_id', k, 'card_title', 'Ancienne')),
+    (b, 'trade_received', jsonb_build_object('trade_id', gen_random_uuid(), 'card_id', 'pas un uuid')),
+    (b, 'wishlist_listed', jsonb_build_object('auction_id', gen_random_uuid(), 'card_id', gen_random_uuid(), 'card_title', 'Partie',
+      'rarity', 'C'));
+  assert (select jsonb_object_agg(e -> 'data' ->> 'card_title', e -> 'data' ?| array['image_url', 'hide_image', 'nsfw_image'])
+    from jsonb_array_elements(wm.notifications_list(b) -> 'notifications') e where e ->> 'type' <> 'trade_received')
+    = jsonb_build_object('Ancienne', false, 'Partie', true, (select wikipedia_title from public.cards where id = k), true), 'types et rareté';
+  assert (select e -> 'data' from jsonb_array_elements(wm.notifications_list(b) -> 'notifications') e where e -> 'data' ->> 'card_title' = 'Partie')
+    @> '{"image_url": null, "hide_image": false, "nsfw_image": false}', 'carte absente';
+  delete from public.notifications where user_id = b and type in ('auction_sold', 'trade_received', 'wishlist_listed');
   perform pg_temp.inv('notifications');
 end $$;
 
@@ -136,8 +158,9 @@ do $$ declare me uuid := pg_temp.player('StsO10', 500); f uuid := pg_temp.player
     "auctions_won": 1}', 'soi : ' || (r -> 'stats')::text;
   assert r -> 'rank' = '1', 'rang : ' || coalesce(r ->> 'rank', 'null');
   assert jsonb_array_length(r -> 'recent_achievements') = 4 and r #> '{recent_achievements,0}' = (select jsonb_build_object('id', a.id,
-      'title', a.title, 'description', a.description, 'unlocked_at', u.unlocked_at) from public.user_achievements u join public.achievements a
-      on a.id = u.achievement_id where u.user_id = me order by u.unlocked_at desc limit 1), 'succès : ' || (r -> 'recent_achievements')::text;
+      'title', a.title, 'description', a.description, 'category', a.category, 'unlocked_at', u.unlocked_at) from public.user_achievements u
+      join public.achievements a on a.id = u.achievement_id where u.user_id = me order by u.unlocked_at desc limit 1),
+    'succès : ' || (r -> 'recent_achievements')::text;
   assert (select bool_and((e ->> 'unlocked_at')::timestamptz >= (n ->> 'unlocked_at')::timestamptz) from jsonb_array_elements(r -> 'recent_achievements')
     with ordinality e(e, i) join jsonb_array_elements(r -> 'recent_achievements') with ordinality n(n, j) on j = i + 1), 'du plus récent';
   r := wm.profile_get(me, 'StfO10');
@@ -181,6 +204,7 @@ do $$ declare u uuid := pg_temp.player('CtcO10'); s uuid := pg_temp.player('StfC
   assert pg_temp.err(format('select wm.contact_send(%L, ''autre'', ''x'')', u)) = '{"status": 400, "code": "invalid_request",
     "error": "Message invalide", "message": "Message invalide"}', 'sujet inconnu';
   assert pg_temp.err(format('select wm.contact_send(%L, ''game'', ''   '')', u)) ->> 'status' = '400', 'vide';
+  assert pg_temp.err(format('select wm.contact_send(%L, ''game'', %L)', u, E'\n\n\t\n ')) ->> 'status' = '400', 'fait de blancs';
   assert pg_temp.err(format('select wm.contact_send(%L, ''game'', repeat(''a'', 2001))', u)) ->> 'status' = '400', 'trop long';
   update wm.rate_events set at = now() - interval '50 minutes' where user_id = u;
   perform wm.contact_send(u, 'game', 'Deux');
@@ -204,10 +228,14 @@ do $$ declare u uuid := pg_temp.player('CtcO10'); s uuid := pg_temp.player('StfC
   assert pg_temp.err(format('select wm.admin_contact_done(%L, gen_random_uuid(), ''Réponse envoyée'')', s)) ->> 'status' = '404', 'introuvable';
 end $$;
 
--- Changement d'adresse : 3 demandes par heure (rate_limits.email_change), comptées à part du contact ; genre inconnu : erreur interne.
+-- Changement d'adresse : l'adresse actuelle refusée sans être comptée ; 3 demandes par heure (rate_limits.email_change), comptées à part
+-- du contact ; genre inconnu : erreur interne.
 do $$ declare u uuid := pg_temp.player('MelO10'); begin
-  perform wm.email_change_take(u) from generate_series(1, 3);
-  assert pg_temp.err(format('select wm.email_change_take(%L)', u)) ->> 'status' = '429', '4e demande';
+  assert pg_temp.err(format('select wm.email_change_take(%L, %L)', u, upper(u::text) || '@TEST.local')) = '{"status": 400,
+    "code": "invalid_request", "error": "C''est déjà ton adresse courriel.", "message": "C''est déjà ton adresse courriel."}', 'la même';
+  assert not exists (select from wm.rate_events where user_id = u), 'non comptée';
+  perform wm.email_change_take(u, 'autre@test.local') from generate_series(1, 3);
+  assert pg_temp.err(format('select wm.email_change_take(%L, ''autre@test.local'')', u)) ->> 'status' = '429', '4e demande';
   perform wm.contact_send(u, 'game', 'Toujours possible');
   begin
     perform wm.rate_take(u, 'inconnu');
@@ -233,6 +261,11 @@ do $$ declare u uuid := pg_temp.player('VitO10'); o uuid := pg_temp.player('VioO
     jsonb_build_object('position', 1, 'user_card_id', c[1])))) ->> 'error' = 'Cette carte est déjà dans ta vitrine', 'copie en double';
   assert pg_temp.err(format('select wm.showcase_set_all(%L, %L)', u, jsonb_build_array(jsonb_build_object('position', 0, 'user_card_id', x))))
     ->> 'status' = '403', 'copie d''un autre';
+  -- Id en majuscules (z.uuid() l'accepte, showcase_put le reconnaît) : la même copie ; un id mal formé : 403, jamais une erreur interne.
+  perform wm.showcase_set_all(u, jsonb_build_array(jsonb_build_object('position', 1, 'user_card_id', upper(c[3]::text))));
+  assert pg_temp.err(format('select wm.showcase_set_all(%L, %L)', u, jsonb_build_array(jsonb_build_object('position', 0, 'user_card_id', c[3]),
+    jsonb_build_object('position', 1, 'user_card_id', upper(c[3]::text))))) ->> 'error' = 'Cette carte est déjà dans ta vitrine', 'casse';
+  assert pg_temp.err(format('select wm.showcase_set_all(%L, %L)', u, '[{"position": 0, "user_card_id": "x"}]')) ->> 'status' = '403', 'id';
   assert pg_temp.err(format('select wm.showcase_set_all(%L, %L)', u, (select jsonb_agg(jsonb_build_object('position', 0, 'user_card_id', y))
     from unnest(c) y))) ->> 'status' = '400', 'plus de 4';
   assert pg_temp.err(format('select wm.showcase_set_all(%L, %L)', u, '{"position": 0}')) ->> 'status' = '400', 'pas un tableau';
