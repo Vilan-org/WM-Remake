@@ -3,7 +3,7 @@
 # stub Supabase, schéma auth de GoTrue, migrations, helpers, puis supabase/tests/*.test.{sql,sh}.
 # --setup-only : applique aussi supabase/seed.sql s'il existe, imprime une seule ligne DATABASE_URL=… et laisse la base en place.
 # --stop : arrête et supprime le cluster local laissé par --setup-only, même quand $DATABASE_URL est exporté (la ligne de --setup-only l'est).
-# PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut.
+# PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut. PG_PORT : son port, 54329 par défaut.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,8 +32,8 @@ if [[ "${1:-}" == --stop || -z "${DATABASE_URL:-}" ]]; then
   as_pg "$pgbin/initdb" -D "$dir" -U postgres --pwfile="$dir.pw" --auth=scram-sha-256 -E UTF8 --locale=C.UTF-8 -N >/dev/null
   rm "$dir.pw"
   as_pg "$pgbin/pg_ctl" -D "$dir" -l "$dir/log" -w \
-    -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off}" start >/dev/null
-  DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
+    -o "-p ${PG_PORT:-54329} -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off}" start >/dev/null
+  DATABASE_URL=postgres://postgres:postgres@127.0.0.1:${PG_PORT:-54329}/postgres
 fi
 
 # shortcut: URL postgres://… uniquement (pas la forme clé=valeur), remplacer par un parse libpq si besoin.
