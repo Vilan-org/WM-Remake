@@ -646,4 +646,16 @@ export const allowedDiffs: readonly EcartAdmis[] = [
     raison: JEU,
     source: 'R:128',
   },
+  {
+    id: 'R-123', route: '/pulls',
+    ecart: 'Le paquet est redessiné : sa pièce de puzzle sombre ne porte aucune lettre et la marque est écrite en entier dessous, au lieu du logo « WM » en forme de pièce de puzzle.',
+    raison: 'Aucun visuel d\'origine copié : le paquet est recréé.',
+    source: 'R:123, D:99',
+  },
+  {
+    id: 'R-126', route: '/global-collection',
+    ecart: 'Les pages du catalogue ne sont pas gardées dans `sessionStorage` : aucune clé `gc_v11_/api/cards?<query>`, et une page déjà vue est redemandée au serveur.',
+    raison: 'Le catalogue est en cache au serveur, le même pour tous ; les amis et les souhaits du joueur sont relus à chaque page.',
+    source: 'R:126',
+  },
 ]

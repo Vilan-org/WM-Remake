@@ -4,7 +4,7 @@ Fichier généré par `node parity/matrix.ts` et vérifié en CI (`--check`) : n
 sont tenus dans `parity/proofs.ts` ; les routes viennent des specs de contrat. R : `docs/rea-recap.md`.
 
 Routes : 31 conformes à une forme observée · 59 inférées · 0 comparée à l'original
-Écarts admis : 104 (parity/allowed-diffs.ts)
+Écarts admis : 106 (parity/allowed-diffs.ts)
 
 - **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous ; une route est jugée sur sa forme seule.
 - **inféré** : notre valeur ou notre écran, à confirmer par l'exploitant ; la preuve dit seulement ce que nous faisons.
