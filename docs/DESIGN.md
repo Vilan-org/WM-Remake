@@ -243,7 +243,7 @@ La profondeur vient d'abord des plans tonals : graphite, surface, surface claire
 - **Lueur du badge** (`box-shadow: 0 0 10px var(--color-rarity-x)99`) : chaîne d'origine (R§6.4), gardée telle quelle pour le contrat. Elle est **inerte**, sur l'original comme ici : une fois `var()` substitué, `#ffe14499` ne se reforme pas (deux jetons, `#ffe144` puis `99`), la déclaration devient invalide et le badge n'a pas de lueur.
 
 ### Named Rules
-**La règle de la lumière méritée.** Seule une carte émet de la lumière, avec le paquet qui la contient et son socle. Un panneau, un bouton, une modale ou la navigation n'a jamais de halo coloré. L'aura ne sert qu'à une carte mise en scène : la révélation, la vitrine d'un profil, l'échelle de « Comment ça marche ? », le héros de l'accueil ; jamais dans une grille.
+**La règle de la lumière méritée.** Seule une carte émet de la lumière, avec le paquet qui la contient et son socle. Un panneau, un bouton, une modale ou la navigation n'a jamais de halo coloré. Deux exceptions : le bloc Pro (`proPanel`, halo violet dans son coin) et le fond d'une scène (`.duel`, `.trade-scene`, héros et rareté de l'accueil), un voile à 10 % au plus. L'aura ne sert qu'à une carte mise en scène : la révélation, la vitrine d'un profil, l'échelle de « Comment ça marche ? », le héros de l'accueil ; jamais dans une grille.
 
 ## Shapes
 
@@ -328,7 +328,7 @@ Feuille plein écran au téléphone, où la carte précède son texte ; deux col
 - **Actions**, dans un pied séparé par un filet : « Mettre aux enchères » (accent doux), qui ouvre la boîte de vente sous la fiche, et « Défausser » bordé, pièce et « +1 », qui demande confirmation dans la fiche (« Tu gagneras 1 wikibidou. Action irréversible. »), le focus sur « Annuler ». Carte du catalogue : « Ajouter à ma liste de souhaits » en accent doux, puis « Retirer de ma liste de souhaits » bordé, avec l'icône `bookmark-check` en émeraude.
 
 ### Paquets (/pulls, R§2.2 et D§8.5 ; écarts E8 et E18)
-- **Scène du paquet** (`PackStage`, `.pack-stage`) : notre paquet dessiné (`PackArt` : feuille nacrée, pièces de puzzle aux couleurs des raretés, mot-marque de la marque configurée), incliné, flottant au-dessus d'un socle lumineux. Reflet, flottement et tremblement (pendant l'ouverture) seulement avec mouvement. À stock vide, la scène s'assombrit. En haut, le nom du paquet et « Comment ça marche ? ».
+- **Scène du paquet** (`Pedestal` et `FloatingPack` de `components/packs/Pedestal.tsx`, dans `.pack-stage`) : notre paquet dessiné (`PackArt` : feuille nacrée, pièces de puzzle aux couleurs des raretés, mot-marque de la marque configurée), incliné, flottant au-dessus d'un socle lumineux. Reflet, flottement et tremblement (pendant l'ouverture) seulement avec mouvement. À stock vide, la scène s'assombrit. En haut, le nom du paquet et « Comment ça marche ? ».
 - **« Ouvrir »** : le bouton de jeu. Stock vide : `disabled` (contrat), surface claire et texte `/60`. Pendant la requête : « Ouverture… », `aria-disabled`.
 - **Stock** : `div.card-frame` « n / 10 », « paquets disponibles », « Prochain dans » et `span.font-mono`, une barre de 10 segments (`[data-stock-bar] > *`, cachée aux lecteurs d'écran) dont le segment en charge avance avec l'horloge du serveur (`lib/clock.ts`). Vide : un bandeau « Plus de paquets disponibles », avec « Voir l'abonnement » pour un joueur sans Pro, et aucun « Recharger » (E18).
 - **Colonne** : « Objectifs du jour » (E8 : trois objectifs, leur jauge, « Réclamer », le bonus d'un paquet, la remise à zéro au minuit du joueur), « Paquet PRO du jour » (cadre violet), « Paquets offerts » (caché sans rien à récupérer), « Ton dernier paquet » (vignettes, bilan par rareté).
@@ -554,7 +554,7 @@ Spinner `w-8 h-8 border-2 border-[var(--color-accent)] border-t-transparent roun
 - **Don't** renommer ni supprimer `card-frame`, `glow-*`, `legendary-shimmer-sheen`, `animate-fade-in-up`, les `aria-label` et les `placeholder` du contrat.
 - **Don't** copier les images de l'original (fonds `*.png`, `/logo.png`) ni sa marque : les fonds sont en CSS, l'emblème est le nôtre.
 - **Don't** ajouter de thème clair ni de variante `prefers-color-scheme`.
-- **Don't** poser un halo coloré ou une ombre portée sur le chrome : la lumière appartient aux cartes. Le relief du bouton de jeu est une tranche pleine, pas une ombre.
+- **Don't** poser un halo coloré ou une ombre portée sur le chrome, hors des deux exceptions de « La règle de la lumière méritée » : la lumière appartient aux cartes. Le relief du bouton de jeu est une tranche pleine, pas une ombre.
 - **Don't** nommer « Fermer » tout court une croix hors de la modale de carte, ni recopier le placeholder de recherche de la Collection : ce sont des sélecteurs d'extension.
 - **Don't** envelopper une carte dans une grille du contrat ; un marqueur entre dans la carte ou reste hors de la grille.
 - **Don't** ajouter d'image générée par IA ni d'œuvre sans licence : les illustrations viennent de Wikimedia Commons, les motifs sont écrits en CSS ou en SVG.

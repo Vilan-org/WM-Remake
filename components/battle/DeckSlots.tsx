@@ -9,8 +9,8 @@ import { PickBox } from '@/components/card/PickBox'
 import { SIZES } from '@/components/card/sizes'
 import { useOwnedCards } from '@/components/card/useOwnedCards'
 import { SORTS } from '@/components/collection/CollectionToolbar'
-import { field } from '@/components/profile/CardPicker'
 import { ghost, link, playSm, playSmOff } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { formatInt } from '@/lib/format'
@@ -18,6 +18,7 @@ import { hint } from './ArenaParts'
 
 // Tris du choix des cartes (M .tri) : DEF d'abord (les PV), puis ATK et Rareté, valeurs de /api/my-collection.
 const DECK_SORTS = SORTS.filter(([v]) => v === 'def' || v === 'atk' || v === 'rarity').reverse()
+const field = `${control} w-full py-2.5`
 const def = (c: OwnedItem) => faceOf(c).def ?? 0
 
 // Choix des 3 cartes (D:528, M5a-11), au dessin « jeu » (M bataille--deck) : une case par carte de ma collection (deux copies, une case),

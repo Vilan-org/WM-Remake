@@ -1093,7 +1093,7 @@ test('« Ma vitrine » et Activity : page quittée pendant la relecture, ou moda
   await expect(myShowcase(page)).toHaveCount(0)
 })
 
-test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, sans placeholder ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
+test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, placeholder du même texte ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   giveCopies(me, 'C', 50)
@@ -1109,9 +1109,9 @@ test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer 
   await more.click()
   await expect(dialog.getByRole('alert')).toHaveText(LOAD_FAILED)
   await expect(cards).toHaveCount(50)
-  // Filtre appliqué puis retiré : l'alerte de la suite en échec ne survit pas à la relecture. Aucun placeholder (règle 9).
+  // Filtre appliqué puis retiré : l'alerte de la suite en échec ne survit pas à la relecture. Placeholder à elle (règle 9).
   const filter = dialog.getByRole('searchbox', { name: 'Filtrer mes cartes' })
-  await expect(filter).not.toHaveAttribute('placeholder')
+  await expect(filter).toHaveAttribute('placeholder', 'Filtrer mes cartes')
   await filter.fill('Zz image e2e')
   await filter.press('Enter')
   await expect(cards).toHaveCount(1)

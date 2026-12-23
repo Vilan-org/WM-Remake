@@ -5,14 +5,12 @@ import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type React
 import { Card, showsImage } from '@/components/card/Card'
 import { faceOf, type OwnedItem } from '@/components/card/CardModal'
 import { useOwnedCards } from '@/components/card/useOwnedCards'
-import { ghost } from '@/components/ui/button'
+import { ghost, quiet } from '@/components/ui/button'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { SearchForm } from '@/components/ui/SearchForm'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { frenchSpaces } from '@/lib/format'
-
-// Champ du sélecteur et du choix des cartes d'une bataille (DeckSlots).
-export const field = 'min-h-11 w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm'
 
 // Choix d'une de ses copies, lues par pages de 50 (useOwnedCards), dans la boîte « jeu » de 940 px (M profil--vitrine, parametres--avatar).
 // Avatar (/settings, « Choisir ton avatar ») : une copie sans image utilisable (M4b-6) reste visible, sans clic, légendée « Sans image » ;
@@ -77,14 +75,11 @@ export function CardPicker({ mode, onPick, onClose, head, mark, footer, off }: {
       closeOff={busy || off}
       titleRef={title}
       body="space-y-4"
-      footer={footer ?? <button type="button" aria-disabled={busy || undefined} onClick={close} className={ghost}>Annuler</button>}
+      footer={footer ?? <button type="button" aria-disabled={busy || undefined} onClick={close} className={quiet}>Annuler</button>}
       wide
     >
       {head}
-      {/* Envoi sur Entrée (un seul champ : soumission implicite). Sans placeholder : celui de la Collection est un sélecteur (règle 9). */}
-      <form role="search" onSubmit={filter}>
-        <input type="search" name="q" aria-label="Filtrer mes cartes" className={field} />
-      </form>
+      <SearchForm label="Filtrer mes cartes" onSubmit={filter} />
       {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
       {failed ? (
         // « Réessayer » disparaît pendant la relecture : le focus passe au titre, jamais sur body.

@@ -4,14 +4,12 @@ import { Search } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
-import { ghost } from '@/components/ui/button'
-import { control } from '@/components/ui/field'
+import { quiet } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
+import { SearchForm } from '@/components/ui/SearchForm'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { api } from '@/lib/api'
 import { frenchSpaces } from '@/lib/format'
-
-const field = `${control} w-full py-2.5`
 
 // Choix d'une carte du catalogue à demander à la guilde : recherche envoyée sur Entrée (2 caractères au moins, comme le catalogue), première
 // page de /api/cards?q=… seulement. onPick lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste ouverte
@@ -76,12 +74,10 @@ export function CatalogPicker({ onPick, onClose, title = 'Choisir une carte à d
       closeLabel="Fermer le choix de la carte"
       closeOff={busy}
       body="space-y-4"
-      footer={<button type="button" aria-disabled={busy || undefined} onClick={close} className={ghost}>Annuler</button>}
+      footer={<button type="button" aria-disabled={busy || undefined} onClick={close} className={quiet}>Annuler</button>}
       wide
     >
-      <form role="search" onSubmit={search}>
-        <input type="search" name="q" aria-label="Rechercher une carte" className={field} />
-      </form>
+      <SearchForm label="Rechercher une carte" placeholder="Rechercher une carte…" onSubmit={search} />
       {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
       {loading ? (
         <Loading label="Recherche en cours" />

@@ -634,7 +634,7 @@ test('entraide, demande : « Demander une carte » → modale ; « a » → « T
   let searches = 0
   page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/cards') searches++ })
   const q = d.getByRole('searchbox', { name: 'Rechercher une carte' })
-  await expect(q).not.toHaveAttribute('placeholder')
+  await expect(q).toHaveAttribute('placeholder', 'Rechercher une carte…')
   await q.fill('a')
   await q.press('Enter')
   await expect(d.getByRole('alert')).toHaveText('Tape au moins 2 caractères.')
