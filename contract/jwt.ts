@@ -21,10 +21,13 @@ export function signJwt(privateJwk: JsonWebKey, claims: Record<string, unknown>)
   return `${input}.${sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`
 }
 
-// Cookie de session @supabase/ssr par défaut : `sb-<1er label de l'hôte>-auth-token`, valeur `base64-` + base64url(JSON).
+// Cookie de session @supabase/ssr : `sb-<1er label de l'hôte>-auth-token` sauf nom donné, valeur `base64-` + base64url(JSON).
+export const cookieOf = (supabaseUrl: string, session: object, name = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`) =>
+  ({ name, value: `base64-${b64url(session)}` })
+
 export function sessionCookie(supabaseUrl: string, accessToken: string, uid: string): { name: string; value: string } {
   const { exp } = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString()) as { exp: number }
-  const session = {
+  return cookieOf(supabaseUrl, {
     access_token: accessToken,
     refresh_token: 'contract-refresh-token', // inconnu de GoTrue : jamais rafraîchi tant qu'expires_at reste loin
     expires_at: exp,
@@ -32,6 +35,5 @@ export function sessionCookie(supabaseUrl: string, accessToken: string, uid: str
     token_type: 'bearer',
     // Comme la session que GoTrue rend à la connexion : l'adresse de tests.make_user, confirmée (bloc « Compte » de /settings).
     user: { id: uid, email: `${uid}@test.local`, email_confirmed_at: new Date().toISOString() },
-  }
-  return { name: `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`, value: `base64-${b64url(session)}` }
+  })
 }

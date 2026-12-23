@@ -28,7 +28,7 @@ const CardInPack = z.object({
   pageviews: z.int(),
   owned_copies: z.int().min(1),
 })
-const Cards = z.object({ cards: z.array(CardInPack) })
+export const Cards = z.object({ cards: z.array(CardInPack) })
 const Opened = Cards.extend({
   packs_remaining: z.int(),
   packs_last_regen_at: Iso.nullable(),

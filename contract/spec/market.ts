@@ -24,8 +24,8 @@ const Auction = z.object({
 }).loose()
 // Réponses par joueur, /settle compris (M3-19, P11).
 const AuctionOwned = Auction.extend({ owned: z.boolean() })
-const Created = z.object({ auction_id: z.uuid(), id: z.uuid(), end_at: Iso }).loose()
-const Bid = z.object({ current_bid: z.int(), bidder_balance: z.int(), balance: z.int(), end_at: Iso, min_next_bid: z.int() })
+export const Created = z.object({ auction_id: z.uuid(), id: z.uuid(), end_at: Iso }).loose()
+export const Bid = z.object({ current_bid: z.int(), bidder_balance: z.int(), balance: z.int(), end_at: Iso, min_next_bid: z.int() })
 const Settled = z.object({ auction: AuctionOwned })
 const Copies = z.object({ collection: z.array(z.object({ id: z.uuid(), card_id: z.uuid() })) })
 const HUMAN = 'Vérification anti-bot requise pour continuer.'

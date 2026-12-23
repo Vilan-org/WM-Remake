@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
-    include: ['contract/run.test.ts'],
+    include: ['contract/run.test.ts', 'contract/migration.test.ts'],
+    fileParallelism: false, // même banc pour les deux, et migration.test.ts le gèle
     globalSetup: ['contract/global-setup.ts'],
     testTimeout: 15_000,
     hookTimeout: 120_000,

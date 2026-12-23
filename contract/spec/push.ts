@@ -13,7 +13,7 @@ import { guildWith } from './guilds.ts'
 // Preuve de D:1083 (« un push reçu sur un point d'entrée de test en CI ») : le faux service de la passerelle enregistre chaque livraison
 // (M4b-32), la spec la déchiffre (RFC 8291) et vérifie son JWT VAPID. Chaque cas pose ses joueurs et ses endpoints neufs.
 const Ok = z.strictObject({ ok: z.literal(true) })
-const Prefs = z.strictObject({ push_types: z.array(z.string()), vapid_public: z.string().regex(/^[A-Za-z0-9_-]{87}$/) })
+export const Prefs = z.strictObject({ push_types: z.array(z.string()), vapid_public: z.string().regex(/^[A-Za-z0-9_-]{87}$/) })
 const Counts = z.strictObject({ sent: z.int(), gone: z.int(), failed: z.int() })
 const Friendship = z.object({ friendship: z.object({ id: z.uuid() }) })
 type Delivery = { headers: Record<string, string>; body_b64: string }

@@ -72,13 +72,13 @@ export const hidePresence = (databaseUrl: string, uid: string): string => psql(d
 export const makePrivate = (databaseUrl: string, uid: string): string =>
   psql(databaseUrl, `update public.profiles set is_public = false where id = :'uid'`, { uid })
 
-// Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions).
+// Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions) ; `backend` ne sert qu'à elle.
 export function api(
-  env: ContractEnv,
+  env: Pick<ContractEnv, 'plain'> & Partial<ContractEnv>,
   path: string,
   init: { method?: string; uid?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<Response> {
-  const cookie = init.uid && authCookie(env.backend, init.uid)
+  const cookie = init.uid && authCookie(env.backend!, init.uid)
   return fetch(env.plain + path, {
     method: init.method ?? 'GET',
     headers: { ...(cookie && { cookie: `${cookie.name}=${cookie.value}` }), 'content-type': 'application/json', ...init.headers },
