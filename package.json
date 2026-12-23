@@ -19,7 +19,8 @@
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "test:e2e": "playwright test",
     "coverage:recap": "node contract/recap-coverage.ts",
-    "parity:matrix": "node parity/matrix.ts"
+    "parity:matrix": "node parity/matrix.ts",
+    "parity": "node parity/compare.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

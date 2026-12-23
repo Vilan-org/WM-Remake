@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { type BrowserContext, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Backend } from '../contract/harness.ts'
 import { authCookie, giveCards, hidePresence as hide, makePrivate as privateOf, makeUser, psql, seenAgo as seen } from '../contract/users.ts'
 
@@ -149,7 +149,7 @@ export async function routeOnce(page: Page, url: Parameters<Page['route']>[0], h
 }
 
 // Réponse réelle d'une lecture JSON, réécrite par `edit` : aucune donnée partagée modifiée (paquet d'une carte, règles, maintenance).
-export async function rewriteJson<T>(page: Page, url: string, edit: (body: T) => void): Promise<void> {
+export async function rewriteJson<T>(page: Page | BrowserContext, url: string, edit: (body: T) => void): Promise<void> {
   await page.route(url, async (route) => {
     const res = await route.fetch()
     const body = await res.json()
