@@ -809,6 +809,8 @@ egal "jobs : refus s'il en manque un" "cutover : refus, 6 jobs « wm-% » actifs
 for etape in gel retour degel jobs; do bascule 0 wm_jobs $etape; done
 egal "jobs : après un GO, un gel et un retour, les siens comme avant" "$siens" etat_jobs wm_jobs
 egal "jobs : après un GO, un gel et un retour, ses triggers comme avant" "" depuis "$tmp/suite_marquee_blocage/origine.txt" origine wm_jobs
+bascule 1 wm_jobs verdict
+egal "verdict : refus après un retour" "cutover : refus, la dernière « migrations » n'est pas allée au bout" cat "$trace/sortie"
 
 # Un de ses jobs en cours quand le gel le coupe : pg_cron le dit arrêté, sa session finit et valide. Le gel n'est complet qu'après elle.
 copie wm_tache "$base"
@@ -834,13 +836,40 @@ egal "jobs : refus tant que ses triggers retirés manquent" \
 for etape in retour jobs; do bascule 0 wm_altere $etape; done
 egal "jobs : après ce retour, les siens comme avant" "$siens" etat_jobs wm_altere
 
-# Le schéma wm supprimé trop tôt emporte le séquestre et le grand livre : le retour ne se dit pas fait.
-copie wm_altere suite_marquee_blocage
+# Gel relancé après un retour, sans dégel, et ses triggers retirés une seconde fois : un second retour les remet.
+reprise wm_altere prete_marquee_blocage
+for etape in retour gel; do bascule 0 wm_altere $etape; done
+retire wm_altere
+for etape in retour degel jobs; do bascule 0 wm_altere $etape; done
+egal "retour, gel relancé, retour : schéma public d'origine, ses triggers compris" "" depuis "$tmp/suite_marquee_blocage/origine.txt" origine wm_altere
+
+inachevee() {  # <base> <moment>
+  local etape
+  for etape in rattrapage verdict; do
+    bascule 1 "$1" $etape
+    egal "$etape refusé : $2" "cutover : refus, la dernière « migrations » n'est pas allée au bout" cat "$trace/sortie"
+  done
+}
+# Le schéma wm supprimé trop tôt emporte le séquestre et le grand livre : aucune étape ne se dit faite, et l'issue du message mène au bout.
+reprise wm_altere suite_marquee_blocage
 q "$(url wm_altere)" -c "drop schema wm cascade"
-bascule 1 wm_altere retour
-egal "retour : refus sans le schéma wm d'un rattrapage" \
-  "cutover : refus, schéma wm supprimé avant le retour : copies en vente et mises à reprendre d'une sauvegarde" cat "$trace/sortie"
+for etape in migrations rattrapage verdict degel retour; do
+  bascule 1 wm_altere $etape
+  egal "$etape : refus sans le schéma wm d'un rattrapage" "cutover : refus, schéma wm supprimé avant le retour : copies en vente et mises à \
+reprendre d'une sauvegarde, puis drop table wm_migration.choix et retour" cat "$trace/sortie"
+done
 egal "retour refusé : pas marqué fait" t q "$(url wm_altere)" -c "select retour is null from wm_migration.gel"
+q "$(url wm_altere)" -c "drop table wm_migration.choix"
+for etape in retour degel jobs; do bascule 0 wm_altere $etape; done
+egal "retour sans le schéma wm : ses jobs comme avant" "$siens" etat_jobs wm_altere
+egal "retour sans le schéma wm : schéma public d'origine" "" depuis "$tmp/suite_marquee_blocage/origine.txt" origine wm_altere
+egal "retour sans le schéma wm : rien au relevé qui gênerait le rattrapage d'un nouvel essai" t \
+  q "$(url wm_altere)" -c "select to_regclass('wm_migration.liens') is null"
+# Avant tout rattrapage, rien n'est perdu : nos succès et nos index uniques partent quand même.
+reprise wm_altere migree_marquee_blocage
+q "$(url wm_altere)" -c "drop schema wm cascade"
+inachevee wm_altere "schéma wm supprimé avant tout rattrapage"
+recule retour_wm_supprime wm_altere suite_marquee_blocage
 
 # Un dégel avant le premier rattrapage, ou après un retour : le navigateur écrit de nouveau, plus rien ne passe sans un gel, ni sans une référence
 # prise sous ce gel : après un NO-GO, une nouvelle cacherait la perte.
@@ -902,13 +931,6 @@ egal "contrôle après le GO : une copie d'une pile en vente ne compte pas" "$(<
 
 # Interrompue après 1900, puis relancée : la deuxième fonction de 1910 échoue cinq fois, trois au premier passage, deux au second. Tant que la
 # dernière « migrations » n'a pas fini, un rejeu compris, ni rattrapage ni verdict.
-inachevee() {  # <moment>
-  local etape
-  for etape in rattrapage verdict; do
-    bascule 1 wm_coupee $etape
-    egal "$etape refusé : migrations interrompues, $1" "cutover : refus, la dernière « migrations » n'est pas allée au bout" cat "$trace/sortie"
-  done
-}
 reprise wm_coupee prete_marquee_blocage
 coupee="$(url wm_coupee)"
 q "$coupee" -f - <<'SQL'
@@ -927,14 +949,14 @@ egal "migrations interrompues : trois essais, cinq secondes d'attente au plus po
   sed -n 's/.*ERROR:  //p; /^cutover/p' "$trace/sortie"
 egal "migrations interrompues : 1900 en place, rien de 1910" "t|t" q "$coupee" -c "select to_regclass('wm.card_quizzes') is not null,
   to_regprocedure('wm.quiz_norm(text)') is null"
-inachevee "première passe"
+inachevee wm_coupee "migrations interrompues, première passe"
 recule retour_coupee wm_coupee suite_marquee_blocage
 bascule 0 wm_coupee migrations
 etat migree_marquee_blocage >"$trace/etat.txt"
 egal "migrations relancées : même base qu'en une fois" "" change wm_coupee "$trace/etat.txt"
 q "$coupee" -c "alter sequence essai.coupures restart"
 bascule 1 wm_coupee migrations
-inachevee rejeu
+inachevee wm_coupee "migrations interrompues, rejeu"
 
 # migrations refuse sans référence, ou si les données ont changé depuis J-1 ; rien n'est migré.
 FORME=marquee RESERVE=blocage base=prete_marquee_blocage

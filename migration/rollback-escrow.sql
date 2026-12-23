@@ -1,10 +1,12 @@
 -- Retour arrière : notre app cesse d'écrire, et la base reprend la forme de l'original, avant le GO comme après. wm reste en place, sans effet. Les
 -- droits, les fins d'enchères et les corrections reviennent au dégel (freeze.sql), ses jobs à l'étape jobs de cutover.sh.
 --   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v marque=<colonne de user_cards>] -f migration/rollback-escrow.sql
--- Un gel, même clos, doit exister. Déjà joué pour ce gel : sans effet. Se joue à tout moment, migrations absentes ou interrompues comprises.
+-- Un gel, même clos, doit exister. Déjà joué pour ce gel : sans effet, sauf si ce gel a été relancé depuis, et avec lui le relevé de ses triggers.
+-- Se joue à tout moment, migrations absentes ou interrompues comprises.
 -- « sequestre » : le premier rattrapage a eu lieu. Avant lui, rien à rendre, et une « marque » donnée par erreur effacerait celles des joueurs.
 \set ON_ERROR_STOP on
-select retour is not null as joue, to_regnamespace('wm') is not null as wm, to_regclass('wm_migration.succes') is not null as migre,
+select retour is not null and not exists (select from wm_migration.declencheurs) as joue, to_regnamespace('wm') is not null as wm,
+  to_regclass('wm_migration.succes') is not null as migre,
   to_regclass('wm_migration.choix') is not null as sequestre, to_regclass('wm_migration.liens') is not null as liens,
   to_regclass('cron.job') is not null as cron, :'forme' = 'marquee' as marquee, :'reserve' = 'blocage' as blocage from wm_migration.gel \gset
 \if :joue
@@ -38,6 +40,8 @@ where c.relnamespace = 'public'::regnamespace and f.pronamespace = 'wm'::regname
 -- auth.users n'est pas à nous : nos triggers y restent, leurs fonctions ne font plus rien.
 select distinct format('create or replace function %s returns trigger language plpgsql as $f$ begin return new; end $f$', f.oid::regprocedure)
 from pg_trigger t join pg_proc f on f.oid = t.tgfoid where t.tgrelid = 'auth.users'::regclass and f.pronamespace = 'wm'::regnamespace \gexec
+\endif
+-- Dans public : encore là si le schéma wm a été supprimé trop tôt.
 \if :migre
 -- Nos index uniques refuseraient des écritures de l'ancienne app ; les autres ne gênent pas.
 select format('drop index public.%I', c.relname) from pg_index i join pg_class c on c.oid = i.indexrelid
@@ -64,7 +68,6 @@ insert into public.showcase (user_id, position, user_card_id) select vendeur, po
 on conflict do nothing;
 update public.profiles p set avatar_user_card_id = r.copie, avatar_url = r.avatar_url from rendues r
 where r.avatar and p.id = r.vendeur and p.avatar_user_card_id is null;
-truncate wm_migration.liens;
 \endif
 \endif
 \if :blocage
@@ -74,13 +77,12 @@ from (select a.current_bidder_id as meneur, sum(a.current_bid) as mises from pub
 \endif
 delete from wm.auction_escrow where true;
 \endif
-\endif
 -- Ses triggers sur les comptes, retirés ou coupés sous le gel : sans celui qui crée les profils, ses inscriptions n'en auraient plus.
 select case when t.oid is null then definition else format('alter table %s enable trigger %I', objet, nom) end
 from wm_migration.declencheurs left join pg_trigger t on t.tgrelid = objet::regclass and t.tgname = nom
 where t.oid is null or t.tgenabled = 'D' \gexec
 truncate wm_migration.declencheurs;
 -- Un second essai les relève à neuf.
-drop table if exists wm_migration.succes, wm_migration.uniques, wm_migration.choix;
+drop table if exists wm_migration.finies, wm_migration.succes, wm_migration.uniques, wm_migration.choix, wm_migration.liens;
 update wm_migration.gel set retour = now() where true;
 commit;

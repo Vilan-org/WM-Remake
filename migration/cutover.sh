@@ -20,8 +20,7 @@
 #   bash migration/cutover.sh verdict       même refus, puis nouvelle empreinte comparée à « avant » et verdict.sql : GO, ou écarts, violations et
 #                                           NO-GO
 #   bash migration/cutover.sh retour        rollback-escrow.sql, avant le GO comme après : notre app en maintenance, la base rendue à sa forme, et
-#                                           ses triggers sur les comptes, retirés à la main sous le gel, remis. Refus si le schéma wm a été
-#                                           supprimé après un rattrapage : les copies en vente et les mises n'étaient plus que là
+#                                           ses triggers sur les comptes, retirés à la main sous le gel, remis
 #   bash migration/cutover.sh degel         freeze.sql : fins d'enchères repoussées de la durée du gel, droits rendus, comptes rouverts ; après
 #                                           « retour », corrections défaites. Refus après un rattrapage sans GO : retour d'abord. Sans effet sur
 #                                           un gel déjà clos
@@ -31,7 +30,11 @@
 #                                           enchères dont la fin n'est pas encore repoussée
 # Ordre : inventaire, controle, index ; gel, corrections, empreinte avant, migrations, rattrapage, verdict. GO : degel, jobs. NO-GO, ou retour
 # après le GO : retour, degel, jobs. Nouvel essai après un retour : schéma wm supprimé une fois « jobs » joué, jamais avant, OUT neuf, puis gel.
-# Ses triggers que « controle » dit étrangers (création de ses profils) se retirent entre gel et migrations, à la main, jamais avant le gel.
+# Schéma wm supprimé trop tôt, après un rattrapage : toute étape refuse, car les copies en vente et les mises n'étaient plus que là. Les reprendre
+# d'une sauvegarde à la forme de FORME et RESERVE, en marquee avec étiquettes, vitrine et avatar, puis drop table wm_migration.choix, retour,
+# degel, jobs.
+# Ses triggers que « controle » dit étrangers (création de ses profils) se retirent entre gel et migrations, à la main, jamais avant le gel. Le
+# trigger seul : sans sa fonction, retour ne peut pas le remettre.
 # Avant « degel », aucune page de notre app n'ouvre une enchère échue : wm.auction_detail la réglerait, maintenance ou non.
 # De « migrations » à la fin du premier « rattrapage », personne ne touche à l'argent ni aux copies : le gel arrête le navigateur, la maintenance
 # de l'ancienne app arrête son serveur, et wm.config.maintenance, à vrai dès que wm existe, arrête le nôtre.
@@ -75,12 +78,16 @@ tout_gel='inachevé|inachevé après retour|ouvert|ouvert après retour|clos|clo
 # <états admis> : lit celui du gel dans $gel, et refuse les autres. « après retour » : rollback-escrow.sql est passé. $prise : la référence prise
 # sous ce gel. $faits : les choix du premier rattrapage, vide s'il n'a pas eu lieu, ou si retour l'a défait.
 exige_gel() {
+  local sequestre
   gel="$(lis_table wm_migration.gel "select concat(case when fin is not null then 'clos' when complet is null then 'inachevé' else 'ouvert' end,
     case when retour is not null then ' après retour' end) from wm_migration.gel")"
   : "${gel:=absent}"
   [[ "|$1|" == *"|$gel|"* ]] || refus "gel $gel, attendu : ${1//|/ ou }"
   prise="$(lis_table wm_migration.gel "select reference from wm_migration.gel")"
   faits="$(lis_table wm_migration.choix "select concat_ws(' ', forme, reserve, marque) from wm_migration.choix")"
+  sequestre="$(lis_table wm.auction_escrow "select 'oui'")"
+  [[ -z $faits || -n $sequestre ]] || refus "schéma wm supprimé avant le retour : copies en vente et mises à reprendre d'une sauvegarde, puis \
+drop table wm_migration.choix et retour"
 }
 # Nos succès se mêlent aux siens de « migrations » au premier rattrapage.
 non_migree() {
@@ -108,9 +115,10 @@ choix_sequestre() {  # RESERVE, FORME et, en marquee, MARQUE, dans $voulus
 }
 memes_choix() { [[ -z $faits || $faits == "$voulus" ]] || refus "le premier rattrapage a été fait avec « $faits », pas « $voulus »"; }
 # wm_migration.finies n'existe que si la dernière « migrations » est allée au bout : à moitié migrée, la base garde un vieux wm.check_invariants.
+# Sans le schéma wm, supprimé depuis, tout est à refaire.
 finies() {
   local trace
-  trace="$(lis_table wm_migration.finies "select 'oui'")"
+  trace="$(lis_table wm_migration.finies "select 'oui' where to_regnamespace('wm') is not null")"
   [[ -n $trace ]] || refus "la dernière « migrations » n'est pas allée au bout"
 }
 reference() { [[ -e "$avant" ]] || refus "$avant manque : reprendre l'OUT de ce gel, ou empreinte avant s'il n'en a pas"; }
@@ -204,14 +212,15 @@ jobs, puis nouvel essai"
     ;;
   rattrapage)
     choix_sequestre
-    finies
     passage
+    finies
     memes_choix
     sql "$DATABASE_URL" -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/backfill.sql" >/dev/null
     ;;
   verdict)
     choix RESERVE FORME
     reference
+    exige_gel "$tout_gel"
     finies
     empreinte verdict
     violations="$(lecture "$DATABASE_URL" -f "$ici/verdict.sql")"
@@ -226,8 +235,6 @@ jobs, puis nouvel essai"
     choix_sequestre
     exige_gel "$tout_gel"
     memes_choix
-    sequestre="$(lis_table wm.auction_escrow "select 'oui'")"
-    [[ -z $faits || -n $sequestre ]] || refus "schéma wm supprimé avant le retour : copies en vente et mises à reprendre d'une sauvegarde"
     insiste rollback-escrow.sql -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/rollback-escrow.sql"
     ;;
   degel)
