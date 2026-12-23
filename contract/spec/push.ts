@@ -181,11 +181,16 @@ export const pushSubscribe: RouteSpec = {
         const battle = sql(env, `select id from public.battles where challenger_id = :'u'`, { u: bob.uid })
         await done(send(env, 'PATCH', `/api/battles/${battle}`, alice.uid, { action: 'accept' }))
         await arrives(env, bob, 'battle_accepted')
+        // Partie commencée : la suppression du compte de Bob la donnera à Alice.
+        for (const { uid } of [alice, bob]) {
+          sql(env, `select from wm.battle_action(:'u', :'id', 'submit_deck', jsonb_build_object('card_ids', string_to_array(:'c', ',')))`,
+            { u: uid, id: battle, c: giveCards(db(env), uid, 'C', 3).join() })
+        }
         const guild = guildWith(env, bob.uid, [carol.uid])
         await done(send(env, 'POST', '/api/guilds/invite', bob.uid, { user_id: alice.uid }))
         await arrives(env, alice, 'guild_invite')
         sql(env, `select wm.guild_join(:'u', :'g')`, { u: alice.uid, g: guild })
-        const [copy] = giveCards(db(env), bob.uid, 'C')
+        const [copy] = giveCards(db(env), bob.uid, 'PC')
         const wish = sql(env, `select wm.guild_wish_set(:'u', (select card_id from public.user_cards where id = :'c')) -> 'wishlist' ->> 'id'`,
           { u: alice.uid, c: copy })
         await done(send(env, 'POST', '/api/guilds/wishlist/donate', bob.uid, { wishlist_id: wish, user_card_id: copy }))
