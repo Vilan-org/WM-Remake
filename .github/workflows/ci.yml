@@ -35,7 +35,7 @@ jobs:
   integration:
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 30 # C31 remplacé par M2-R1 : dépôt public, minutes gratuites ; apt de --with-deps jusqu'à 14 min 31 s (C24 du M5a)
+    timeout-minutes: 45 # C31 remplacé par M2-R1 : dépôt public, minutes gratuites ; environ 30 min au M6c (858 E2E), plus l'aléa d'apt (--with-deps : jusqu'à 14 min 31 s, C24 du M5a)
     services:
       postgres:
         image: postgres:17
