@@ -13,7 +13,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Badge, chip } from '@/components/ui/Badge'
-import { line, playSm, playSmIdle, quiet, softTone } from '@/components/ui/button'
+import { line, lineIcon, playSm, playSmIdle, quiet, softTone } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { split } from '@/components/ui/panel'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
@@ -27,7 +27,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
-import { formatAgo, formatInt, ordinal, plural } from '@/lib/format'
+import { formatAgoIn, formatInt, ordinal, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS, sentSince } from '@/lib/friends'
 import { seenText } from '@/lib/presence'
 import { profileStatsOf, rarityCountsOf, type RarityCounts } from '@/lib/reads'
@@ -37,7 +37,6 @@ type Tab = 'showcase' | 'collection'
 const TABS = [{ id: 'showcase', label: 'Vitrine' }, { id: 'collection', label: 'Collection' }] as const
 const LIMIT = 50
 const grid = 'flex flex-wrap justify-center gap-3 sm:gap-[22px] md:gap-[26px]'
-const icon = 'size-[18px] shrink-0'
 // Actions d'un ami (M .p-acts .btn-line) : l'une sous l'autre ; au téléphone, trois colonnes, l'icône au-dessus du libellé.
 const heroLine = `${line} max-md:min-h-14 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-center max-md:text-[12.5px] max-md:leading-tight`
 // Note sous les actions (M .p-acts .hint), centrée.
@@ -218,12 +217,12 @@ export function ProfileView() {
       <PageHeader plain title={entry.title} icon={entry.icon}>
         {view && !missing && (view.isOwn ? (
           <Link href={`/settings#${SECTIONS.profile.id}`} className={line}>
-            <Pencil aria-hidden="true" className={icon} />
+            <Pencil aria-hidden="true" className={lineIcon} />
             Modifier mon profil
           </Link>
         ) : (
           <button type="button" onClick={() => setReporting(true)} className={quiet}>
-            <Flag aria-hidden="true" className={icon} />
+            <Flag aria-hidden="true" className={lineIcon} />
             Signaler
           </button>
         ))}
@@ -237,7 +236,7 @@ export function ProfileView() {
             art={<EmptyIcon icon={Search} />}
             action={(
               <Link href="/friends" className={line}>
-                <Users aria-hidden="true" className={icon} />
+                <Users aria-hidden="true" className={lineIcon} />
                 Chercher un joueur
               </Link>
             )}
@@ -275,15 +274,15 @@ export function ProfileView() {
                   {view.isFriend ? (
                     <>
                       <Link href={`/dms?with=${p.id}`} className={heroLine}>
-                        <MessageCircle aria-hidden="true" className={icon} />
+                        <MessageCircle aria-hidden="true" className={lineIcon} />
                         Message
                       </Link>
                       <Link href={`/trades/new?with=${p.id}`} className={heroLine}>
-                        <ArrowRightLeft aria-hidden="true" className={icon} />
+                        <ArrowRightLeft aria-hidden="true" className={lineIcon} />
                         Proposer un échange
                       </Link>
                       <button type="button" aria-disabled={busy || undefined} onClick={() => void challenge(p)} className={heroLine}>
-                        <Swords aria-hidden="true" className={icon} />
+                        <Swords aria-hidden="true" className={lineIcon} />
                         Défier
                       </button>
                     </>
@@ -304,11 +303,11 @@ export function ProfileView() {
                           Accepter sa demande
                         </button>
                         <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendAnswer(f.id, 'decline', p.username))} className={line}>
-                          <X aria-hidden="true" className={icon} />
+                          <X aria-hidden="true" className={lineIcon} />
                           Refuser
                         </button>
                       </div>
-                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami ${formatAgo(f.created_at)}.`}</p>
+                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami ${formatAgoIn(f.created_at)}.`}</p>
                     </>
                   ) : (
                     <>
@@ -318,7 +317,7 @@ export function ProfileView() {
                         {RELATION_STATUS.sent}
                       </p>
                       <button type="button" aria-disabled={busy || undefined} onClick={() => void act(...friendRemove(f.id))} className={`${quiet} justify-center`}>
-                        <X aria-hidden="true" className={icon} />
+                        <X aria-hidden="true" className={lineIcon} />
                         Annuler la demande
                       </button>
                       <p className={hint}>{sentSince(f.created_at)}</p>
@@ -342,7 +341,7 @@ export function ProfileView() {
                   onPrivate={turnedPrivate}
                 />
               ) : (
-                <div className="space-y-6 pt-6 max-md:space-y-4 max-md:pt-4">
+                <div className="space-y-6 max-md:space-y-4">
                   <Section
                     id={`${id}-showcase`}
                     title="Vitrine"
@@ -371,7 +370,7 @@ export function ProfileView() {
                     )}
                     {view.recent_achievements && (
                       <Section id={`${id}-ach`} title="Succès récents" icon={Trophy}>
-                        <RecentAchievements list={view.recent_achievements} />
+                        <RecentAchievements list={view.recent_achievements} own={view.isOwn} />
                       </Section>
                     )}
                   </div>

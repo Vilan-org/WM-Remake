@@ -55,11 +55,13 @@ do $$ begin
 end $$;
 select pg_temp.inv('début de 50');
 
--- Rejeu de 2490 deux fois (M5b-18, R-num : chaque test qui rejoue 2480 rejoue 2490 après elle). Réglages des fonctions neuves et
+-- Rejeu de 2490 deux fois, puis de 2530 (M5b-18, R-num : chaque test qui rejoue 2480 rejoue 2490, 2500 et 2530 après elle). Réglages des fonctions neuves et
 -- redéfinies, aucun droit hors service_role, tables fermées, trigger G1, colonnes.
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ declare fs text[] := array['account_export', 'admin_contact_done', 'check_invariants', 'contact_forget', 'contact_send', 'email_change_take',
   'get_prefs', 'notification_data', 'notifications_list', 'profile_get', 'rate_take', 'set_pref', 'shop_state', 'showcase_set_all',
   'staff_dashboard']; begin
@@ -170,7 +172,15 @@ do $$ declare me uuid := pg_temp.player('StsO10', 500); f uuid := pg_temp.player
   r := wm.profile_get(x, 'StsO10');
   assert r ? 'stats' and r -> 'stats' = 'null' and r -> 'rank' = 'null' and r -> 'recent_achievements' = 'null', 'privé lu par un tiers : ' || r::text;
   insert into public.friendships (requester_id, addressee_id, status) values (me, x, 'accepted');
-  assert wm.profile_get(x, 'StsO10') #>> '{stats,battles_played}' = '3', 'ami';
+  -- Succès récents d'un autre : le jour (de Paris) seul, jamais l'heure ; les siens à la seconde (ci-dessus).
+  update public.user_achievements set unlocked_at = '2026-01-10 23:30+00' where user_id = me
+    and achievement_id = (select id from public.achievements order by sort_order, id limit 1);
+  update public.user_achievements set unlocked_at = '2026-01-09 12:00+00' where user_id = me and unlocked_at <> '2026-01-10 23:30+00';
+  r := wm.profile_get(x, 'StsO10');
+  assert r #>> '{stats,battles_played}' = '3', 'ami';
+  assert (select jsonb_agg(e -> 'unlocked_at') from jsonb_array_elements(r -> 'recent_achievements') e)
+    = '["2026-01-11", "2026-01-09", "2026-01-09", "2026-01-09"]', 'au jour : ' || (r -> 'recent_achievements')::text;
+  assert (wm.profile_get(me, 'StsO10') #>> '{recent_achievements,0,unlocked_at}')::timestamptz = '2026-01-10 23:30+00', 'soi, à la seconde';
   assert wm.profile_get(x, 'StxO10') -> 'rank' = 'null', 'hors classement';
   perform pg_temp.inv('statistiques');
 end $$;
@@ -190,6 +200,7 @@ do $$ declare u uuid := pg_temp.player('ProO10'); v uuid := pg_temp.player('PrvO
 end $$;
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select started_at from wm.subscriptions where id = 'sub_o10_b') = '2026-03-02', 'premier pro_started';
   assert (select started_at from wm.subscriptions where id = 'sub_o10_c') is null, 'sans pro_started : nulle';

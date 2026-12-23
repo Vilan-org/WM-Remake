@@ -77,6 +77,7 @@ select pg_temp.inv('début de 49');
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ declare fs text[] := array['account_export', 'chat_conversations', 'check_invariants', 'friendship_json', 'guild_board_me', 'guild_get', 'guild_member_scores_forget',
   'guild_members', 'guild_score_add', 'guild_week_members', 'leaderboard_top', 'player_tags', 'profile_get', 'profile_json']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
@@ -266,6 +267,7 @@ update wm.guild_member_scores set wins = 9 where user_id = (select k from backfi
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ declare b backfill; begin
   select * into b from backfill;
   assert pg_temp.score(b.g, b.l) = '[2, 1000, 0]', 'ligne du chef relue des sources : ' || coalesce(pg_temp.score(b.g, b.l)::text, 'null');

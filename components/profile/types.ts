@@ -9,7 +9,7 @@ export type Profile = {
   id: string; username: string; avatar_url: string | null; bio?: string | null; is_public: boolean; created_at: string
 } & PlayerTags & Presence
 
-// Succès atteint d'un joueur (recent_achievements de wm.profile_get, 2490).
+// Succès atteint d'un joueur (recent_achievements de wm.profile_get, 2490) : à l'instant pour soi, au jour (« AAAA-MM-JJ ») pour un autre (2530).
 export type RecentAchievement = { id: string; title: string; description: string; category: string; unlocked_at: string }
 
 // GET /api/profile/{username} ; friendship : la ligne de la paire, quel qu'en soit le statut. stats (compteurs bruts, lus par profileStatsOf),

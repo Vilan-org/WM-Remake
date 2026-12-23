@@ -1,10 +1,9 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, sql, test } from './fixtures'
+import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, sql, test, toasts } from './fixtures'
 
 // Sélecteurs repris de trade-journey.spec.ts, profile.spec.ts et dms.spec.ts.
 const section = (page: Page, title: string) =>
   page.locator('main section').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // Une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const badge = (page: Page) => page.locator('button[aria-label="Notifications"] + span')
@@ -136,8 +135,8 @@ where sender_id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: uids.join
     // Premier emplacement libre choisi d'emblée.
     await expect(cards.getByRole('button', { name: 'Emplacement 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await press(cards.getByRole('button', { name: Z, exact: true }))
+    await press(cards.getByRole('button', { name: 'Enregistrer la vitrine', exact: true }))
     await expect(toasts(ap)).toContainText('Vitrine mise à jour.')
-    await press(cards.getByRole('button', { name: 'Fermer la vitrine', exact: true }))
     await expect(cards).toHaveCount(0)
     await expect(region(ap, 'Vitrine (1/4)').getByText(Z, { exact: true })).toBeVisible()
 

@@ -42,6 +42,7 @@ select pg_temp.inv('début de 43');
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select string_agg(format('%s %s %s', column_name, udt_name, is_nullable), ', ' order by column_name)
     from information_schema.columns where table_schema = 'wm' and table_name = 'pack_log')

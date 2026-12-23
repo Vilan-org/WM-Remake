@@ -59,6 +59,12 @@ export function formatAgo(iso: string, now = Date.now()): string {
   return daysAgo(iso, now) === 1 ? 'hier' : formatShortDate(iso)
 }
 
+// formatAgo dans une phrase : « le » devant la date courte (« Vu le 12 déc. », « Demande reçue hier »).
+export function formatAgoIn(iso: string, now = Date.now()): string {
+  const ago = formatAgo(iso, now)
+  return ago === formatShortDate(iso) ? `le ${ago}` : ago
+}
+
 // Jours calendaires du joueur (heure locale) entre `iso` et `now` : 0 aujourd'hui, 1 hier. Comptés en jours UTC des dates locales : un
 // changement d'heure ne décale rien.
 const localDay = (t: number): number => {
@@ -66,6 +72,17 @@ const localDay = (t: number): number => {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
 }
 export const daysAgo = (iso: string, now = Date.now()): number => localDay(now) - localDay(Date.parse(iso))
+
+// Jour seul d'un événement (« AAAA-MM-JJ », jour de Paris : 2530, succès récents d'un autre) : « aujourd'hui », « hier », « il y a N jours ».
+// sv-SE écrit une date au format ISO.
+const parisDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' })
+export function formatDaysAgo(day: string, now = Date.now()): string {
+  const n = (Date.parse(parisDay.format(now)) - Date.parse(day)) / 86_400_000
+  return n < 1 ? 'aujourd\'hui' : n === 1 ? 'hier' : `il y a ${formatInt(n)}\u00a0jours`
+}
+
+// Page d'un joueur (règle 6 : un pseudo peut porter ?, # ou une espace).
+export const profileHref = (username: string): string => `/profile/${encodeURIComponent(username)}`
 
 // Séparateur de jour du fil de /dms (M .jour) : « Aujourd'hui », « Hier », puis la date en toutes lettres.
 export function formatDay(iso: string, now = Date.now()): string {
@@ -124,3 +141,7 @@ export function antisnipe(a?: { window_s: number; extend_s: number } | null): st
 // espace fine insécable, celle devant : une insécable ; rien n'est ajouté (« 12:30 », adresses intactes), idempotente.
 // Seul utilitaire de typographie de l'app : jamais sur un texte libre de joueur ni sur le JSON d'une route.
 export const frenchSpaces = (s: string): string => s.replace(/ ([;!?])/g, '\u202f$1').replace(/ :/g, '\u00a0:')
+
+// Phrase source d'une question de quiz, à l'affichage : typographie, et milliers des vues, que les modèles de secours écrivent bruts
+// (« « Article » : 51676 vues », wm.template_quiz).
+export const sourceText = (s: string): string => frenchSpaces(s).replace(/(?<=»\u00a0: )\d+(?= vues)/g, (n) => formatInt(Number(n)))

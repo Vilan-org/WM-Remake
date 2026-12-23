@@ -51,6 +51,7 @@ select pg_temp.inv('début de 46');
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('trade_json', 'trade_detail'))

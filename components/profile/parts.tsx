@@ -10,7 +10,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { RarityCount } from '@/components/ui/Badge'
 import { subTitle } from '@/components/ui/panel'
 import { Stat } from '@/components/ui/Podium'
-import { carteWord, formatAgo, formatInt, formatMonthYear, plural } from '@/lib/format'
+import { carteWord, formatAgo, formatDaysAgo, formatInt, formatMonthYear, plural } from '@/lib/format'
 import type { PlayerTags } from '@/lib/friends'
 import { RARITY, rarityOf } from '@/lib/rarity'
 import type { ProfileStats, RarityCounts } from '@/lib/reads'
@@ -178,15 +178,16 @@ export function StatTiles({ stats }: { stats: ProfileStats }) {
 }
 
 // Succès récents d'un autre joueur (M .p-succes, profil d'un ami) : les quatre derniers atteints, la médaille faite de sa catégorie, le titre
-// et le but de la ligne de /achievements (AchievementText) suivis de leur date ; sans réclamation, ce ne sont pas les siens.
-export function RecentAchievements({ list }: { list: RecentAchievement[] }) {
+// et le but de la ligne de /achievements (AchievementText) suivis de leur date ; sans réclamation, ce ne sont pas les siens. own : les siens
+// vus « comme les autres », datés à l'instant ; ceux d'un autre, au jour (2530).
+export function RecentAchievements({ list, own }: { list: RecentAchievement[]; own: boolean }) {
   if (!list.length) return <p className="text-sm text-[var(--color-foreground)]/70">Aucun succès pour l&apos;instant.</p>
   return (
     <ul className="divide-y divide-[var(--color-border)]">
       {list.map((a) => (
         <li key={a.id} className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 py-2.5">
           <Medal icon={iconOf(a)} look="done" compact />
-          <AchievementText a={a} compact note={<> · <time dateTime={a.unlocked_at}>{formatAgo(a.unlocked_at)}</time></>} />
+          <AchievementText a={a} compact note={<> · <time dateTime={a.unlocked_at}>{own ? formatAgo(a.unlocked_at) : formatDaysAgo(a.unlocked_at)}</time></>} />
         </li>
       ))}
     </ul>

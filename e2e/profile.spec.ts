@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
-  befriend, expect, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test,
-  titleOf, toasts,
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, noSideScroll,
+  routeOnce, seenAgo, sql, test, titleOf, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -42,7 +42,6 @@ const ask = (from: User, to: User) =>
   sql(`insert into public.friendships (requester_id, addressee_id) values (:'r', :'a')`, { r: from.uid, a: to.uid })
 const reportOf = (from: User, to: User) => sql(`select coalesce(string_agg(reason || ':' || coalesce(details, '<null>'), ','), '')
 from public.reports where reporter_id = :'f' and reported_user_id = :'t'`, { f: from.uid, t: to.uid })
-const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 const LOAD_FAILED = 'Impossible de charger cette page.'
 // Héros du joueur (M .p-hero, Task 16c du M6c) : la région nommée par son pseudo (le h1) ; ses actions, dans l'ordre. « Signaler » est
 // dans l'en-tête de la page, hors du héros.
@@ -684,10 +683,7 @@ test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 
   const targets = main.getByRole('button').or(main.getByRole('link', { name: /^(Message|Proposer un échange)$/ })).or(main.getByRole('tab'))
   // Message, Proposer un échange, Défier, Signaler, Vitrine, Collection, la carte de la vitrine.
   await expect(targets).toHaveCount(7)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await targets.all())
   // Titre de la modale au pseudo sans coupure : il passe à la ligne, la boîte ne déborde pas.
   await page.getByRole('button', { name: 'Signaler' }).click()
   const dialog = dialogFor(page, long)
@@ -695,8 +691,7 @@ test('360 px, un ami au pseudo de 24 caractères et à la bio d\'un seul mot de 
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
   // Pied de la boîte : « Annuler » et l'envoi, côte à côte, à 44 px au moins.
   for (const name of ['Annuler', 'Envoyer le signalement']) {
-    const box = (await dialog.getByRole('button', { name, exact: true }).boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+    await expectTargets(dialog.getByRole('button', { name, exact: true }))
   }
 })
 
@@ -715,8 +710,7 @@ for (const [state, setup, names] of [
     await noSideScroll(page)
     const main = page.locator('main')
     for (const n of names) {
-      const box = (await main.getByRole('button', { name: n, exact: true }).or(main.getByRole('link', { name: n, exact: true })).boundingBox())!
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+      await expectTargets(main.getByRole('button', { name: n, exact: true }).or(main.getByRole('link', { name: n, exact: true })))
     }
   })
 }
@@ -781,6 +775,8 @@ const myShowcase = (page: Page) => page.getByRole('dialog', { name: 'Ma vitrine'
 // Bouton d'un emplacement de la modale (bascule : aria-pressed), et la croix qui le vide.
 const slotIn = (page: Page, n: number) => myShowcase(page).getByRole('button', { name: `Emplacement ${n}`, exact: true })
 const removeIn = (page: Page, title: string, n: number) => myShowcase(page).getByRole('button', { name: `Retirer ${title} de l'emplacement ${n}`, exact: true })
+const save = (page: Page) => myShowcase(page).getByRole('button', { name: 'Enregistrer la vitrine', exact: true })
+const pick = (page: Page, copy: string) => myShowcase(page).getByRole('button', { name: titleOf(copy), exact: true })
 async function openShowcase(page: Page) {
   await modify(page).click()
   await expect(myShowcase(page)).toBeVisible()
@@ -880,91 +876,101 @@ test('/profile, vitrine : deux emplacements posés sur l\'aura « vedette » de 
   await expect(stats.getByRole('link', { name: 'Voir ma collection' })).toHaveAttribute('href', '/collection')
 })
 
-test('« Ma vitrine » au clavier : le premier emplacement libre choisi, un autre au clavier, la carte posée → « Vitrine mise à jour. », la modale reste ; la croix vide l\'emplacement, le focus sur lui ; copie déjà posée → l\'alerte ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
+test('« Ma vitrine » au clavier : premier emplacement libre choisi ; carte posée, déplacée, une autre retirée par sa croix (focus sur l\'emplacement) : rien n\'est écrit avant « Enregistrer la vitrine », puis une seule requête, « Vitrine mise à jour. », la page suit et le focus revient', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
-  const title = titleOf(copy)
+  const [old] = giveCopies(me, 'C')
+  showcase(me, old, 0)
   await edit(page)
+  const writes: string[] = []
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/showcase' && r.method() !== 'GET') writes.push(r.method()) })
   await modify(page).focus()
   await page.keyboard.press('Enter')
   const dialog = myShowcase(page)
   for (const n of [1, 2, 3, 4]) await expect(slotIn(page, n)).toBeVisible()
-  await expect(slotIn(page, 1)).toHaveAttribute('aria-pressed', 'true')
-  await slotIn(page, 3).focus()
-  await page.keyboard.press('Enter')
+  await expect(slotIn(page, 2)).toHaveAttribute('aria-pressed', 'true')
+  const press = async (el: Locator) => {
+    await el.focus()
+    await page.keyboard.press('Enter')
+  }
+  await press(pick(page, copy))
+  await expect(slotIn(page, 2)).toHaveAccessibleDescription(titleOf(copy))
+  await expect(dialog.getByRole('status')).toHaveText(`Emplacement 2 : ${titleOf(copy)}`)
+  await expect(pick(page, copy)).toBeFocused()
+  // Posée ailleurs, la même copie change d'emplacement ; elle porte l'étiquette du dernier.
+  await press(slotIn(page, 3))
   await expect(slotIn(page, 3)).toHaveAttribute('aria-pressed', 'true')
-  await expect(slotIn(page, 1)).toHaveAttribute('aria-pressed', 'false')
-  const card = dialog.getByRole('button', { name: title, exact: true })
-  await card.focus()
-  await page.keyboard.press('Enter')
+  await expect(slotIn(page, 2)).toHaveAttribute('aria-pressed', 'false')
+  await press(pick(page, copy))
+  await expect(slotIn(page, 3)).toHaveAccessibleDescription(titleOf(copy))
+  await expect(slotIn(page, 2)).toHaveAccessibleDescription('')
+  await expect(dialog.getByRole('listitem').filter({ has: page.getByRole('button', { name: titleOf(copy), exact: true }) })).toContainText('Emplacement 3')
+  await press(removeIn(page, titleOf(old), 1))
+  await expect(slotIn(page, 1)).toBeFocused()
+  await expect(removeIn(page, titleOf(old), 1)).toHaveCount(0)
+  expect([writes, slots(me)]).toEqual([[], `0:${old}`])
+
+  await press(save(page))
   await expect(toasts(page)).toContainText('Vitrine mise à jour.')
-  await expect(dialog).toBeVisible()
-  expect(slots(me)).toBe(`2:${copy}`)
-  await expect(slotIn(page, 3)).toHaveAccessibleDescription(title)
-  await expect(card).toBeFocused()
-  // La copie posée porte l'étiquette de son emplacement.
-  await expect(dialog.getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) })).toContainText('Emplacement 3')
-
-  await removeIn(page, title, 3).focus()
-  await page.keyboard.press('Enter')
-  await expect(toasts(page)).toContainText('Carte retirée de la vitrine.')
-  await expect(slotIn(page, 3)).toBeFocused()
-  await expect(removeIn(page, title, 3)).toHaveCount(0)
-  expect(slots(me)).toBe('')
-
-  // Même copie posée ailleurs, sans relecture : le serveur refuse, la modale reste ouverte.
-  showcase(me, copy, 1)
-  await slotIn(page, 1).click()
-  await card.click()
-  await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
-  await expect(dialog).toBeVisible()
-  expect(slots(me)).toBe(`1:${copy}`)
-  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(modify(page)).toBeFocused()
+  expect([writes, slots(me)]).toEqual([['POST'], `2:${copy}`])
+  const vitrine = region(page, 'Vitrine (1/4)')
+  await expect(vitrine.locator('[data-slot="2"] div[class*="glow-"]')).toHaveCount(1)
+  await expect(vitrine.locator('[data-slot="2"] .aura')).toHaveAttribute('data-rarete', 'r')
 })
 
-// Revue 0 de la Task 16b : choix et croix partagent l'alerte de la vitrine ; jamais deux à la fois, ni une alerte périmée.
-test('« Ma vitrine » : choix refusé puis croix en échec → une seule alerte, celle de la croix ; croix réussie → plus d\'alerte ; refus, fermeture et réouverture → plus d\'alerte', async ({ page, login }) => {
-  const me = await viewer(login)
-  const a = imageCopy(me)
-  const [b] = giveCopies(me, 'C')
-  showcase(me, a, 0)
-  await edit(page)
-  const dialog = await openShowcase(page)
-  // La copie b posée ailleurs, sans relecture : le serveur refuse le choix.
-  showcase(me, b, 3)
-  const pickB = dialog.getByRole('button', { name: titleOf(b), exact: true })
-  await pickB.click()
-  await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
-  await routeOnce(page, '**/api/showcase', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'DELETE')
-  await removeIn(page, titleOf(a), 1).click()
-  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
-  await removeIn(page, titleOf(a), 1).click()
-  await expect(toasts(page)).toContainText('Carte retirée de la vitrine.')
-  await expect(dialog.getByRole('alert')).toHaveCount(0)
-  await pickB.click()
-  await expect(dialog.getByRole('alert')).toHaveText('Cette carte est déjà dans ta vitrine')
-  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
-  await expect(dialog).toHaveCount(0)
-  await openShowcase(page)
-  await expect(pickB).toBeVisible()
-  await expect(dialog.getByRole('alert')).toHaveCount(0)
-})
-
-test('« Ma vitrine » : posée puis fermée, la vitrine de la page suit sans relecture (« Vitrine (1/4) », la carte sur l\'aura) ; Échap ferme', async ({ page, login }) => {
+test('« Ma vitrine » : « Annuler », la croix et Échap laissent la vitrine telle quelle, le focus rendu ; rouverte, elle repart de la vitrine enregistrée', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   await edit(page)
+  const leave: (() => Promise<void>)[] = [
+    () => myShowcase(page).getByRole('button', { name: 'Annuler', exact: true }).click(),
+    () => myShowcase(page).getByRole('button', { name: 'Fermer la vitrine', exact: true }).click(),
+    () => page.keyboard.press('Escape'),
+  ]
+  for (const close of leave) {
+    const dialog = await openShowcase(page)
+    await expect(slotIn(page, 1)).toHaveAccessibleDescription('')
+    await pick(page, copy).click()
+    await expect(slotIn(page, 1)).toHaveAccessibleDescription(titleOf(copy))
+    await close()
+    await expect(dialog).toHaveCount(0)
+    await expect(modify(page)).toBeFocused()
+  }
+  await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
+  expect(slots(me)).toBe('')
+})
+
+// Copie partie ailleurs (défaussée, vendue) sans relecture : le serveur refuse tout, le brouillon reste ; l'alerte tombe avec lui.
+test('« Ma vitrine » : enregistrement refusé → l\'alerte, la modale et son brouillon ; carte retirée → plus d\'alerte, l\'enregistrement passe ; refus puis réouverture → plus d\'alerte', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [gone, copy] = [imageCopy(me), imageCopy(me)]
+  await edit(page)
   const dialog = await openShowcase(page)
-  await dialog.getByRole('button', { name: titleOf(copy), exact: true }).click()
-  await expect(toasts(page)).toContainText('Vitrine mise à jour.')
-  await page.keyboard.press('Escape')
+  await pick(page, gone).click()
+  await slotIn(page, 2).click()
+  await pick(page, copy).click()
+  const title = titleOf(gone)
+  sql(`select wm.discard(:'uid', :'copy')`, { uid: me.uid, copy: gone })
+  await save(page).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Vous ne possédez pas cette carte')
+  expect(slots(me)).toBe('')
+  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click()
+  await openShowcase(page)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  // Copies relues à l'ouverture : la copie partie n'y est plus.
+  await expect(dialog.getByRole('button', { name: title, exact: true })).toHaveCount(0)
+  await pick(page, copy).click()
+  await routeOnce(page, '**/api/showcase', (r) => r.fulfill({ status: 500 }), (r) => r.request().method() === 'POST')
+  await save(page).click()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  await removeIn(page, titleOf(copy), 1).click()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await pick(page, copy).click()
+  await save(page).click()
   await expect(dialog).toHaveCount(0)
-  await expect(modify(page)).toBeFocused()
-  const vitrine = region(page, 'Vitrine (1/4)')
-  await expect(vitrine.locator('[data-slot="0"] div[class*="glow-"]')).toHaveCount(1)
-  await expect(vitrine.locator('[data-slot="0"] .aura')).toHaveAttribute('data-rarete', 'r')
+  expect(slots(me)).toBe(`0:${copy}`)
 })
 
 test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, sans placeholder ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {
@@ -1029,31 +1035,28 @@ test('« Ma vitrine » : la lecture filtrée en échec, « Réessayer » relit s
 })
 
 // Corps JSON d'un 2xx sans sa clé (jamais rendu par nos routes) : une issue incertaine, jamais une page qui plante. La bio : /settings.
-test('« Ma vitrine », écriture à 2xx sans sa clé ({}) : cartes et emplacements en aria-disabled pendant le choix → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
+test('« Ma vitrine », écriture à 2xx sans sa clé ({}) : cartes, emplacements, croix et fermeture en aria-disabled pendant l\'enregistrement → l\'alerte d\'issue incertaine, la page reste', async ({ page, login }) => {
   const me = await viewer(login)
   const copy = imageCopy(me)
   await edit(page)
-  // Réponse retenue : pendant le choix, les cartes et les emplacements sont en aria-disabled.
+  // Réponse retenue : pendant l'enregistrement, tout attend.
   let release = () => {}
   const held = new Promise<void>((r) => { release = r })
   await routeOnce(page, '**/api/showcase', async (r) => {
     await held
     await r.fulfill({ json: {} })
-  }, (r) => r.request().method() === 'PUT')
+  }, (r) => r.request().method() === 'POST')
   const dialog = await openShowcase(page)
-  const pick = dialog.getByRole('button', { name: titleOf(copy), exact: true })
-  await expect(pick).not.toHaveAttribute('aria-disabled')
-  await pick.click()
-  await expect(pick).toHaveAttribute('aria-disabled', 'true')
-  await expect(slotIn(page, 2)).toHaveAttribute('aria-disabled', 'true')
-  // La fermeture attend la réponse (garde) et l'annonce (règle 10).
-  const closeBtn = dialog.getByRole('button', { name: 'Fermer la vitrine' })
-  await expect(closeBtn).toHaveAttribute('aria-disabled', 'true')
+  await pick(page, copy).click()
+  await save(page).click()
+  const waits = [pick(page, copy), slotIn(page, 2), removeIn(page, titleOf(copy), 1), save(page),
+    dialog.getByRole('button', { name: 'Annuler', exact: true }), dialog.getByRole('button', { name: 'Fermer la vitrine', exact: true })]
+  for (const b of waits) await expect(b).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
   release()
   await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
-  await expect(pick).not.toHaveAttribute('aria-disabled')
-  await expect(slotIn(page, 2)).not.toHaveAttribute('aria-disabled')
-  await expect(closeBtn).not.toHaveAttribute('aria-disabled')
+  for (const b of waits) await expect(b).not.toHaveAttribute('aria-disabled')
   await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(region(page, 'Vitrine (0/4)')).toBeVisible()
@@ -1192,17 +1195,12 @@ test('/profile à 360 px, un emplacement posé, une bio d\'un seul mot de 280 ca
   const view = page.locator('main [data-ready]')
   const targets = view.getByRole('button').or(view.getByRole('link'))
   await expect(targets).toHaveCount(8)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await targets.all())
   const dialog = await openShowcase(page)
   await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
-  for (const target of [slotIn(page, 1), slotIn(page, 2), removeIn(page, titleOf(copy), 1), dialog.getByRole('button', { name: 'Fermer la vitrine' })]) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(slotIn(page, 1), slotIn(page, 2), removeIn(page, titleOf(copy), 1), dialog.getByRole('button', { name: 'Fermer la vitrine' }), save(page),
+    dialog.getByRole('button', { name: 'Annuler', exact: true }))
 })
 
 // Profil d'un autre (O10, M profil?u=Colibri) : statistiques, rang de la semaine dans la ligne de méta et succès récents, lus avec le profil.
@@ -1219,7 +1217,7 @@ select wm.lock_users(array[:'o', :'m']::uuid[]);
 select wm.battle_finish(:'battle', :'o');
 commit;
 insert into public.user_achievements (user_id, achievement_id, unlocked_at) values (:'o', md5('wm-ach:first_c')::uuid, now() - interval '2 days'),
-  (:'o', md5('wm-ach:first_r')::uuid, now() - interval '1 hour')`, { o: owner.uid, m: me.uid })
+  (:'o', md5('wm-ach:first_r')::uuid, now())`, { o: owner.uid, m: me.uid })
   const titles = sql(`select string_agg(title, '|' order by sort_order) from public.achievements
 where id in (md5('wm-ach:first_r')::uuid, md5('wm-ach:first_c')::uuid)`).split('|')
   await open(page, owner.username)
@@ -1230,11 +1228,12 @@ where id in (md5('wm-ach:first_r')::uuid, md5('wm-ach:first_c')::uuid)`).split('
   await expect(stats.getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem')).toHaveCount(6)
   const recent = region(page, 'Succès récents')
   await expect(recent.getByRole('listitem')).toHaveCount(2)
-  // Du plus récent : « Rare » (il y a une heure), puis « Commune » (avant-hier).
+  // Du plus récent : « Rare » (à l'instant), puis « Commune » (avant-hier), datés au jour seul, sans l'heure jusque dans le balisage (2530).
   const [c, r] = titles
   await expect(recent.getByRole('listitem').first()).toContainText(r)
   await expect(recent.getByRole('listitem').last()).toContainText(c)
-  await expect(recent.locator('time')).toHaveCount(2)
+  await expect(recent.locator('time')).toHaveText(['aujourd\'hui', 'il y a 2 jours'])
+  for (const t of await recent.locator('time').all()) await expect(t).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}$/)
   // Médaille de sa catégorie (« Cartes et rareté » : les étincelles de /achievements), pas un trophée pour tous.
   await expect(recent.locator('svg.lucide-sparkles')).toHaveCount(2)
 })

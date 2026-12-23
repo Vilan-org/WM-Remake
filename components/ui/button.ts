@@ -48,6 +48,8 @@ export const playSmIdle = face(sm, idle)
 export const proCta = raised(sm, 'bg-[#a78bfa] text-[#1a1033] shadow-[0_5px_0_#6d4fd6] active:shadow-[0_2px_0_#6d4fd6]')
 // Bouton secondaire à icône et libellé (M .btn-line) : le contour de ghost, centré, semi-gras.
 export const line = outlined('justify-center gap-2 px-4 text-sm font-semibold')
+// Son icône : 18 px.
+export const lineIcon = 'size-[18px] shrink-0'
 // Bouton à icône et libellé qui devient une icône seule de 44 px au téléphone (libellé en max-md:sr-only chez l'appelant) : lineSm,
 // le tri de /global-collection (M .tool-btn).
 export const iconOnlyMd = 'max-md:w-11 max-md:justify-center max-md:px-0'

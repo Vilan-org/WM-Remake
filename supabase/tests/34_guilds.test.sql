@@ -67,6 +67,7 @@ update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;

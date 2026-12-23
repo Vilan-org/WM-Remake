@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatDay, formatCountdown, formatGain, formatHm, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, wikibidous, youHave } from './format'
+import { antisnipe, cartes, carteWord, daysAgo, every, formatAgo, formatAgoIn, formatDay, formatDaysAgo, formatCountdown, formatGain, formatHm, formatInt, formatLongDate, formatMonthYear, formatRemaining, formatShortDate, formatTime, formatW, formatWeek, frenchSpaces, ordinal, sourceText, wikibidous, youHave } from './format'
 
 test('formatInt : fr-FR, espace fine insécable U+202F entre les milliers', () => {
   expect(formatInt(6974)).toBe('6\u202f974')
@@ -82,6 +82,28 @@ test('formatAgo : « à l\'instant » sous la minute, puis minutes, heures, « h
   // 47 h avant midi : le 4 décembre, avant-hier, pas « hier ».
   expect(ago(47 * 3_600_000)).toBe('4 déc.')
   expect(ago(47 * 3_600_000)).toBe(formatShortDate(new Date(2026, 11, 4, 13).toISOString()))
+})
+
+test('formatAgoIn : « le » devant la seule date courte', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z')
+  expect(formatAgoIn('2026-12-06T11:55:00Z', now)).toBe('il y a 5\u00a0min')
+  expect(formatAgoIn('2026-12-03T12:00:00Z', now)).toBe(`le ${formatShortDate('2026-12-03T12:00:00Z')}`)
+})
+
+test('sourceText : milliers des vues d\'une phrase source, typographie ; années et titres intacts', () => {
+  expect(sourceText('« Chat » : 51676 vues ; « Année 1789 » : 980 vues')).toBe('« Chat »\u00a0: 51\u202f676 vues\u202f; « Année 1789 »\u00a0: 980 vues')
+  expect(sourceText('Ville fondée en 1789, 51676 vues.')).toBe('Ville fondée en 1789, 51676 vues.')
+})
+
+test('formatDaysAgo : jour de Paris seul → « aujourd\'hui », « hier », « il y a N jours », quel que soit le fuseau du navigateur', () => {
+  // 23 h 30 UTC le 10 janvier : déjà le 11 à Paris.
+  const now = Date.parse('2026-01-10T23:30:00Z')
+  expect(formatDaysAgo('2026-01-11', now)).toBe('aujourd\'hui')
+  expect(formatDaysAgo('2026-01-10', now)).toBe('hier')
+  expect(formatDaysAgo('2026-01-09', now)).toBe('il y a 2\u00a0jours')
+  expect(formatDaysAgo('2022-01-11', now)).toBe('il y a 1\u202f461\u00a0jours')
+  // Horloge du client en retard d'un jour : jamais « dans un jour ».
+  expect(formatDaysAgo('2026-01-12', now)).toBe('aujourd\'hui')
 })
 
 test('daysAgo et formatDay : jours calendaires du joueur, « Aujourd\'hui », « Hier », puis la date en toutes lettres', () => {

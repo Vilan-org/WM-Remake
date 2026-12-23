@@ -14,16 +14,17 @@ const Profile = z.strictObject({
 // Profil privé lu par un tiers : sans bio, ni pro ni guild (M4b-5, O9), ni présence (O8, V9).
 const ProfileReduced = Profile.omit({ bio: true, pro: true, guild: true, last_seen_at: true, online: true })
 // Statistiques, rang au classement des victoires de la semaine et quatre derniers succès atteints d'une vue entière (2490, O10) ; nuls
-// pour une vue réduite. Ids des succès : md5 du catalogue (z.guid).
+// pour une vue réduite. Ids des succès : md5 du catalogue (z.guid). Succès d'un autre : le jour seul (2530, esprit de V9) ; les siens : l'instant.
 const n = z.int().min(0)
 const Stats = z.strictObject({ cards: n, distinct: n, packs_opened: n, battles_won: n, battles_played: n, sales: n, trades: n, auctions_won: n })
-const Recent = z.strictObject({ id: z.guid(), title: z.string(), description: z.string(), category: z.string(), unlocked_at: Iso })
+const Recent = z.strictObject({ id: z.guid(), title: z.string(), description: z.string(), category: z.string(), unlocked_at: z.iso.date() })
 const ProfileResponse = z.strictObject({
   profile: Profile, isOwn: z.boolean(), isFriend: z.boolean(),
   friendship: z.strictObject({ id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid(), created_at: Iso }).nullable(),
   stats: Stats, rank: z.int().min(1).nullable(), recent_achievements: z.array(Recent).max(4),
 })
 const ReducedResponse = ProfileResponse.extend({ profile: ProfileReduced, stats: z.null(), rank: z.null(), recent_achievements: z.null() })
+const OwnResponse = ProfileResponse.extend({ recent_achievements: z.array(Recent.extend({ unlocked_at: Iso })).max(4) })
 const NO_STATS = { cards: 0, distinct: 0, packs_opened: 0, battles_won: 0, battles_played: 0, sales: 0, trades: 0, auctions_won: 0 }
 // Copie d'un autre joueur (B2) : card est l'objet card de wm.my_collection (1700_wm_trade_core.sql:58-60).
 const Card = z.strictObject({
@@ -115,7 +116,7 @@ export const profileGet: RouteSpec = {
       },
     },
     {
-      name: 'profil public lu par un inconnu → stats (cartes, paquets ouverts…), succès récents du plus récent, quatre au plus (2490, O10)',
+      name: 'profil public lu par un inconnu → stats (cartes, paquets ouverts…), succès récents du plus récent, quatre au plus, datés au jour ; lus par soi, à l\'instant (2490, O10 ; 2530)',
       run: async (env) => {
         const owner = player(env)
         imageCopy(env, owner.uid)
@@ -128,6 +129,8 @@ select :'u', id, now() - row_number() over (order by sort_order, id) * interval 
         assert.deepEqual(r.stats, { ...NO_STATS, cards: 2, distinct: 2, packs_opened: 3 })
         const first = sql(env, `select a.title from public.achievements a order by sort_order, id limit 1`)
         assert.deepEqual([r.recent_achievements.length, r.recent_achievements[0].title, r.rank], [4, first, null])
+        const own = await ok(await api(env, at(owner.username), { uid: owner.uid }), OwnResponse)
+        assert.equal(own.recent_achievements[0].title, first)
       },
     },
     {

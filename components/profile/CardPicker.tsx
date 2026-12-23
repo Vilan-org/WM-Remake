@@ -18,15 +18,17 @@ export const field = 'min-h-11 w-full rounded-xl border border-[var(--color-fore
 // Choix d'une de ses copies, lues par pages de 50 (useOwnedCards). Avatar (/settings, « Choisir ton avatar ») : une copie sans image
 // utilisable (M4b-6) reste visible, sans clic, légendée « Sans image ». Vitrine : la modale « Ma vitrine » de /profile (M profil--vitrine,
 // SheetDialog de 940 px), toute copie se choisit (C17) ; `head` (les emplacements) passe au-dessus de la recherche, `mark` étiquette une
-// copie déjà posée. onPick reçoit aussi la copie, et lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste
-// ouverte (la vitrine montre le sien dans `head`, avec celui des croix). L'avatar choisi ferme la modale (l'appelant) ; la vitrine reste
-// ouverte, un emplacement après l'autre.
-export function CardPicker({ mode, onPick, onClose, head, mark }: {
+// copie déjà posée, `footer` porte l'enregistrement du brouillon et `off` le dit en cours (choix et fermeture attendent). onPick reçoit
+// aussi la copie, et lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste ouverte. L'avatar choisi ferme la
+// modale (l'appelant) ; la vitrine reste ouverte, un emplacement après l'autre.
+export function CardPicker({ mode, onPick, onClose, head, mark, footer, off }: {
   mode: 'avatar' | 'showcase'
-  onPick: (userCardId: string, item: OwnedItem) => Promise<void>
+  onPick: (userCardId: string, item: OwnedItem) => Promise<void> | void
   onClose: () => void
   head?: ReactNode
   mark?: (item: OwnedItem) => ReactNode
+  footer?: ReactNode
+  off?: boolean
 }) {
   const id = useId()
   const title = useRef<HTMLHeadingElement>(null)
@@ -47,7 +49,7 @@ export function CardPicker({ mode, onPick, onClose, head, mark }: {
   }
 
   async function pick(c: OwnedItem) {
-    if (inflight.current) return
+    if (inflight.current || off) return
     inflight.current = true
     setBusy(true)
     setError(null)
@@ -63,7 +65,7 @@ export function CardPicker({ mode, onPick, onClose, head, mark }: {
   }
 
   const close = () => {
-    if (!inflight.current) onClose()
+    if (!inflight.current && !off) onClose()
   }
 
   const body = (
@@ -90,7 +92,7 @@ export function CardPicker({ mode, onPick, onClose, head, mark }: {
               const usable = mode !== 'avatar' || showsImage(c.card, true)
               return (
                 <li key={c.id} className="relative flex flex-col items-center gap-1">
-                  <Card card={faceOf(c)} size="grid" count={c.count} isShiny={c.is_shiny} onClick={usable ? () => void pick(c) : undefined} clickOff={busy} />
+                  <Card card={faceOf(c)} size="grid" count={c.count} isShiny={c.is_shiny} onClick={usable ? () => void pick(c) : undefined} clickOff={busy || off} />
                   {!usable && <p className="text-xs text-[var(--color-foreground)]/70">Sans image</p>}
                   {mark?.(c)}
                 </li>
@@ -110,7 +112,7 @@ export function CardPicker({ mode, onPick, onClose, head, mark }: {
   )
 
   return mode === 'showcase' ? (
-    <SheetDialog onClose={close} icon={Sparkles} title="Ma vitrine" sub="4 emplacements" closeLabel="Fermer la vitrine" closeOff={busy} titleRef={title} body="space-y-4" wide>
+    <SheetDialog onClose={close} icon={Sparkles} title="Ma vitrine" sub="4 emplacements" closeLabel="Fermer la vitrine" closeOff={off} titleRef={title} body="space-y-4" footer={footer} wide>
       {body}
     </SheetDialog>
   ) : (

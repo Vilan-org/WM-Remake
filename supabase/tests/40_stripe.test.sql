@@ -96,6 +96,7 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -838,23 +839,23 @@ do $$ declare st uuid := tests.make_user('StrDashM'); dl uuid := tests.make_user
   assert (select count(*) from jsonb_array_elements(r -> 'purchases_on_deleted_list') e where e ->> 'session_id' = 'cs_test_bench_dash') = 1
     and not exists (select from jsonb_array_elements(r -> 'purchases_on_deleted_list') e where e ->> 'session_id' = 'cs_test_bench_dash_old'),
     'achat d''avant la suppression listé';
-  -- 21 litiges ouverts dans le futur : les 20 plus récents, du plus récent au plus ancien.
+  -- 21 litiges ouverts dans le futur (1 h : now() est figé, la transaction peut durer) : les 20 plus récents, du plus récent au plus ancien.
   insert into wm.stripe_disputes (id, amount, currency, status, created_at, event_created)
-  select 'dp_bench_many_' || lpad(i::text, 2, '0'), 1, 'cad', 'needs_response', now() + make_interval(secs => i), now()
+  select 'dp_bench_many_' || lpad(i::text, 2, '0'), 1, 'cad', 'needs_response', now() + make_interval(hours => 1, secs => i), now()
   from generate_series(1, 21) i;
   assert (select array_agg(e ->> 'id') from jsonb_array_elements(wm.staff_dashboard(st) -> 'stripe_disputes') e)
     = (select array_agg('dp_bench_many_' || lpad(i::text, 2, '0') order by i desc) from generate_series(2, 21) i), 'les 20 litiges les plus récents';
   -- 21 achats dans le futur sur une pierre tombale (pro_monthly, wb 0 : aucune ligne de grand livre attendue) : les 20 plus récents.
   insert into wm.deleted_accounts (user_id) values (dm);
   insert into wm.purchases (session_id, user_id, item, amount, currency, wb, created_at)
-  select 'cs_test_bench_many_' || lpad(i::text, 2, '0'), dm, 'pro_monthly', 999, 'cad', 0, now() + make_interval(secs => i)
+  select 'cs_test_bench_many_' || lpad(i::text, 2, '0'), dm, 'pro_monthly', 999, 'cad', 0, now() + make_interval(hours => 1, secs => i)
   from generate_series(1, 21) i;
   r := wm.staff_dashboard(st);
   assert (r ->> 'purchases_on_deleted')::int - (r0 ->> 'purchases_on_deleted')::int = 22, 'compte non plafonné';
   assert (select array_agg(e ->> 'session_id') from jsonb_array_elements(r -> 'purchases_on_deleted_list') e)
     = (select array_agg('cs_test_bench_many_' || lpad(i::text, 2, '0') order by i desc) from generate_series(2, 21) i), 'les 20 achats les plus récents';
   assert r -> 'purchases_on_deleted_list' -> 0 = jsonb_build_object('session_id', 'cs_test_bench_many_21', 'user_id', dm, 'item', 'pro_monthly',
-    'amount', 999, 'currency', 'cad', 'created_at', now() + interval '21 seconds'), 'forme d''un achat listé';
+    'amount', 999, 'currency', 'cad', 'created_at', now() + interval '1 hour 21 seconds'), 'forme d''un achat listé';
   -- Résiliations en attente : la plus ancienne d'abord ; admin.page plafonne la liste, pas le compte.
   update public.profiles set is_pro = true where id = d0;
   perform pg_temp.sub('sub_bench_dash_0', d0, 'active');

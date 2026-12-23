@@ -55,6 +55,7 @@ update wm.config set value = '{"quests": [{"id": "open", "target": 4, "reward": 
 \ir ../migrations/2480_wm_social_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select value from wm.config where key = 'daily_quests') = '{"quests": [{"id": "open", "target": 4, "reward": 1}]}'::jsonb,
     'valeur posée écrasée par le rejeu';

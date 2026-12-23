@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Badge } from '@/components/ui/Badge'
-import { line, lineSm, link } from '@/components/ui/button'
+import { line, lineSm, link, playSm, quiet } from '@/components/ui/button'
 import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { split } from '@/components/ui/panel'
@@ -25,7 +25,7 @@ import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { formatInt, ordinal } from '@/lib/format'
+import { formatInt, ordinal, profileHref } from '@/lib/format'
 import { ownRarityCounts, ownRow, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
 import { isPro } from '@/lib/shop'
 
@@ -40,13 +40,13 @@ const keep = <T,>(set: (f: (old: Read<T>) => Read<T>) => void) => (v: T | null) 
 
 // Compteurs du profil (wm.profile_get, O10) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
 const readStats = (username: string): Promise<Stats | null> => Promise.all([
-  api<{ stats?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}`).then((r) => profileStatsOf(r?.stats), () => null),
+  api<{ stats?: unknown } | null>(`/api${profileHref(username)}`).then((r) => profileStatsOf(r?.stats), () => null),
   ownRarityCounts(username),
 ]).then(([stats, counts]) => (stats && counts ? { stats, counts } : null))
 
 // /profile : la vue de son profil (M profil.html, E11, J16) : héros (avatar, pseudo, PRO, ligne de méta, bio, rang et « Voir le
 // classement »), vitrine sur l'aura « vedette » (J15), statistiques de la collection, succès récents avec « Réclamer ». L'édition :
-// /settings (« Modifier le profil ») et la modale « Ma vitrine » (CardPicker), une écriture par emplacement (useSectionWrites). h1
+// /settings (« Modifier le profil ») et la modale « Ma vitrine » (CardPicker), un brouillon enregistré en une écriture. h1
 // « Profil » gardé (titre de navEntry). Chaque lecture a son échec et son « Réessayer » ; data-ready une fois toutes faites ; relu à
 // chaque affichage (Activity compris). Aucun id fixe (useId).
 export function ProfileEditor() {
@@ -62,8 +62,8 @@ export function ProfileEditor() {
   const [slots, setSlots] = useState<Read<ShowcaseItem[]>>(null)
   // Sa guilde (GET /api/guilds) : son nom dans la ligne de méta, « Sans guilde » sinon ; en échec, rien (aucune donnée inventée).
   const [guild, setGuild] = useState<Read<{ guild: Guild | null }>>(null)
-  // Modale « Ma vitrine » ouverte, et son emplacement choisi.
-  const [picking, setPicking] = useState(false)
+  // Modale « Ma vitrine » : son brouillon (null : fermée) et l'emplacement choisi.
+  const [draft, setDraft] = useState<ShowcaseItem[] | null>(null)
   const [sel, setSel] = useState(0)
   const w = useSectionWrites<'showcase'>()
   const root = useRef<HTMLDivElement>(null)
@@ -111,35 +111,38 @@ export function ProfileEditor() {
     void read()
   }
 
-  // État affiché, auquel s'attache l'alerte d'une écriture de la vitrine.
-  const shown = () => (slots || []).map((s) => `${s.position}:${s.user_card_id}`).join()
-  const write = (intent: string, init: RequestInit) => w.send<Mine>('showcase', intent, '/api/showcase', init, (r) => Array.isArray(r.showcase))
-  // Depuis la modale, qui reste ouverte, le focus sur la carte choisie. Choix et croix ont la même alerte (w.alert, sous les
-  // emplacements) : la suivante remplace la précédente, jamais deux à la fois.
-  const putSlot = (position: number, userCardId: string) => w.act('showcase', shown(), async () => {
-    const r = await write(`showcase:${position}:${userCardId}`, { method: 'PUT', body: JSON.stringify({ position, user_card_id: userCardId }) })
-    setSlots(r.showcase)
-    toast('Vitrine mise à jour.')
-  })
-  // La croix disparaît avec la carte : le focus passe au bouton de son emplacement.
-  const removeSlot = (position: number) => w.act('showcase', shown(), async () => {
-    const r = await write(`unshowcase:${position}`, { method: 'DELETE', body: JSON.stringify({ position }) })
-    setSlots(r.showcase)
-    toast('Carte retirée de la vitrine.')
-    w.refocusTo(() => slotList.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`))
-  })
+  // Le brouillon en clair : l'intention de l'enregistrement et l'état auquel s'attache son échec (il tombe au premier changement).
+  const shown = (draft || []).map((s) => `${s.position}:${s.user_card_id}`).join()
+  const at = (position: number) => (draft || []).find((x) => x.position === position)
   const busy = !!w.busy.showcase
-  const at = (position: number) => (slots || []).find((x) => x.position === position)
   // Ouverte sur le premier emplacement libre (M : « Choisis un emplacement, puis la carte »).
   const openPicker = () => {
-    // L'échec d'une écriture de la modale fermée ne la suit pas à la réouverture.
+    // L'échec d'un enregistrement de la modale fermée ne la suit pas à la réouverture.
     w.fail('showcase', null)
-    setSel([0, 1, 2, 3].find((p) => !at(p)) ?? 0)
-    setPicking(true)
+    setSel([0, 1, 2, 3].find((p) => !(slots || []).some((x) => x.position === p)) ?? 0)
+    setDraft(slots || [])
   }
+  // Une copie déjà posée ailleurs change d'emplacement (une copie, un emplacement : wm.showcase_set_all).
+  const place = (c: OwnedItem) => setDraft((d) => d && [
+    ...d.filter((x) => x.position !== sel && x.user_card_id !== c.id),
+    { position: sel, user_card_id: c.id, user_card: { id: c.id, card: c.card, count: c.count ?? 1, is_shiny: c.is_shiny, snapshot_rarity: c.snapshot_rarity ?? c.card.rarity } },
+  ])
+  // La croix disparaît avec la carte : le focus passe au bouton de son emplacement.
+  const removeSlot = (position: number) => {
+    setDraft((d) => d && d.filter((x) => x.position !== position))
+    w.refocusTo(() => slotList.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`))
+  }
+  // La vitrine entière en une écriture (POST) ; en échec, la modale reste avec son brouillon.
+  const save = (d: ShowcaseItem[]) => w.act('showcase', shown, async () => {
+    const r = await w.send<Mine>('showcase', `showcase:${shown}`, '/api/showcase',
+      { method: 'POST', body: JSON.stringify({ slots: d.map(({ position, user_card_id }) => ({ position, user_card_id })) }) }, (x) => Array.isArray(x.showcase))
+    setSlots(r.showcase)
+    setDraft(null)
+    toast('Vitrine mise à jour.')
+  })
   // Étiquette d'une copie posée dans la grille de la modale (M .vit-grid .tag) ; pleine sur l'emplacement choisi.
   const mark = (c: OwnedItem) => {
-    const s = (slots || []).find((x) => x.user_card_id === c.id)
+    const s = (draft || []).find((x) => x.user_card_id === c.id)
     return s && (
       <span className="absolute -top-2.5 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-[0_0_0_3px_var(--color-surface)]">
         <Badge tone={s.position === sel ? 'solid' : 'neutral'}>
@@ -167,7 +170,7 @@ export function ProfileEditor() {
         <div className="flex flex-wrap gap-3">
           {name && (
             // Icône seule au téléphone : « Modifier le profil » tient sur la même ligne (M n'a que lui).
-            <Link href={`/profile/${encodeURIComponent(name)}`} className={lineSm}>
+            <Link href={profileHref(name)} className={lineSm}>
               <Eye aria-hidden="true" className="size-[18px] shrink-0" />
               <span className="max-md:sr-only">Voir comme les autres</span>
             </Link>
@@ -303,17 +306,28 @@ export function ProfileEditor() {
         </Section>
       </div>
 
-      {picking && slots && (
+      {draft && (
         <CardPicker
           mode="showcase"
-          onPick={(cid) => putSlot(sel, cid)}
-          onClose={() => setPicking(false)}
+          onPick={(_, c) => place(c)}
+          onClose={() => setDraft(null)}
+          off={busy}
           mark={mark}
+          footer={
+            <>
+              <div className="w-full empty:hidden">{w.alert('showcase', shown)}</div>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => { if (!busy) setDraft(null) }} className={quiet}>Annuler</button>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => void save(draft)} className={`${playSm} max-sm:flex-1`}>
+                <Check aria-hidden="true" className="size-5 shrink-0" />
+                Enregistrer la vitrine
+              </button>
+            </>
+          }
           head={
             <>
               <p className="text-sm text-[var(--color-foreground)]/70">Choisis un emplacement, puis la carte à y exposer. Ta vitrine s&apos;affiche en haut de ton profil.</p>
               {/* Emplacements (M .vit-slots) : bascule de l'emplacement choisi (aria-pressed, nom fixe, la carte en description) et croix. */}
-              <ol ref={slotList} aria-label="Emplacements de la vitrine" className="grid grid-cols-[repeat(4,56px)] justify-around gap-3 pt-1 md:justify-start md:gap-8">
+              <ol ref={slotList} aria-label="Emplacements de la vitrine" className="grid grid-cols-[repeat(4,56px)] justify-around gap-3 pt-1 md:justify-start md:gap-12">
                 {[0, 1, 2, 3].map((position) => {
                   const s = at(position)
                   const title = s?.user_card.card.wikipedia_title
@@ -349,7 +363,7 @@ export function ProfileEditor() {
                           type="button"
                           aria-label={`Retirer ${title} de l'emplacement ${position + 1}`}
                           aria-disabled={busy || undefined}
-                          onClick={() => void removeSlot(position)}
+                          onClick={() => { if (!busy) removeSlot(position) }}
                           className="absolute -top-3 -right-3 z-10 grid size-11 place-items-center rounded-full aria-disabled:cursor-progress"
                         >
                           <span className="grid size-[26px] place-items-center rounded-full bg-[var(--color-foreground)] text-[var(--color-background)] shadow-[0_0_0_2px_var(--color-surface)]">
@@ -361,7 +375,8 @@ export function ProfileEditor() {
                   )
                 })}
               </ol>
-              {w.alert('showcase', shown())}
+              {/* Carte posée ou emplacement choisi, dits : le focus, lui, reste sur la carte. */}
+              <p role="status" className="sr-only">{`Emplacement ${sel + 1}\u00a0: ${at(sel)?.user_card.card.wikipedia_title ?? 'libre'}`}</p>
             </>
           }
         />
