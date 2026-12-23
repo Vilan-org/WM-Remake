@@ -6,8 +6,9 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { brand } from '../../lib/brand.ts'
 import { CRON_SECRET, PUSH_SINK } from '../harness.ts'
 import { decryptPush, verifyVapid } from '../push-crypto.ts'
-import { created, failed, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { created, failed, giveCards, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 import { befriend } from './friends.ts'
+import { guildWith } from './guilds.ts'
 
 // Preuve de D:1083 (« un push reçu sur un point d'entrée de test en CI ») : le faux service de la passerelle enregistre chaque livraison
 // (M4b-32), la spec la déchiffre (RFC 8291) et vérifie son JWT VAPID. Chaque cas pose ses joueurs et ses endpoints neufs.
@@ -72,6 +73,17 @@ async function delivered(endpoint: string, ms = 5_000): Promise<Delivery[]> {
 }
 
 const decrypt = (s: Subscriber, d: Delivery) => decryptPush(Buffer.from(d.body_b64, 'base64'), s.ua, s.auth)
+
+// Une livraison de ce type à s (tag : l'id de sa notification) en 5 s au plus.
+async function arrives(env: ContractEnv, s: Subscriber, type: string): Promise<void> {
+  const deadline = Date.now() + 5_000
+  for (;;) {
+    const ids = (await deliveries(s.endpoint)).map((d) => (JSON.parse(decrypt(s, d)) as { tag: string }).tag).join()
+    if (sql(env, `select exists (select from public.notifications where id::text = any (string_to_array(:'ids', ',')) and type = :'type')`, { ids, type }) === 't') return
+    if (Date.now() >= deadline) assert.fail(`aucun push ${type}`)
+    await sleep(100)
+  }
+}
 
 export const pushSubscribe: RouteSpec = {
   method: 'POST',
@@ -151,6 +163,43 @@ export const pushSubscribe: RouteSpec = {
         const id = sql(env, `select id from public.notifications where user_id = :'uid' and type = 'friend_request'`, { uid: alice.uid })
         assert.deepEqual(JSON.parse(decrypt(alice, d)),
           { title: brand.name, body: `${bob.username} veut devenir ton ami`, url: '/friends', tag: id })
+      },
+    },
+    {
+      name: 'sujets de 2490 (batailles, guilde, succès) : chaque route qui écrit la notification draine l\'outbox avec sa réponse, sans cron',
+      run: async (env) => {
+        const bob = await subscriber(env, ['battle_accepted'])
+        const alice = await subscriber(env, ['achievement_unlocked', 'battle_invite', 'battle_won', 'guild_donation', 'guild_invite', 'guild_kicked'])
+        const carol = await subscriber(env, ['guild_kicked'])
+        const done = async (res: Response | Promise<Response>) => {
+          const { status, ok: fine } = await res
+          assert.ok(fine, `statut ${status}`)
+        }
+        befriend(env, bob.uid, alice.uid)
+        await done(send(env, 'POST', '/api/battles', bob.uid, { opponent_id: alice.uid }))
+        await arrives(env, alice, 'battle_invite')
+        const battle = sql(env, `select id from public.battles where challenger_id = :'u'`, { u: bob.uid })
+        await done(send(env, 'PATCH', `/api/battles/${battle}`, alice.uid, { action: 'accept' }))
+        await arrives(env, bob, 'battle_accepted')
+        const guild = guildWith(env, bob.uid, [carol.uid])
+        await done(send(env, 'POST', '/api/guilds/invite', bob.uid, { user_id: alice.uid }))
+        await arrives(env, alice, 'guild_invite')
+        sql(env, `select wm.guild_join(:'u', :'g')`, { u: alice.uid, g: guild })
+        const [copy] = giveCards(db(env), bob.uid, 'C')
+        const wish = sql(env, `select wm.guild_wish_set(:'u', (select card_id from public.user_cards where id = :'c')) -> 'wishlist' ->> 'id'`,
+          { u: alice.uid, c: copy })
+        await done(send(env, 'POST', '/api/guilds/wishlist/donate', bob.uid, { wishlist_id: wish, user_card_id: copy }))
+        await arrives(env, alice, 'guild_donation')
+        await done(send(env, 'POST', '/api/achievements/check', alice.uid, { event: 'achievements_sync' }))
+        await arrives(env, alice, 'achievement_unlocked')
+        await done(send(env, 'POST', '/api/guilds/kick', bob.uid, { user_id: alice.uid }))
+        await arrives(env, alice, 'guild_kicked')
+        const staff = player(env)
+        sql(env, `insert into wm.staff (user_id, role) values (:'u', 'admin')`, { u: staff.uid })
+        await done(send(env, 'DELETE', `/api/admin/guilds/${guild}`, staff.uid, { reason: 'Nom interdit' }))
+        await arrives(env, carol, 'guild_kicked')
+        await done(send(env, 'POST', '/api/settings/delete-account', bob.uid, { username: bob.username }))
+        await arrives(env, alice, 'battle_won')
       },
     },
     {

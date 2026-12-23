@@ -67,7 +67,7 @@ select string_agg(id::text, ',' order by created_at desc) from ins`, { me, outbi
     },
     {
       name: 'O7 (2470) : le check qui débloque « Première commune » écrit une achievement_unlocked { achievement_id, title }, non lue, rendue par la '
-        + 'liste ; aucune ligne d\'outbox (type hors de push_types : cloche seulement)',
+        + 'liste ; aucune ligne d\'outbox (sujet « Succès » sur demande, 2490 : ce joueur ne l\'a pas choisi)',
       run: async (env) => {
         const me = player(env)
         giveCards(db(env), me, 'C', 1)
