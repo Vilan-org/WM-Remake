@@ -8,8 +8,10 @@
 \set ON_ERROR_STOP on
 -- Noms toujours qualifiés dans les définitions comparées, quel que soit le search_path du rôle.
 select set_config('search_path', '', false) \gset
+\ir communes.sql
 
-with defauts (controle, gravite, detail) as (
+with tetes as (:tetes),
+defauts (controle, gravite, detail) as (
   -- Types que les migrations citent par leur nom.
   select 'type_absent', 'bloquant', nom from unnest(array['rarity', 'battle_status', 'guild_role', 'report_reason', 'trade_status']) nom
     where to_regtype('public.' || nom) is null
@@ -24,9 +26,10 @@ with defauts (controle, gravite, detail) as (
       and cle.colonnes = (select array_agg(a.attname::text order by a.attname) from pg_attribute a
         where a.attrelid = i.indrelid and a.attnum = any ((i.indkey::int2[])[0:i.indnkeyatts - 1])))
   union all
-  -- Colonne inconnue de nous, que nos insertions laisseraient vide.
+  -- Colonne inconnue de nous : vide après nos insertions, ou calculée, donc refusée à la sortie du séquestre, qui recopie toute la ligne (1600).
   select 'colonne_obligatoire', 'bloquant', 'user_cards.' || quote_ident(attname) from pg_attribute
-    where attrelid = 'public.user_cards'::regclass and attnum > 0 and not attisdropped and attnotnull and not atthasdef and attidentity = ''
+    where attrelid = 'public.user_cards'::regclass and attnum > 0 and not attisdropped
+      and (attnotnull and not atthasdef and attidentity = '' or attidentity = 'a' or attgenerated <> '')
       and attname <> all (array['id', 'user_id', 'card_id', 'count', 'starred', 'is_shiny', 'snapshot_title', 'snapshot_rarity', 'snapshot_category',
         'snapshot_atk', 'snapshot_def', 'obtained_at'])
   union all
@@ -46,10 +49,12 @@ with defauts (controle, gravite, detail) as (
   -- Toute bataille ouverte : nos fonctions ne lisent pas son game_state, et deux pour une paire font échouer l'index unique de 1900.
   select 'bataille_ouverte', 'a_corriger', id::text from public.battles where status in ('pending', 'deck_selection', 'generating_quizzes', 'active')
   union all
-  -- Points de guilde que 2480 ne peut pas lire en entier ; ce qui n'est pas un nombre ne s'arrondit pas.
+  -- Points de guilde que 2480 ne peut pas lire en entier : il ne lit que la semaine en cours. Ce qui n'est pas un nombre ne s'arrondit pas.
   select 'points_illisibles', case when not pg_input_is_valid(points, 'numeric') then 'bloquant'
       when pg_input_is_valid(round(points::numeric)::text, 'integer') then 'a_corriger' else 'bloquant' end, id::text
-    from (select id, game_state ->> 'guildPoints' as points from public.battles where status = 'completed') b where not pg_input_is_valid(points, 'integer')
+    from (select id, game_state ->> 'guildPoints' as points from public.battles
+      where status = 'completed' and updated_at >= date_trunc('week', now() at time zone 'UTC') at time zone 'UTC') b
+    where not pg_input_is_valid(points, 'integer')
   union all
   -- Index uniques de 2000.
   select 'guilde_double', 'bloquant', user_id::text from public.guild_members group by user_id having count(*) > 1
@@ -58,11 +63,13 @@ with defauts (controle, gravite, detail) as (
   union all
   select 'souhait_double', 'bloquant', user_id::text from public.guild_wishlists where fulfilled_at is null group by user_id having count(*) > 1
   union all
-  -- place_bid (1620) rembourse au meneur dépassé sa dernière mise : absente ou d'un autre montant, des wikibidous se perdent ou naissent.
-  select 'meneur_sans_mise', 'bloquant', id::text from (select distinct on (a.id) a.id, b.amount = a.current_bid as couverte
-      from public.auctions a left join public.auction_bids b on b.auction_id = a.id and b.bidder_id = a.current_bidder_id
-      where a.status = 'active' and a.current_bidder_id is not null order by a.id, b.placed_at desc) derniere
-    where couverte is not true
+  -- place_bid (1620) rembourse au meneur dépassé sa dernière mise : si le meneur, ses mises et leur compte se contredisent, des wikibidous se
+  -- perdent ou naissent.
+  select 'meneur_sans_mise', 'bloquant', id::text from tetes where couverte is not true
+  union all
+  select 'vente_ambigue', 'bloquant', copie::text from (:ventes) v
+  union all
+  select 'cle_etrangere', 'bloquant', cle from (:cles) c
   union all
   select 'pseudo_double', 'bloquant', string_agg(id::text, ' ' order by id) from public.profiles group by lower(username) having count(*) > 1
   union all
@@ -70,9 +77,9 @@ with defauts (controle, gravite, detail) as (
   union all
   select 'pack_cap_nul', 'bloquant', id::text from public.profiles where pack_cap is null
   union all
-  -- Une mise bloquée sera débitée par le rattrapage : le joueur doit pouvoir payer toutes celles où il mène.
+  -- Une mise bloquée sera débitée par le rattrapage, sauf s'il est déjà passé : le joueur doit pouvoir payer toutes celles où il mène.
   select 'solde_insuffisant', 'bloquant', p.id::text from public.profiles p
-    join (select current_bidder_id, sum(current_bid) as mises from public.auctions where status = 'active' group by 1) m on m.current_bidder_id = p.id
+    join (select meneur, sum(mise) as mises from tetes where not debitee group by 1) m on m.meneur = p.id
     where :'reserve' = 'blocage' and p.wikibidous_balance < m.mises
   union all
   -- Lecture d'un profil par un autre que son propriétaire (0002).

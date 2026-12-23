@@ -43,6 +43,9 @@ select pg_temp.id('carte', n), 'Article ' || n, 'https://fr.wikipedia.org/wiki/A
     else 'C' end)::public.rarity, n * 31 % 9999, n * 17 % 9999, n % 9000 / 100.0, n * 13 % 100000, 'Catégorie ' || n % 12, 'Résumé ' || n
 from generate_series(1, :cartes) n;
 
+-- Une colonne supprimée laisse sa trace au catalogue, comme dans toute base qui a vécu.
+alter table public.user_cards add column ancienne int;
+alter table public.user_cards drop column ancienne;
 -- Copies 0, 1, 2… du joueur n : rangs n - 1, n - 1 + joueurs, n - 1 + 2 × joueurs… Une sur cinquante est une pile de trois.
 insert into public.user_cards (id, user_id, card_id, count, starred, is_shiny, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk,
   snapshot_def, obtained_at)
