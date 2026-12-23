@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { formatInt, formatW } from '../lib/format.ts'
-import { expect, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, sql, test } from './fixtures'
+import { comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
 const title = () => `Zz marché e2e ${randomUUID().slice(-12)}`
@@ -14,7 +14,7 @@ const order = (page: Page) => tiles(page).evaluateAll((els) => els.map((e) => e.
 // cache partagé (liste servie jusqu'à 3 s, détail jusqu'à 2 s) sert l'état d'avant ; 10 s : marge sur un runner chargé.
 async function rereadUntil(page: Page, read: () => Promise<unknown>, expected: number | RegExp) {
   await expect.poll(async () => {
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await comeBack(page)
     return read()
   }, { timeout: 10_000 }).toEqual(typeof expected === 'number' ? expected : expect.stringMatching(expected))
 }
@@ -283,7 +283,7 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
     else if (u.searchParams.get('q') === t) reads.list++
   })
   await expect.poll(async () => {
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await comeBack(page)
     return reads.list
   }).toBeGreaterThanOrEqual(2)
   expect(reads.mine).toBe(0)
@@ -316,7 +316,7 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
   await expect(tile(page, other)).toContainText(/En tête[\s\S]*Mise actuelle\s+140/, { useInnerText: true })
   await expect(tile(page, other)).not.toContainText('Surenchéri')
   await expect.poll(async () => {
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await comeBack(page)
     return reads.list
   }).toBeGreaterThanOrEqual(seen.list + 2)
   expect(reads.mine).toBe(seen.mine)
@@ -326,7 +326,7 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
 // Lecture de la liste en échec (règle 12) : Parcourir, puis un onglet du joueur. data-ready posé en échec ; « Réessayer » de nouveau en échec
 // rend le focus au bouton revenu, puis réussi à la première enchère ou à l'état vide ; un 200 illisible de « ?mine=1 » ne vide pas les
 // compteurs ni le quota.
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`liste en échec (${label}) : message en alerte et « Réessayer », le focus au bouton revenu puis à l'enchère ; « Mes ventes » de même, compteurs gardés`, async ({ page, login }) => {
     trash.uids.push((await login()).uid)
     const t = title()

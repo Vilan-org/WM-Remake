@@ -1,9 +1,8 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { cookieFor, expect, makePlayer, sql, test } from './fixtures'
+import { balance, cookieFor, expect, makePlayer, sql, test } from './fixtures'
 
 const tiles = (page: Page) => page.locator('div.flex.flex-wrap.justify-center.gap-3 > div.relative.isolate.group')
-const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const amountField = (page: Page) => page.getByRole('spinbutton', { name: 'Montant de la mise' })
 const leading = (page: Page) => page.locator('main').getByText('En tête', { exact: true })
 // Durée d'une étape, en annotation du test (rapport HTML de la CI).

@@ -1,6 +1,8 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, hydrated, imageCopy, makePlayer, proposeTrade, rewriteShop, routeOnce, sql, test } from './fixtures'
+import {
+  balance, befriend, expect, FAILS, hydrated, imageCopy, makePlayer, proposeTrade, rewriteShop, routeOnce, sql, test,
+} from './fixtures'
 
 // 60 copies des cartes n° 0001 à 0060 du catalogue de test (L 1–6, UR 7–30, SR 31–60), la plus récente = le plus grand numéro.
 // Tri par rareté : page 1 = L 6…1, UR 30…7, SR 60…41 ; page 2 = SR 40…31, dont n° 0031 en 3 exemplaires.
@@ -17,7 +19,6 @@ const tiles = (page: Page) => grid(page).locator('> div.relative.isolate.group')
 const tile = (page: Page, n: number) => tiles(page).filter({ has: page.locator('h3').getByText(title(n), { exact: true }) })
 // Bouton clavier de la tuile (h3 > button[aria-label=titre]) : c'est lui qui ouvre la modale et reçoit le focus.
 const opener = (page: Page, n: number) => tile(page, n).getByRole('button', { name: title(n), exact: true })
-const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const tagFilter = (page: Page) => page.getByRole('combobox', { name: 'Filtrer par étiquette' })
 const firstTitles = async (page: Page, k: number) => (await tiles(page).locator('h3').allTextContents()).slice(0, k)
 // Lecture de la grille (limit=50) ; le bandeau lit aussi /api/my-collection (dernières obtenues, limit=5), hors de ces tests.
@@ -580,7 +581,7 @@ test('bandeau : totaux, six anneaux vers le prochain succès, cinq dernières ob
     .toEqual([60, 59, 58, 57, 56].map((n) => `${title(n)}, Super rare`))
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`bandeau en échec (${label}) : « Progression indisponible. » et « Réessayer », la grille reste`, async ({ page, login }) => {
     const { uid } = await login()
     give60(uid)

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import { befriend, credit, expect, giveCopies, hydrated, makeCard, makePlayer, noSideScroll, proposeTrade, routeOnce, sql, test, tradeAction } from './fixtures'
+import {
+  befriend, credit, expect, FAILS, giveCopies, hydrated, makeCard, makePlayer, noSideScroll, proposeTrade, routeOnce, sql, test, titleOf,
+  toasts, tradeAction,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (échanges, éléments, amitiés et notifications
 // suivent en cascade), et ses cartes ajoutées.
@@ -33,7 +36,6 @@ async function open(page: Page, path = '/trades') {
 const tab = (page: Page, name: string) => page.getByRole('tab', { name })
 const offers = (page: Page) => page.getByRole('tabpanel').locator('div.card-frame.p-4')
 const offerButton = (page: Page) => offers(page).locator(':scope > button')
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // « Accepter l'échange » : le bouton de jeu du détail (M echange) ; « Accepter » : l'action en ligne de la liste.
 const ACTIONS = /^(Accepter(?: l'échange)?|Refuser|Annuler|Contre-offre)$/
 const actions = (page: Page) => page.locator('main').getByRole('button', { name: ACTIONS }).or(page.locator('main').getByRole('link', { name: 'Contre-offre', exact: true }))
@@ -42,7 +44,6 @@ const status = (page: Page) => page.locator('main p[tabindex="-1"]').filter({ vi
 const onBody = (page: Page) => page.evaluate(() => document.activeElement === document.body)
 // Date relative d'une offre créée pendant le test (formatAgo) ; \s : U+00A0 avant « min » (V11), une regex ne normalise pas les espaces.
 const JUST_NOW = /^(à l'instant|il y a \d+\smin)$/
-const titleOf = (copy: string) => sql(`select c.wikipedia_title from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 // Polling de 20 s (M4-15). Repère du poll, en horloge réelle (timing()), que l'horloge installée du navigateur suit jusqu'à pauseAt : la
 // liste l'arme au montage, juste après le départ de sa première lecture (`start`) ; le détail quand l'échange arrive en attente, juste
 // après la fin de cette lecture (`end`).
@@ -765,7 +766,7 @@ test('colonne « Proposer à un ami » : « Échanger avec X » vers la composit
   const { me, other } = await friends(login, 1)
   const second = player()
   befriend(me, second)
-  for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  for (const [label, reply] of FAILS) {
     await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
     await open(page)
     const column = page.getByRole('region', { name: 'Proposer à un ami' })

@@ -53,7 +53,7 @@ test('parcours M5a au clavier : défi → cloche → acceptation → decks → s
   const contexts: BrowserContext[] = []
   const uids: string[] = []
   try {
-    // 1. Cartes du seed (supabase/seed.sql:8-9) : R n° 0121 à 0123 pour A (ATK 5 477, 4 014, 4 051 ; PV 13 398), PC n° 0401 à 0403 pour B
+    // 1. Cartes d'essai (supabase/seed.sql:8-9) : R n° 0121 à 0123 pour A (ATK 5 477, 4 014, 4 051 ; PV 13 398), PC n° 0401 à 0403 pour B
     // (ATK 3 837, 3 874, 3 911 ; PV 8 418).
     const a = makePlayer()
     uids.push(a.uid)

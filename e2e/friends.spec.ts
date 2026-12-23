@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { befriend, expect, giveCopies, hidePresence, hydrated, makeGuild, makePlayer, makePrivate, MIN_TARGET, noSideScroll, routeOnce, seenAgo, sql, test } from './fixtures'
+import {
+  befriend, expect, expectTargets, FAILS, giveCopies, hidePresence, hydrated, makeGuild, makePlayer, makePrivate, MIN_TARGET,
+  noSideScroll, routeOnce, seenAgo, sql, test, toasts,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés et échanges suivent en cascade).
 const trash: string[] = []
@@ -27,7 +30,6 @@ async function open(page: Page) {
 }
 const section = (page: Page, title: string) =>
   page.locator('main section').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const results = (page: Page) => page.getByRole('list', { name: 'Résultats de la recherche' }).getByRole('listitem')
 const field = (page: Page) => page.locator('#friend-list-search')
 const NO_FRIENDS = 'Tu n\'as pas encore d\'amis. Cherche un joueur par son pseudo.'
@@ -148,7 +150,7 @@ test('PRO et guilde des joueurs (O9) : un ami PRO dans une guilde → la pastill
 })
 
 // Les deux lectures de défis du jour en échec : le message et « Réessayer » dans le panneau, la liste d'amis lue quand même.
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`défis du jour en échec (${label}) : « Réessayer » dans le panneau, qui rend le quota`, async ({ page, login }) => {
     trash.push((await login()).uid)
     await routeOnce(page, '**/api/battles', (r) => r.fulfill(reply))
@@ -592,7 +594,7 @@ test('amitiés non lues (lecture en échec) : un joueur trouvé, ami compris, sa
 })
 
 // 500, ou 200 au corps illisible (api() rend null) : la page atteint son état d'échec, jamais un chargement sans fin.
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`lecture en échec (${label}) : « Impossible de charger cette page. » et « Réessayer », qui rend les sections`, async ({ page, login }) => {
     trash.push((await login()).uid)
     // Les deux lectures de l'arrivée à froid (montage, première lecture de la cloche) : sinon la seconde rendrait la page seule.
@@ -669,10 +671,7 @@ test('360 px, un ami au pseudo de 24 caractères sans coupure : ni main ni la pa
   const targets = () => main.getByRole('button').or(main.getByRole('tab')).or(main.locator('section').getByRole('link'))
   const big = async (n: number) => {
     await expect(targets()).toHaveCount(n)
-    for (const target of await targets().all()) {
-      const box = (await target.boundingBox())!
-      expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-    }
+    await expectTargets(...await targets().all())
   }
   // Mes amis : « Comment ça marche ? », deux onglets, « Rechercher », profil, Message, Échanger (icônes au téléphone), « … ».
   await big(8)

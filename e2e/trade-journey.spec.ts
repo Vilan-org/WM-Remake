@@ -1,10 +1,9 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test } from './fixtures'
+import { balance, cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test, titleOf, toasts } from './fixtures'
 
 // Sélecteurs repris de friends.spec.ts, trades.spec.ts, notifications.spec.ts et market-journey.spec.ts.
 const section = (page: Page, title: string) =>
   page.locator('main section').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // Une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const tab = (page: Page, name: string) => page.getByRole('tab', { name })
@@ -14,12 +13,10 @@ const offerPanel = (page: Page) => page.getByRole('region', { name: /^Tu offres/
 const askPanel = (page: Page) => page.getByRole('region', { name: /^Tu demandes/ })
 const tiles = (page: Page) => page.locator('div.flex.flex-wrap.justify-center.gap-3 > div.relative.isolate.group')
 const tile = (page: Page, t: string) => tiles(page).filter({ has: page.locator('h3').getByText(t, { exact: true }) })
-const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 const bell = (page: Page) => page.locator('button[aria-label="Notifications"]')
 const badge = (page: Page) => page.locator('button[aria-label="Notifications"] + span')
 const bellLinks = (page: Page) => page.getByRole('dialog', { name: 'Notifications' }).getByRole('list', { name: 'Notifications récentes' }).getByRole('link')
 const TRADE_URL = /\/trades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const titleOf = (copy: string) => sql(`select c.wikipedia_title from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 
 // Clavier seul : focus, puis Entrée, Espace sur une case, ou tout sélectionner et saisir.
 async function press(target: Locator) {

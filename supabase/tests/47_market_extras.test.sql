@@ -103,8 +103,6 @@ do $$ declare s uuid := pg_temp.player('ResVendeur'); me uuid := pg_temp.player(
   -- 1000 − 100 − 130 − 100 = 670 : les deux mises en tête, la surenchérie rendue, la gagnée versée au vendeur.
   assert (select wikibidous_balance from public.profiles where id = me) = 670, 'solde';
   assert wm.market_mine_lists(me) -> 'reserved' = '230' and wm.market_mine_lists(me, 2) -> 'reserved' = '230', 'réservé, page 1 et 2';
-  assert wm.market_mine_lists(me) - 'reserved' = (select jsonb_object_agg(k, v) from jsonb_each(wm.market_mine_lists(me)) e (k, v)
-    where k <> 'reserved'), 'reste de la réponse';
   assert wm.market_mine_lists(r) -> 'reserved' = '110', 'réservé du rival';
   perform pg_temp.inv('réservé');
 end $$;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  befriend, expect, giveCopies, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test, tradeAction,
+  balance, befriend, expect, giveCopies, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test,
+  tradeAction,
 } from './fixtures'
 
 // Filet du contrat DOM (M6c, Task 1) : ce que lisent les extensions tierces des joueurs (R§6.3, R§6.4, R§6.5, R§6.8, D§8.5), vert sur
@@ -85,7 +86,7 @@ test.describe('coquille téléphone', () => {
     // e2e/shell.spec.ts:81-83.
     await expect(page.locator('nav[aria-label="Navigation principale"].md\\:hidden.order-last')).toContainClass('pb-[calc(6px+env(safe-area-inset-bottom,0px))]')
     // Solde lu (texte final) : les cibles ont leur taille définitive (e2e/pulls.spec.ts:631).
-    await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText(/wikibidou/)
+    await expect(balance(page)).toHaveText(/wikibidou/)
     // e2e/shell.spec.ts:88-91 (D§8.6), cibles visibles seulement.
     const targets = page.locator(`${SHELL_HEADER} a, ${SHELL_HEADER} button, nav.order-last a, nav.order-last button`).filter({ visible: true })
     const all = await targets.evaluateAll(sides)

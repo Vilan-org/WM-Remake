@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request, Route } from '@playwright/test'
-import { befriend, expect, giveCopies, makePlayer, MIN_TARGET, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, FAILS, giveCopies, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Les corps de la lecture des joueurs sont posés (fulfill) là où le classement réel est partagé en cache entre les tests et les workers ;
 // seul `me` (par requête, exact) se lit en vrai (cas « Lecture réelle »). Les comptes créés sont supprimés dans un finally.
@@ -254,7 +254,7 @@ test('aide : « Comment ça marche ? » des joueurs (points de guilde lus dans l
   await expect(scale).toContainText('Remise à zéro le lundi.')
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`aides, règles des batailles en échec (${label}) : les points de guilde se disent sans nombre`, async ({ page, login }) => {
     await login()
     await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
@@ -300,8 +300,7 @@ test('360 px, pseudos et noms de guilde de 24 caractères : aucun défilement ho
       ahead: { guild_name: long[1], total_score: 1_290_788 } } } }))
   await open(page)
   const fits = async () => {
-    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await noSideScroll(page)
   }
   await expect(page.getByRole('table')).toBeVisible()
   await fits()

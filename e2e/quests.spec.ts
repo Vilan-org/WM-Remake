@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, toasts } from './fixtures'
+import { balance, expect, FAILS, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, toasts } from './fixtures'
 
 // Objectifs du jour (M6c, Task 20, O2, écart E8) : panneau en tête de la colonne de /pulls. Le jour est celui du fuseau du joueur : le
 // navigateur est à Paris, comme le jour des progressions posées ici (et le repli des crochets avant la première lecture).
@@ -60,12 +60,11 @@ test('« à réclamer » : « Réclamer 20 », solde +20, toast, « Réclamé »
   await expect(claim).toHaveAccessibleDescription('Ouvre 3 paquets')
   expect((await claim.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
   await expect(panel(page).getByText('1 objectif atteint sur 3', { exact: true })).toBeAttached()
-  const balance = page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
-  await expect(balance).toContainText('100')
+  await expect(balance(page)).toContainText('100')
   await claim.click()
   await expect(r.getByText('Réclamé', { exact: true })).toBeVisible()
   await expect(claim).toHaveCount(0)
-  await expect(balance).toContainText('120')
+  await expect(balance(page)).toContainText('120')
   await expect(toasts(page)).toContainText('Ouvre 3 paquets : +20 wikibidous')
   await expect(r.locator('[data-claimed="open"]')).toBeFocused()
   // Atteint, réclamé ou non : la jauge du bonus ne change pas.
@@ -154,7 +153,7 @@ test('état terminé : les trois réclamés et le bonus récupéré', async ({ p
   await expect(panel(page)).toContainText('Objectifs du jour terminés : reviens demain pour les suivants.')
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`objectifs en échec (${label}) : message et « Réessayer », puis les objectifs ; le focus ne tombe pas sur body`, async ({ page, login }) => {
     await login()
     await routeOnce(page, (u) => isQuests(u), (r) => r.fulfill(reply))

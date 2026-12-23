@@ -3,7 +3,7 @@
 # mises réparties sur 50 enchères, puis règlement de 5 000 enchères sous des lectures de la liste (P9), puis acceptations d'échange
 # 100 ↔ 100 et 10 ↔ 10 sur 5 000 échanges en attente, vitrine pleine et abonnements push des deux côtés (M4b-26), et leur expiration
 # (M4-6), puis overlay des amis d'un joueur à 1 000 amis (B14). Chiffres indicatifs (A5), le M8 mesure sur Pro.
-# Jamais pendant un banc de contrat ou d'E2E : il reprend .cache/pg et le port 54329, que db-test.sh:25-26 efface au démarrage.
+# Jamais pendant un banc de contrat ou d'E2E : il reprend .cache/pg et le port 54329, que db-test.sh efface au démarrage.
 set -euo pipefail
 export LC_ALL=C  # « Time: » de psql et sorties de pgbench non traduits : sinon les durées se lisent vides
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,8 +14,7 @@ unset DATABASE_URL  # seule source ensuite : la ligne de --setup-only, donc le c
 out="$(env -u DATABASE_URL PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
 eval "$out"
 tmp="$(mktemp -d)"
-# Avec DATABASE_URL posé, --stop ne ferait rien (db-test.sh:13).
-trap 'env -u DATABASE_URL bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT
+trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT
 q() { psql "$DATABASE_URL" -qXAt -v ON_ERROR_STOP=1 "$@"; }
 fail() { echo "bench : $*" >&2; exit 1; }
 

@@ -1,5 +1,5 @@
 import { latestOtp } from '../contract/mail.ts'
-import { enterCode, expect, signUp, test } from './fixtures'
+import { balance, enterCode, expect, signUp, test } from './fixtures'
 
 // Critère de fin du M1 (D§13) : tout passe par l'interface et le banc (GoTrue, Mailpit, vérification automatique), sans psql.
 test('parcours M1 : inscription → code → paquet → collection → étiquette → défausse', async ({ page }) => {
@@ -20,8 +20,7 @@ test('parcours M1 : inscription → code → paquet → collection → étiquett
   await page.goto('/collection')
   const tiles = page.locator('div.flex.flex-wrap.justify-center.gap-3 > div.relative.isolate.group')
   await expect(tiles).toHaveCount(5)
-  const balance = page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
-  await expect(balance).toHaveText('0 wikibidou')
+  await expect(balance(page)).toHaveText('0 wikibidou')
 
   await tiles.first().locator('h3 button').click()
   const dialog = page.getByRole('dialog')
@@ -41,7 +40,7 @@ test('parcours M1 : inscription → code → paquet → collection → étiquett
   await dialog.getByRole('button', { name: /^Défausser/ }).click()
   await dialog.getByRole('button', { name: /^Défausser/ }).click()
   await expect(dialog).toBeHidden()
-  await expect(balance).toHaveText('1 wikibidou')
+  await expect(balance(page)).toHaveText('1 wikibidou')
   await expect(tiles).toHaveCount(0)
   await tagFilter.selectOption({ label: 'Toutes les étiquettes' })
   await expect(tiles).toHaveCount(4)

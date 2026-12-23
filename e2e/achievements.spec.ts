@@ -1,10 +1,9 @@
 import type { Page, Request } from '@playwright/test'
-import { expect, giveCopies, hydrated, MIN_TARGET, routeOnce, sql, test } from './fixtures'
+import { expect, FAILS, giveCopies, hydrated, expectTargets, noSideScroll, routeOnce, sql, test, toasts } from './fixtures'
 
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const CATEGORIES = ['Cartes et rareté', 'Collection', 'Combat', 'Échanges', 'Enchères']
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const checks = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/achievements/check'
 // Le succès « Débutant » (50 cartes, 10 wikibidous) : l'id est md5('wm-ach:cards_50')::uuid.
 const DEBUTANT = `md5('wm-ach:cards_50')::uuid`
@@ -181,7 +180,7 @@ test('O7 : jauge « valeur / seuil » sous le but des succès pas encore atteint
   await expect(item(page, 'Première rare')).toContainText('0 / 1')
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`O7 : progression en échec (${label}) : « Progression indisponible. » et « Réessayer », lignes sans jauge ; « Réessayer » → les jauges, h1 focalisé`, async ({ page, login }) => {
     const me = await login()
     giveCopies(me, 'C', 3)
@@ -230,8 +229,6 @@ test('O7 : un succès débloqué par le check → « Succès atteint : Première
 test('360 px : aucun défilement horizontal ; « Réclamer » de 44 px', async ({ page, login }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await openWithCards(page, login)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
-  const box = await item(page, 'Débutant').getByRole('button', { name: 'Réclamer' }).boundingBox()
-  expect(box!.height).toBeGreaterThanOrEqual(MIN_TARGET)
-  expect(box!.width).toBeGreaterThanOrEqual(MIN_TARGET)
+  await noSideScroll(page)
+  await expectTargets(item(page, 'Débutant').getByRole('button', { name: 'Réclamer' }))
 })

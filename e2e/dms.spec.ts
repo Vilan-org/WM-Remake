@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, giveCopies, hydrated, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test } from './fixtures'
+import {
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test,
+  toasts,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, messages et notifications suivent).
 const trash: string[] = []
@@ -42,7 +45,6 @@ const back = (page: Page) => page.getByRole('link', { name: '← Conversations' 
 const onBody = (page: Page) => page.evaluate(() => document.activeElement === document.body)
 // Badge d'un lien de la barre latérale (frère du lien, nav-counts.spec.ts).
 const badge = (page: Page, href: string) => page.locator(`nav.hidden a[href="${href}"] + span[aria-hidden="true"]`)
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // Pastilles de contexte du fil (M .fil-ctx).
 const context = (page: Page, u: User) => page.getByRole('list', { name: `En cours avec ${u.username}` })
 const request = (from: User, to: User) =>
@@ -66,7 +68,6 @@ const lose = (page: Page) => routeOnce(page, '**/api/chat/*', async (r) => {
 const UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. La conversation se met à jour.'
 const NOT_FRIENDS = 'Vous devez être amis pour vous écrire'
 const LOAD_FAILED = 'Impossible de charger cette page.'
-const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 
 // Réponse retenue jusqu'à release().
 function hold() {
@@ -540,30 +541,21 @@ test('360 px, un message d\'un seul mot de 300 caractères, une offre et un déf
   proposeTrade(friend, me, giveCopies(friend, 'C', 1))
   sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
   await page.setViewportSize({ width: 360, height: 800 })
-  const noScroll = async () => {
-    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
-  const atLeast44 = async (target: ReturnType<Page['locator']>) => {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-  }
   await open(page, friend)
   await expect(bubble(page, friend, word)).toBeVisible()
-  await noScroll()
   await noSideScroll(page, '[role="log"]')
-  await atLeast44(back(page))
-  await atLeast44(page.locator('main').getByRole('link', { name: `Échanger avec ${friend.username}` }))
-  await atLeast44(page.locator('main').getByRole('button', { name: `Défier ${friend.username}` }))
+  await expectTargets(back(page))
+  await expectTargets(page.locator('main').getByRole('link', { name: `Échanger avec ${friend.username}` }))
+  await expectTargets(page.locator('main').getByRole('button', { name: `Défier ${friend.username}` }))
   await expect(context(page, friend).getByRole('link')).toHaveCount(2)
-  for (const pill of await context(page, friend).getByRole('link').all()) await atLeast44(pill)
-  await atLeast44(send(page))
+  await expectTargets(...await context(page, friend).getByRole('link').all())
+  await expectTargets(send(page))
   await open(page)
   await expect(entry(page, friend)).toBeVisible()
-  await noScroll()
+  await noSideScroll(page)
   const links = list(page).getByRole('link')
   await expect(links).toHaveCount(1)
-  for (const link of await links.all()) await atLeast44(link)
+  await expectTargets(...await links.all())
 })
 
 for (const [label, size] of [['bureau', { width: 1280, height: 720 }], ['téléphone', { width: 390, height: 844 }]] as const) {

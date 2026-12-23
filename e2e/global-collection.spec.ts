@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, hydrated, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, expectTargets, FAILS, hydrated, makePlayer, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Catalogue d'essai (supabase/seed.sql) : 2 000 cartes, L 6 · UR 24 · SR 90 · R 280 · PC 600 · C 1 000.
 const COUNTS = [['L', 6], ['UR', 24], ['SR', 90], ['R', 280], ['PC', 600], ['C', 1000]] as const
@@ -292,8 +292,7 @@ where w.user_id = :'uid' and c.wikipedia_title = :'name'`, { uid, name })
   await expect(card.locator('> :last-child')).toHaveAttribute('aria-label', `${name} dans ta liste de souhaits`)
   await expect(signet).toHaveAttribute('aria-pressed', 'false')
   await expect(signet.locator('svg')).toHaveClass(/lucide-bookmark/)
-  const box = (await signet.boundingBox())!
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  await expectTargets(signet)
 
   await signet.click()
   await expect(signet).toHaveAttribute('aria-pressed', 'true')
@@ -377,8 +376,7 @@ test('« Effacer la recherche » dans le champ : champ vidé et focalisé, catal
   await field.fill('0002')
   await field.press('Enter')
   await expect(cards(page)).toHaveCount(1)
-  const box = (await clear.boundingBox())!
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  await expectTargets(clear)
   await clear.click()
   await expect(field).toHaveValue('')
   await expect(field).toBeFocused()
@@ -387,7 +385,7 @@ test('« Effacer la recherche » dans le champ : champ vidé et focalisé, catal
   await expect(cards(page)).toHaveCount(50)
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`« n à toi » illisible (${label}) : le bandeau du catalogue reste, sans « à toi »`, async ({ page, login }) => {
     await login()
     await routeOnce(page, isMineApi, (route) => route.fulfill(reply))
@@ -420,8 +418,7 @@ test('360 px : sans défilement horizontal, outils et signets de 44 px', async (
     page.getByRole('button', { name: 'L', exact: true }), mark(page, name),
   ]) {
     await expect(b).toBeVisible()
-    const box = (await b.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+    await expectTargets(b)
   }
 })
 

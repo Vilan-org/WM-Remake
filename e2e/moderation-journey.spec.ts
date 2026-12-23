@@ -1,8 +1,7 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
-import { cookieFor, expect, giveCopies, imageCopy, makePlayer, makeStaff, sql, test } from './fixtures'
+import { cookieFor, expect, giveCopies, imageCopy, makePlayer, makeStaff, expectTargets, sql, test } from './fixtures'
 
-const MIN_TARGET = 44 - 0.01
 const REASON = 'Motif de la recette'
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const dialog = (page: Page) => page.getByRole('dialog')
@@ -10,9 +9,7 @@ const toastOf = (page: Page, text: string) => page.getByRole('status').filter({ 
 
 // Cible de 44 px (A11y) sur ce qu'on active, puis clavier seul : focus et Entrée.
 async function press(target: Locator) {
-  const box = (await target.boundingBox())!
-  expect(box.width).toBeGreaterThanOrEqual(MIN_TARGET)
-  expect(box.height).toBeGreaterThanOrEqual(MIN_TARGET)
+  await expectTargets(target)
   await target.focus()
   await target.press('Enter')
 }

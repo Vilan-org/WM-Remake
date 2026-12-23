@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, MIN_TARGET, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, expectTargets, sql, test, toasts } from './fixtures'
 
 // Sélecteurs repris de guild.spec.ts, battle-journey.spec.ts et achievements.spec.ts. Une page quittée reste dans le DOM, masquée : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
@@ -9,7 +9,6 @@ const h2 = (page: Page, text: string) => page.getByRole('heading', { level: 2, n
 const tab = (page: Page, name: string) => page.getByRole('tab', { name })
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog')
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const chatLog = (page: Page) => page.getByRole('log', { name: 'Chat de la guilde' })
 // Le poll du chat passe toutes les 5 s : l'autre joueur voit le nouvel état en moins de 10 s.
 const POLL = { timeout: 10_000 }
@@ -18,12 +17,6 @@ const POLL = { timeout: 10_000 }
 async function press(target: Locator) {
   await target.focus()
   await target.press('Enter')
-}
-// Cible de 44 px (A11y) sur ce qu'on active.
-async function target44(target: Locator) {
-  const box = (await target.boundingBox())!
-  expect(box.width).toBeGreaterThanOrEqual(MIN_TARGET)
-  expect(box.height).toBeGreaterThanOrEqual(MIN_TARGET)
 }
 async function openGuild(page: Page) {
   await page.goto('/guild')
@@ -81,7 +74,7 @@ test('parcours M5b : guilde créée, invitation par la cloche, adhésion, chat, 
     await tab(ap, 'Membres').click()
     await press(ap.getByRole('button', { name: 'Inviter un ami' }))
     const invite = dialog(ap).getByRole('listitem').filter({ hasText: b.username }).getByRole('button', { name: 'Inviter', exact: true })
-    await target44(invite)
+    await expectTargets(invite)
     await press(invite)
     await expect(toasts(ap)).toContainText(`Invitation envoyée à ${b.username}.`)
     await ap.keyboard.press('Escape')

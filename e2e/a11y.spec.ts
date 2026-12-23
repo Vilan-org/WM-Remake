@@ -3,8 +3,8 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
-  befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, makeStaff,
-  noSideScroll, signUp, sql, test,
+  balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
+  makePrivate, makeStaff, noSideScroll, signUp, sql, test,
 } from './fixtures'
 import { stubPush } from './push-stub'
 
@@ -298,7 +298,7 @@ test('axe /pulls, boutique ouverte (offre Pro et paquet de wikibidous)', async (
   const { uid } = await login({ balance: 120 })
   try {
     await page.goto('/pulls')
-    await page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true }).click()
+    await balance(page).click()
     await expect(page.getByRole('dialog', { name: 'Boutique' }).getByRole('button', { name: /^Acheter/ })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
@@ -318,7 +318,7 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
       await r.fulfill({ response: res, json: { ...(await res.json()), maintenance: true } })
     })
     await page.goto('/pulls')
-    await page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true }).click()
+    await balance(page).click()
     const dialog = page.getByRole('dialog', { name: 'Boutique' })
     await expect(dialog.getByText('Tu es membre Pro.')).toBeVisible()
     await expect(dialog.getByRole('status').filter({ hasText: 'La boutique est fermée pendant la maintenance.' })).toBeVisible()
@@ -338,7 +338,7 @@ insert into wm.grace_grants (user_id, size, reason) values (:'uid', 3, 'a11y')`,
     await expect(page.getByText('Avec Pro, un paquet revient toutes les 3 minutes.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Paquets offerts' }).getByRole('button', { name: 'Récupérer le paquet offert' })).toBeVisible()
     await expectNoSeriousViolations(page)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+    await noSideScroll(page)
     // Cibles de 44 px.
     for (const b of [page.getByRole('button', { name: 'Voir l\'abonnement' }).first(), page.getByRole('button', { name: 'Récupérer le paquet offert' })]) {
       expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.99)

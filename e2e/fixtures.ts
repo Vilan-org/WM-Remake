@@ -27,7 +27,7 @@ export const makeStaff = (role: 'admin' | 'moderator' = 'admin'): User => {
   return u
 }
 
-// n copies des n premières cartes du seed de cette rareté (P20) ; renvoie les ids des copies.
+// n copies des n premières cartes d'essai de cette rareté (P20) ; renvoie les ids des copies.
 export const giveCopies = (u: User, rarity: string, n = 1): string[] => giveCards(backend().databaseUrl, u.uid, rarity, n)
 
 // Copie d'une carte R à image (tests.image_card, B11), au titre unique à fin non numérique ; renvoie l'id de la copie.
@@ -42,6 +42,19 @@ export const titleOf = (copy: string): string =>
 
 // Région des toasts (components/ui/toast.ts).
 export const toasts = (page: Page): Locator => page.locator('#wm-toasts')
+
+// Solde affiché (en-tête au téléphone, pied de la barre latérale au bureau : J1) et boutique qu'il ouvre.
+export const balance = (page: Page): Locator => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
+export const shop = (page: Page): Locator => page.getByRole('dialog', { name: 'Boutique' })
+
+// Suffixe unique des ids de Stripe du banc (`cs_test_bench_…`, `sub_bench_…`).
+export const hex = (): string => randomUUID().replaceAll('-', '')
+
+// Lecture en échec (règle 12 du M6c) : une erreur, puis un 2xx illisible.
+export const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
+
+// Retour de l'onglet au premier plan : les relectures (boutique, cloche, lib/poll.ts) partent tout de suite.
+export const comeBack = (page: Page): Promise<boolean> => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
 // Amis par SQL (P20) : une ligne accepted, `a` demandeur ; renvoie son id.
 export const befriend = (a: User, b: User): string =>
@@ -89,6 +102,13 @@ export const credit = (uid: string, session: string): string => sql(`with p as (
 
 // Cible tactile de 44 px à 0,01 près (D§8.6).
 export const MIN_TARGET = 44 - 0.01
+// Chaque élément affiché fait 44 px au moins, en largeur comme en hauteur.
+export async function expectTargets(...els: Locator[]): Promise<void> {
+  for (const el of els) {
+    const box = (await el.boundingBox())!
+    expect(Math.min(box.width, box.height), await el.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
+  }
+}
 
 // Les plus longs admis, sans espace et uniques : pseudo de 24 caractères (wm.username_problem) et nom de guilde de 40 (public.guilds).
 export const longUsername = (): string => `w${randomUUID().replaceAll('-', '').slice(0, 23)}`
@@ -132,6 +152,11 @@ export const settle = (page: Page): Promise<unknown> => page.evaluate(() => new 
 
 // login() crée un joueur neuf (makeUser) et pose son cookie de session : aucun état partagé entre tests ni workers.
 export const test = base.extend<{ login: (opts?: Parameters<typeof makeUser>[1]) => Promise<User> }>({
+  // Un sondage peut laisser un gestionnaire page.route en vol à la fin du test : sa lecture d'une réponse déjà jetée échouerait à sa place.
+  page: async ({ page }, provide) => {
+    await provide(page)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  },
   login: async ({ context, baseURL }, provide) => {
     await provide(async (opts) => {
       const b = backend()

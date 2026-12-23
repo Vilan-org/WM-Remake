@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { befriend, expect, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, sql, test, tradeAction } from './fixtures'
+import {
+  balance, befriend, expect, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, sql, test, tradeAction,
+} from './fixtures'
 
 // Compteurs de la coquille (E6, J12) : lus dans la clé nav de GET /api/shop (wm.nav_state), relus à chaque navigation.
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (échanges, batailles, messages suivent en cascade).
@@ -13,7 +15,6 @@ const side = (page: Page, href: string) => page.locator(`nav.hidden a[href="${hr
 const bar = (page: Page, href: string) => page.locator(`nav.order-last a[href="${href}"]`)
 const badge = (page: Page, nav: 'nav.hidden' | 'nav.order-last', href: string) => page.locator(`${nav} a[href="${href}"] + span[aria-hidden="true"]`)
 const menu = (page: Page) => page.getByRole('button', { name: 'Menu' })
-const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
 
 // Une offre reçue (de bob), une demande d'ami (de carol), un message non lu, un succès à réclamer (Première commune, posé sans le
 // check), un défi reçu, 3 paquets disponibles et 2 copies obtenues depuis la dernière visite de la collection.
@@ -150,7 +151,7 @@ test('téléphone : badges de la barre basse, pastille d\'avatar décrite, 360 p
 })
 
 // Toutes les lectures en échec (page.route, pas routeOnce : une relecture réussie montrerait les comptes, que ce test interdit).
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`lectures en échec (${label}) : aucun badge, aucune pastille, solde « — », jamais « 0 »`, async ({ page, login }) => {
     const me = await login()
     trash.push(me.uid)

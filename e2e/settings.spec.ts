@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
-  befriend, cookieFor, expect, giveCopies, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test, titleOf,
-  toasts,
+  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hex, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll,
+  routeOnce, settle, sql, test, titleOf, toasts,
 } from './fixtures'
 import { UNSURE as UNSURE_TEXT } from '../lib/api.ts'
 import { latestLink } from '../contract/mail.ts'
@@ -457,7 +457,7 @@ test.describe('Review Focus, navigateur partagé', () => {
 })
 
 // 500, ou 200 au corps illisible : la section atteint son état d'échec (data-ready posé), les autres restent lues.
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`push : lecture en échec (${label}) → alerte et « Réessayer » dans la section, « Profil » et « Préférences » lues ; « Réessayer » → les familles, focus sur le titre`, async ({ page, login }) => {
     trash.push((await login()).uid)
     await stubPush(page)
@@ -606,7 +606,6 @@ test('mes données et suppression à 360 px : aucun défilement horizontal, bout
 })
 
 // Section « Abonnement » (Task 11) : lue de /api/shop, cinq états posés par SQL, Portail, suppression d'un abonné.
-const hex = () => randomUUID().replaceAll('-', '')
 const END = '2027-03-15 12:00:00+00' // midi UTC : le jour ne change dans aucun fuseau d'usage
 const END_FR = '15 mars 2027'
 const subscription = (page: Page) => page.getByRole('region', { name: 'Abonnement', exact: true })
@@ -693,7 +692,7 @@ test('abonnement : adresse du Portail hors de Stripe → jamais suivie, erreur d
   await expect(page).toHaveURL(/\/settings$/)
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`abonnement : lecture en échec (${label}) → alerte et « Réessayer » dans la section, le reste lu ; « Réessayer » rend le focus au titre`, async ({ page, login }) => {
     const { uid } = await login()
     trash.push(uid)
@@ -1038,7 +1037,7 @@ test('profil, réaffichage par Activity : bio changée pendant l\'absence → no
   await expect(bioField(page)).toHaveValue('Relue au retour')
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`profil : lecture de la ligne en échec (${label}) → l'alerte et « Réessayer » dans « Profil », data-ready, les préférences lues ; « Réessayer » → les champs, le focus sur le titre`, async ({ page, login }) => {
     const { uid } = await login()
     trash.push(uid)
@@ -1069,10 +1068,7 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
   const targets = profile(page).getByRole('button').or(profile(page).getByRole('link')).or(sommaire(page).getByRole('link'))
   // Voir comme les autres, Changer l'avatar, Retirer l'avatar, Enregistrer le pseudo, Enregistrer ; les sept ancres du sommaire.
   await expect(targets).toHaveCount(12)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await targets.all())
   await profile(page).getByRole('button', { name: 'Changer l\'avatar' }).click()
   const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
   await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
@@ -1211,7 +1207,7 @@ test('adresse courriel : « Modifier » → lien demandé (POST /api/account/ema
   }
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`compte : adresse relue chez GoTrue en échec (${label}, O10) → l'alerte et « Réessayer » dans « Compte », data-ready ; « Réessayer » → l'adresse, le focus sur le titre`, async ({ page, login }) => {
     const { uid } = await login()
     trash.push(uid)

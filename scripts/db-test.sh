@@ -2,7 +2,7 @@
 # Banc de tests SQL : base wm_test neuve (cluster PG jetable dans .cache/pg, ou serveur de $DATABASE_URL),
 # stub Supabase, schéma auth de GoTrue, migrations, helpers, puis supabase/tests/*.test.{sql,sh}.
 # --setup-only : applique aussi supabase/seed.sql s'il existe, imprime une seule ligne DATABASE_URL=… et laisse la base en place.
-# --stop : arrête et supprime le cluster local laissé par --setup-only (rien à faire avec $DATABASE_URL).
+# --stop : arrête et supprime le cluster local laissé par --setup-only, même quand $DATABASE_URL est exporté (la ligne de --setup-only l'est).
 # PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut.
 set -euo pipefail
 
@@ -10,7 +10,6 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tests="$root/supabase/tests"
 setup_only=false
 [[ "${1:-}" == --setup-only ]] && setup_only=true
-[[ "${1:-}" == --stop && -n "${DATABASE_URL:-}" ]] && exit 0
 # pg-safeupdate de la base hébergée : pas de DELETE/UPDATE sans WHERE, vérifié avant de monter le cluster (rien sur stdout).
 [[ "${1:-}" == --stop ]] || node "$root/scripts/check-dml.ts"
 
@@ -18,7 +17,7 @@ export LC_COLLATE=C                                                  # ordre lex
 export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"     # pas de NOTICE parasite
 shopt -s nullglob                                                    # dossier absent ou vide : boucle vide
 
-if [[ -z "${DATABASE_URL:-}" ]]; then
+if [[ "${1:-}" == --stop || -z "${DATABASE_URL:-}" ]]; then
   pgbin="${PGBIN:-/usr/lib/postgresql/16/bin}"
   dir="$root/.cache/pg"
   as_pg() { if [[ $EUID -eq 0 ]]; then runuser -u postgres -- "$@"; else "$@"; fi; }  # initdb refuse root
