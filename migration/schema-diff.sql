@@ -43,7 +43,7 @@ inventaire (nature, objet, definition) as (
   select 'index', rel.nom, pg_get_indexdef(i.indexrelid) || case when i.indisvalid then ' valide' else ' INVALIDE' end
     from pg_index i join rel on rel.oid = i.indexrelid
   union all
-  select 'vue', nom, pg_get_viewdef(oid) from rel where relkind in ('v', 'm')
+  select 'vue', rel.nom, concat_ws(' ', pg_get_viewdef(rel.oid), c.reloptions::text) from rel join pg_class c on c.oid = rel.oid where rel.relkind in ('v', 'm')
   union all
   select 'sequence', rel.nom, concat_ws(' ', s.seqtypid::regtype, 'start', s.seqstart, 'increment', s.seqincrement, 'min', s.seqmin, 'max', s.seqmax,
       'cache', s.seqcache, case when s.seqcycle then 'cycle' end)
