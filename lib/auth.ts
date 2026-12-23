@@ -45,7 +45,10 @@ export function authErrorMessage(err: { message?: string; code?: string } | null
 }
 
 // Pseudo du compte et où le changer : une inscription déjà en attente pour l'adresse a pu en porter un autre que celui saisi (Task 27b).
-export const usernameNote = (username: unknown): string => `Ton pseudo est ${String(username)}\u00a0: tu peux le changer dans les paramètres.`
+// Sans pseudo (lecture en cours, ou en échec) : la place où il se voit.
+export const usernameNote = (username: unknown): string => username
+  ? `Ton pseudo est ${String(username)}\u00a0: tu peux le changer dans les paramètres.`
+  : 'Ton pseudo se vérifie et se change dans les paramètres.'
 
 // Vérification préalable (inscription, paramètres) : message de refus du pseudo (réservé, pris, invalide), ou null s'il est libre.
 export async function usernameProblem(u: string): Promise<string | null> {

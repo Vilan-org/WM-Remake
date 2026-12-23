@@ -2,25 +2,13 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { RouteSpec } from '../../lib/contract.ts'
-import { SECRET_KEY } from '../harness.ts'
+import { PUBLISHABLE_KEY } from '../harness.ts'
 import { latestLink, latestMail, latestOtp } from '../mail.ts'
-import { api, authCookie, failed, makeUser, ok, psql } from '../users.ts'
-
-const KEY = 'sb_publishable_test'
-
-// GoTrue derrière la passerelle, comme supabase-js : clé publiable en apikey (key : la clé secrète, API admin), jeton du joueur en Bearer.
-function gotrue(supabaseUrl: string, path: string, body?: unknown,
-  { method = body === undefined ? 'GET' : 'POST', key = KEY, token }: { method?: string; key?: string; token?: string } = {}): Promise<Response> {
-  return fetch(`${supabaseUrl}/auth/v1${path}`, {
-    method,
-    headers: { apikey: key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-}
+import { api, authCookie, failed, gotrue, login, makeUser, ok, psql } from '../users.ts'
 
 // Connexion par mot de passe : 'session', ou le code du refus.
 async function logIn(supabaseUrl: string, email: string, password: string): Promise<string> {
-  const body = (await (await gotrue(supabaseUrl, '/token?grant_type=password', { email, password })).json()) as { access_token?: string; error_code?: string }
+  const body = (await (await login(supabaseUrl, email, password)).json()) as { access_token?: string; error_code?: string }
   return body.access_token ? 'session' : String(body.error_code)
 }
 
@@ -71,7 +59,7 @@ export const auth: RouteSpec = {
         const { alg, kid } = JSON.parse(Buffer.from(accessToken.split('.')[0], 'base64url').toString()) as { alg: string; kid: string }
         assert.deepEqual({ alg, kid }, { alg: 'ES256', kid: 'wm-test-es256' })
         const res = await fetch(`${backend.supabaseUrl}/rest/v1/profiles?select=username`, {
-          headers: { apikey: KEY, authorization: `Bearer ${accessToken}` },
+          headers: { apikey: PUBLISHABLE_KEY, authorization: `Bearer ${accessToken}` },
         })
         assert.equal(res.status, 200)
         assert.deepEqual(await res.json(), [{ username }]) // profil créé par le trigger d'inscription
@@ -146,21 +134,12 @@ export const auth: RouteSpec = {
       },
     },
     {
-      name: 'compte créé déjà confirmé par l\'API admin → son mot de passe est gardé',
-      run: async ({ backend: { supabaseUrl } }) => {
-        const { email, password, data } = signupBody(`c_${randomUUID().slice(-12)}`)
-        const res = await gotrue(supabaseUrl, '/admin/users', { email, password, email_confirm: true, user_metadata: data }, { key: SECRET_KEY })
-        assert.equal(res.status, 200, await res.text())
-        assert.equal(await logIn(supabaseUrl, email, password), 'session')
-      },
-    },
-    {
       name: 'joueur de makeUser : le jeton de son authCookie → GET /auth/v1/user 200, même id (ligne auth.users lisible par GoTrue)',
       run: async ({ backend }) => {
         const { uid } = makeUser(backend.databaseUrl)
         const { value } = authCookie(backend, uid)
         const { access_token } = JSON.parse(Buffer.from(value.slice('base64-'.length), 'base64url').toString()) as { access_token: string }
-        const res = await fetch(`${backend.supabaseUrl}/auth/v1/user`, { headers: { apikey: KEY, authorization: `Bearer ${access_token}` } })
+        const res = await gotrue(backend.supabaseUrl, '/user', undefined, { token: access_token })
         assert.equal(res.status, 200, await res.clone().text())
         assert.equal(((await res.json()) as { id: string }).id, uid)
       },

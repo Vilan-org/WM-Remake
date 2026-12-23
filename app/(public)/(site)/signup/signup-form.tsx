@@ -127,7 +127,8 @@ export function SignupForm() {
       options: {
         data: { username, age_confirmed: true, terms_version: TERMS_VERSION, ...(release && { release_hash: release.hash }) },
         captchaToken: captcha.take(),
-        emailRedirectTo: `${location.origin}/callback?next=/pulls`,
+        // Notre courriel ne porte que le code ; un modèle à lien (celui de GoTrue, s'il ne lit pas le nôtre) confirme aussi, mot de passe vidé.
+        emailRedirectTo: `${location.origin}/callback?next=${encodeURIComponent(CHOOSE_PASSWORD)}`,
       },
     })
     if (!error) {
@@ -152,7 +153,7 @@ export function SignupForm() {
     const current: unknown = user?.user_metadata.username
     const problem = current === sent.username ? null : await api<object | null>('/api/settings/username', { method: 'POST', body: JSON.stringify({ username: sent.username }) })
       .then((r) => (r ? null : USERNAME_UNSURE), (err: unknown) =>
-        unsure(err) ? USERNAME_UNSURE : `${userMessage(err, 'Ce pseudo est refusé')}. ${usernameNote(current)}`)
+        unsure(err) ? USERNAME_UNSURE : `${userMessage(err, 'Ce pseudo est refusé').replace(/\.$/, '')}. ${usernameNote(current)}`)
     // Chargement complet (voir LoginForm) : un /pulls préchargé sans session rendrait /login depuis le cache du routeur.
     if (!error && !problem) return window.location.replace('/pulls')
     setLeft({ password: !!error, username: problem })

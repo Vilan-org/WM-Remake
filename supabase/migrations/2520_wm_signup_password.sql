@@ -14,10 +14,11 @@ end $$;
 
 -- Un courriel est parti (code d'inscription, ou lien de mot de passe demandé par un compte en attente) : l'adresse vient d'être prouvée.
 -- Compte créé déjà confirmé (API admin, inscription sans confirmation, import par INSERT) : aucun courriel, mot de passe gardé ; compte
--- déjà confirmé (changement d'adresse, réinitialisation) : email_confirmed_at n'était pas nul, rien ne change.
+-- déjà confirmé (changement d'adresse, réinitialisation) : email_confirmed_at n'était pas nul, rien ne change. Dates d'envoi lues sur la
+-- ligne d'avant : une confirmation qui les effacerait dans la même écriture vide aussi le mot de passe.
 create or replace trigger wm_on_auth_email_confirmed before update of email_confirmed_at on auth.users
   for each row when (old.email_confirmed_at is null and new.email_confirmed_at is not null
-    and coalesce(new.confirmation_sent_at, new.recovery_sent_at) is not null)
+    and coalesce(old.confirmation_sent_at, old.recovery_sent_at) is not null)
   execute function wm.email_confirmed();
 
 revoke all on schema wm from public, anon, authenticated;

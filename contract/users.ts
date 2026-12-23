@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv } from '../lib/contract.ts'
-import type { Backend } from './harness.ts'
+import { PUBLISHABLE_KEY, type Backend } from './harness.ts'
 import { sessionCookie, signJwt } from './jwt.ts'
 
 // Variables psql (:'nom') : valeurs citées par psql, aucune concaténation SQL.
@@ -40,6 +40,20 @@ export function accessToken(backend: Pick<Backend, 'privateJwk'>, uid: string): 
 export function authCookie(backend: Pick<Backend, 'supabaseUrl' | 'privateJwk'>, uid: string): { name: string; value: string } {
   return sessionCookie(backend.supabaseUrl, accessToken(backend, uid), uid)
 }
+
+// GoTrue derrière la passerelle, comme supabase-js : clé publiable en apikey (key : la clé secrète, API admin), jeton du joueur en Bearer.
+export function gotrue(supabaseUrl: string, path: string, body?: unknown,
+  { method = body === undefined ? 'GET' : 'POST', key = PUBLISHABLE_KEY, token }: { method?: string; key?: string; token?: string } = {}): Promise<Response> {
+  return fetch(`${supabaseUrl}/auth/v1${path}`, {
+    method,
+    headers: { apikey: key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+// Connexion par mot de passe.
+export const login = (supabaseUrl: string, email: string, password: string): Promise<Response> =>
+  gotrue(supabaseUrl, '/token?grant_type=password', { email, password })
 
 // n copies des n premières cartes du seed de cette rareté (ordre du titre) ; renvoie les ids des copies.
 export function giveCards(databaseUrl: string, uid: string, rarity: string, n = 1): string[] {

@@ -1,23 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import { latestOtp } from '../contract/mail.ts'
-import { expect, test } from './fixtures'
+import { enterCode, expect, signUp, test } from './fixtures'
 
 // Critère de fin du M1 (D§13) : tout passe par l'interface et le banc (GoTrue, Mailpit, vérification automatique), sans psql.
 test('parcours M1 : inscription → code → paquet → collection → étiquette → défausse', async ({ page }) => {
-  const id = randomUUID().slice(-12)
-  const email = `e2e_${id}@test.local`
-
-  await page.goto('/signup')
-  const form = page.locator('form#signup-form')
-  await form.locator('#username').fill(`e2e_${id}`)
-  await form.locator('#email').fill(email)
-  await form.locator('#password').fill('mot-de-passe-e2e')
-  await form.getByLabel(/^Je confirme avoir au moins 18 ans/).check()
-  await form.getByLabel(/^J'accepte les Conditions d'utilisation/).check()
-  await form.getByRole('button', { name: 'Créer mon compte' }).click()
-  await page.locator('#signup-otp-code').fill(await latestOtp(email))
-  await page.getByRole('button', { name: 'Valider le code' }).click()
-  await expect(page).toHaveURL('/pulls')
+  const { email } = await signUp(page)
+  await enterCode(page, await latestOtp(email))
 
   // Compte neuf : le premier « Ouvrir » passe par la vérification anti-bot, que le banc (sans clé de site) valide seul.
   await page.getByRole('button', { name: 'Ouvrir', exact: true }).click()

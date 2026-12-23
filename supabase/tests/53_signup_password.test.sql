@@ -6,13 +6,10 @@ create function pg_temp.inv(p_label text) returns void language plpgsql as $$ be
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
 end $$;
 
--- Compte en attente tel que GoTrue l'écrit, avec un mot de passe ; aucun courriel encore envoyé.
+-- Compte en attente avec un mot de passe ; aucun courriel encore envoyé.
 create function pg_temp.pending(p_username text) returns uuid language plpgsql as $$
-declare v uuid := gen_random_uuid(); begin
-  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, created_at, updated_at, raw_user_meta_data,
-    confirmation_token, recovery_token, email_change_token_new, email_change)
-  values ('00000000-0000-0000-0000-000000000000', v, 'authenticated', 'authenticated', v || '@test.local', 'avant', now(), now(),
-    jsonb_build_object('username', p_username, 'age_confirmed', true, 'terms_version', 'test'), '', '', '', '');
+declare v uuid := tests.signup(p_username, gen_random_uuid() || '@test.local'); begin
+  update auth.users set encrypted_password = 'avant' where id = v;
   return v;
 end $$;
 
@@ -51,6 +48,11 @@ begin
     perform pg_temp.confirm(u);
     assert pg_temp.pwd(u) = 'choisi', col || ' : déjà confirmé';
   end loop;
+  -- Date d'envoi effacée par la confirmation elle-même : vidé aussi.
+  u := pg_temp.pending('Pwd_erased');
+  update auth.users set confirmation_sent_at = now() where id = u;
+  update auth.users set confirmation_sent_at = null, email_confirmed_at = now() where id = u;
+  assert pg_temp.pwd(u) = 'aucun', 'date d''envoi effacée';
 end $$;
 
 -- Aucun courriel : créé puis confirmé par l'API admin, ou inséré confirmé (import du M7, tests.make_user) ; puis changement d'adresse.

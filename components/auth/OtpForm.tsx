@@ -11,8 +11,9 @@ import { Field, FormError } from './Field'
 import { Submit } from './Submit'
 import { useCaptcha } from './Turnstile'
 
-// Réponse perdue : la confirmation a peut-être eu lieu, et avec elle le mot de passe d'avant a été vidé (2520) ; le code est alors consommé.
-const VERIFY_UNSURE = 'La réponse s\'est perdue\u00a0: ton adresse est peut-être déjà confirmée. Réessaie\u202f; si le code est refusé, choisis un mot de passe par « Mot de passe oublié\u202f? », à la connexion.'
+// Réponse perdue : la confirmation a peut-être eu lieu, et avec elle le mot de passe d'avant a été vidé (2520) ; le code est alors consommé,
+// et GoTrue répond 200 à un renvoi sans rien envoyer.
+const VERIFY_UNSURE = 'La réponse s\'est perdue\u00a0: ton adresse est peut-être déjà confirmée. Réessaie\u202f; si le code est refusé, ou si aucun nouveau code n\'arrive, choisis un mot de passe par « Mot de passe oublié\u202f? », à la connexion.'
 
 // Code à 6 chiffres de la config Auth ; le champ en accepte 6 à 12 (R§2.1), en gros chiffres espacés (M .otp).
 // mailButton : « Renvoyer le courriel » de la vue « Vérifie ta boîte » (M inscription--verifier), le même renvoi que « Renvoyer le code ».
@@ -26,6 +27,7 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
 }) {
   const captcha = useCaptcha() // GoTrue protège aussi /resend
   const [error, setError] = useState<string | null>(null)
+  const [lost, setLost] = useState(false) // jamais remis à faux : le recours reste dit après un code refusé ou un renvoi
   const [sent, setSent] = useState(false)
   const [pending, setPending] = useState(false)
 
@@ -38,7 +40,8 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
     const { data, error } = await createBrowserSupabase().auth.verifyOtp({ email, token, type: 'signup' })
     if (!error) return onVerified(data.user)
     setPending(false)
-    setError(isAuthRetryableFetchError(error) ? VERIFY_UNSURE : authErrorMessage(error))
+    if (isAuthRetryableFetchError(error)) setLost(true)
+    else setError(authErrorMessage(error))
   }
 
   async function resend() {
@@ -68,6 +71,8 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
         className={`${controlFrame} h-[60px] w-full min-w-0 pl-[0.3em] text-center font-[family-name:var(--font-heading)] text-[26px] font-bold tracking-[0.3em] tabular-nums`}
       />
       {error && <FormError>{error}</FormError>}
+      {/* Remonté après chaque envoi : une seconde réponse perdue est annoncée aussi. */}
+      {lost && !pending && <FormError>{VERIFY_UNSURE}</FormError>}
       <Submit off={pending}>Valider le code</Submit>
       {mailButton && (
         <button type="button" onClick={resend} aria-disabled={resendOff} className={`${line} w-full`}>

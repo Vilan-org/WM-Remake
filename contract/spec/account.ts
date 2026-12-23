@@ -5,7 +5,7 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { resetStripeRequests, SECRET_KEY, stripeRequests } from '../harness.ts'
 import { forbiddenKeys } from '../leak.ts'
 import { latestLink, latestMail } from '../mail.ts'
-import { api, created, failed, giveCards, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, created, failed, giveCards, gotrue, idem, login, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 import { befriend } from './friends.ts'
 import { guildWith } from './guilds.ts'
 import { listed } from './market.ts'
@@ -45,21 +45,13 @@ const Deleted = z.strictObject({
   guild: z.enum(['left', 'transferred', 'dissolved']).nullable(), auth_pending: z.boolean(), stripe_pending: z.boolean(),
 })
 
-// Connexion GoTrue par mot de passe (comme supabase-js), via la passerelle.
-const login = (env: ContractEnv, email: string, password: string) =>
-  fetch(`${env.backend.supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST', headers: { apikey: 'sb_publishable_test', 'content-type': 'application/json' }, body: JSON.stringify({ email, password }),
-  })
-
 // Joueur inscrit par l'API admin de GoTrue (identité et métadonnées comme une vraie inscription), vérifié humain comme makeUser.
 async function gotrueUser(env: ContractEnv, created: string[], email = `${randomUUID()}@test.local`):
   Promise<{ uid: string; username: string; email: string; password: string }> {
   const username = `d_${randomUUID().slice(-12)}`
   const password = 'mot-de-passe-de-test'
-  const res = await fetch(`${env.backend.supabaseUrl}/auth/v1/admin/users`, {
-    method: 'POST', headers: { apikey: SECRET_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { username, age_confirmed: true, terms_version: 'test' } }),
-  })
+  const res = await gotrue(env.backend.supabaseUrl, '/admin/users',
+    { email, password, email_confirm: true, user_metadata: { username, age_confirmed: true, terms_version: 'test' } }, { key: SECRET_KEY })
   const text = await res.text()
   assert.equal(res.status, 200, text.slice(0, 500))
   const uid = (JSON.parse(text) as { id: string }).id
@@ -172,12 +164,12 @@ export const account: RouteSpec[] = [
                 { u, b: battle, cards: giveCards(db(env), u, 'C', 3).join(',') })
             }
             assert.equal(sql(env, `select status from public.battles where id = :'b'`, { b: battle }), 'active')
-            assert.equal((await login(env, x.email, x.password)).status, 200)
+            assert.equal((await login(env.backend.supabaseUrl, x.email, x.password)).status, 200)
             const audit = (u: { uid: string; email: string }) => sql(env, `select count(*) from auth.audit_log_entries a
               where a::text like '%' || :'e' || '%' or a::text like '%' || :'u' || '%'`, { e: u.email, u: u.uid })
             const xAudit = audit(x)
             assert.ok(Number(xAudit) >= 2, xAudit) // user_signedup et login
-            const session = await login(env, d.email, d.password)
+            const session = await login(env.backend.supabaseUrl, d.email, d.password)
             assert.equal(session.status, 200)
             const { refresh_token: refreshToken } = (await session.json()) as { refresh_token: string }
             // Témoin : l'e-mail d'origine est bien là où une vraie inscription le garde (ligne et identité).
@@ -207,13 +199,10 @@ export const account: RouteSpec[] = [
             // G1 : le journal GoTrue de D (user_signedup, login, user_deleted) purgé par account_auth_done, celui de X intact.
             assert.equal(audit(d), '0') // ni l'e-mail d'origine ni l'id de D
             assert.equal(audit(x), xAudit)
-            const denied = await login(env, d.email, d.password)
+            const denied = await login(env.backend.supabaseUrl, d.email, d.password)
             assert.equal(denied.status, 400)
             assert.equal(((await denied.json()) as { error_code: string }).error_code, 'invalid_credentials')
-            const refreshed = await fetch(`${env.backend.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
-              method: 'POST', headers: { apikey: 'sb_publishable_test', 'content-type': 'application/json' },
-              body: JSON.stringify({ refresh_token: refreshToken }),
-            })
+            const refreshed = await gotrue(env.backend.supabaseUrl, '/token?grant_type=refresh_token', { refresh_token: refreshToken })
             assert.equal(refreshed.status, 400)
             assert.equal(((await refreshed.json()) as { error_code: string }).error_code, 'refresh_token_not_found')
             assert.match(sql(env, `select username from public.profiles where id = :'d'`, { d: d.uid }), /^Joueur supprimé [0-9a-f]{8}$/)
@@ -273,7 +262,7 @@ export const account: RouteSpec[] = [
             assert.ok(calls.length >= 1)
             assert.deepEqual(new Set(calls.map((r) => `${r.method} ${r.path}`)), new Set([`DELETE /v1/subscriptions/${sub}`]))
             assert.equal(tombstone(env, d.uid), 'true|true')
-            assert.equal((await login(env, d.email, d.password)).status, 400)
+            assert.equal((await login(env.backend.supabaseUrl, d.email, d.password)).status, 400)
             assert.equal(sql(env, `select wm.check_invariants()`), '[]')
           } finally {
             dropUsers(env, created)
@@ -292,7 +281,7 @@ export const account: RouteSpec[] = [
             assert.equal(sql(env, `select count(*) from wm.banned_emails where user_id = :'d'`, { d: d.uid }), '1')
             const again = await gotrueUser(env, created, d.email)
             assert.equal(sql(env, `select count(*) from wm.sanctions where user_id = :'u' and kind = 'ban' and revoked_at is null`, { u: again.uid }), '1')
-            const denied = await login(env, again.email, again.password)
+            const denied = await login(env.backend.supabaseUrl, again.email, again.password)
             const body = (await denied.json()) as { error_code?: string }
             assert.equal(denied.status, 400, JSON.stringify(body))
             assert.equal(body.error_code, 'user_banned')
@@ -334,8 +323,8 @@ delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, {
               assert.ok(res.headers.get('location')?.startsWith(`${env.plain}/settings`), `${res.headers.get('location')}`)
             }
             assert.equal(email(), to)
-            assert.equal((await login(env, d.email, d.password)).status, 400)
-            assert.equal((await login(env, to, d.password)).status, 200)
+            assert.equal((await login(env.backend.supabaseUrl, d.email, d.password)).status, 400)
+            assert.equal((await login(env.backend.supabaseUrl, to, d.password)).status, 200)
           } finally {
             dropUsers(env, users)
           }

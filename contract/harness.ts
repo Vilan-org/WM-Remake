@@ -20,8 +20,9 @@ export const MAILPIT_URL = 'http://127.0.0.1:54324'
 const MAILPIT_SMTP_PORT = 54325
 const STARTUP_MS = 120_000
 // Clés de test uniquement (build:test) ; la passerelle les échange contre un JWT du rôle, comme Supabase.
+export const PUBLISHABLE_KEY = 'sb_publishable_test'
 export const SECRET_KEY = 'sb_secret_test'
-const KEY_ROLES = new Map([['sb_publishable_test', 'anon'], [SECRET_KEY, 'service_role']])
+const KEY_ROLES = new Map([[PUBLISHABLE_KEY, 'anon'], [SECRET_KEY, 'service_role']])
 export const GATE = { password: 'test-gate', secret: 'test-secret' }
 export const CRON_SECRET = 'test-cron'
 // Faux service de push de la passerelle (M4b-32) : endpoints `${PUSH_SINK}/<id>`, ou `${PUSH_SINK}/gone/<id>` pour un 410.
@@ -312,7 +313,7 @@ export async function startNext(name: 'plain' | 'gated', backend: Backend): Prom
     NODE_ENV: 'production', // vitest exporte NODE_ENV=test
     NEXT_TELEMETRY_DISABLED: '1',
     NEXT_PUBLIC_SUPABASE_URL: backend.supabaseUrl,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
     SUPABASE_SECRET_KEY: SECRET_KEY,
     DEMO_GATE_PASSWORD: name === 'gated' ? GATE.password : undefined, // undefined : variable absente du processus
     GATE_COOKIE_SECRET: name === 'gated' ? GATE.secret : undefined,

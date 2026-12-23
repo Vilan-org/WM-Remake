@@ -3,8 +3,8 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
-  befriend, cookieFor, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, makeStaff, noSideScroll, rewriteJson, routeOnce, signUp, sql,
-  test,
+  befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, makeStaff,
+  noSideScroll, signUp, sql, test,
 } from './fixtures'
 import { stubPush } from './push-stub'
 
@@ -105,11 +105,10 @@ for (const path of [...PUBLIC, '/page-introuvable']) {
 test('axe après la confirmation d\'une adresse, à 360 px : « Adresse confirmée », puis /reset-password?confirmed', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   const { email } = await signUp(page)
-  await rewriteJson<{ user: { user_metadata: { username: string } } }>(page, '**/auth/v1/verify', (b) => { b.user.user_metadata.username = longUsername() })
+  await confirmedAs(page, longUsername())
   await page.route('**/api/settings/username', (r) => r.fulfill({ status: 409, json: { code: 'username_taken', error: 'Ce pseudo est déjà pris' } }))
-  await routeOnce(page, '**/auth/v1/user', (r) => r.abort(), (r) => r.request().method() === 'PUT')
-  await page.locator('#signup-otp-code').fill(await latestOtp(email))
-  await page.getByRole('button', { name: 'Valider le code' }).click()
+  await cutPassword(page)
+  await enterCode(page, await latestOtp(email), '/signup')
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(2)
   await expectNoSeriousViolations(page)
   await noSideScroll(page)

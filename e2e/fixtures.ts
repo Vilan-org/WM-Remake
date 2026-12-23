@@ -162,13 +162,18 @@ export function fresh(): Account {
 export const AGE = 'Je confirme avoir au moins 18 ans et je comprends que les cartes proviennent de Wikipédia et peuvent inclure du contenu sensible.'
 export const TERMS = 'J\'accepte les Conditions d\'utilisation et les Règles de la communauté.'
 
-export async function fillSignup(page: Page, a: Account): Promise<Locator> {
-  await page.goto('/signup')
+// Champs de l'inscription affichée ; fillSignup : page chargée d'abord.
+export async function fillAccount(page: Page, a: Account): Promise<Locator> {
   const form = page.locator('form#signup-form')
   await form.locator('#username').fill(a.username)
   await form.locator('#email').fill(a.email)
   await form.locator('#password').fill(a.password)
   return form
+}
+
+export async function fillSignup(page: Page, a: Account): Promise<Locator> {
+  await page.goto('/signup')
+  return fillAccount(page, a)
 }
 
 // Cases cochées et envoi, jusqu'à l'étape du code : le compte existe mais n'est pas confirmé.
@@ -183,6 +188,22 @@ export async function signUp(page: Page, a: Account = fresh()): Promise<Account>
   await submitSignup(await fillSignup(page, a))
   return a
 }
+
+export async function enterCode(page: Page, code: string, to = '/pulls'): Promise<void> {
+  await page.locator('#signup-otp-code').fill(code)
+  await page.getByRole('button', { name: 'Valider le code' }).click()
+  await expect(page).toHaveURL(to)
+}
+
+// Confirmation réelle, dont la réponse porte un autre pseudo que celui saisi : l'inscription était déjà en attente pour l'adresse.
+export const confirmedAs = (page: Page, username: string): Promise<void> =>
+  rewriteJson<{ user: { user_metadata: { username: string } } }>(page, '**/auth/v1/verify', (b) => { b.user.user_metadata.username = username })
+
+// L'enregistrement du mot de passe (PUT /user), une fois : coupé avant le serveur, ou après lui (reached : réponse perdue).
+export const cutPassword = (page: Page, reached = false): Promise<void> => routeOnce(page, '**/auth/v1/user', async (r) => {
+  if (reached) await r.fetch()
+  await r.abort()
+}, (r) => r.request().method() === 'PUT')
 
 export async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Adresse courriel').fill(email)

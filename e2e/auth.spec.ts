@@ -1,13 +1,10 @@
 import type { Page } from '@playwright/test'
 import { latestLink, latestOtp } from '../contract/mail.ts'
 import { pageTitle } from '../lib/brand.ts'
-import { AGE, expect, fillSignup, fresh, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce, signUp, sql, submitSignup, TERMS, test } from './fixtures'
-
-async function enterCode(page: Page, code: string, to = '/pulls') {
-  await page.locator('#signup-otp-code').fill(code)
-  await page.getByRole('button', { name: 'Valider le code' }).click()
-  await expect(page).toHaveURL(to)
-}
+import {
+  AGE, confirmedAs, cutPassword, enterCode, expect, fillSignup, fresh, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle,
+  signUp, sql, submitSignup, TERMS, test,
+} from './fixtures'
 
 // Renvoi du code permis par GoTrue (une seconde au moins entre deux envois au banc).
 const allowResend = (email: string) => sql(`update auth.users set confirmation_sent_at = now() - interval '1 minute' where email = :'e'`, { e: email })
@@ -21,6 +18,7 @@ async function reLogIn(page: Page, email: string, password: string, accepted: bo
   else await expect(page.getByRole('main').getByRole('alert')).toHaveText('Adresse courriel ou mot de passe incorrect.')
 }
 
+const UNSURE_NAME = 'Le pseudo que tu as saisi n\'est peut-être pas celui de ton compte\u00a0: vérifie-le dans les paramètres.'
 const CHOOSE = '/reset-password?confirmed'
 // /reset-password après une confirmation : l'adresse prouvée est dite, le pseudo du compte et la place où il se change aussi.
 async function choosePassword(page: Page, username: string, password: string) {
@@ -139,10 +137,7 @@ test('« Changer d\'adresse » : l\'inscription en attente libérée, le même p
   const email = `n${a.email}`
   await form.locator('#email').fill(email)
   await form.locator('#password').fill(a.password)
-  await form.getByLabel(AGE, { exact: true }).check()
-  await form.getByLabel(TERMS, { exact: true }).check()
-  await form.getByRole('button', { name: 'Créer mon compte' }).click()
-  await expect(page.locator('#signup-otp-code')).toBeVisible()
+  await submitSignup(form)
   await expect(page.getByRole('main')).toContainText(email)
   expect(checks).toEqual([])
   // L'ancienne : pierre tombale et suppression douce GoTrue faites ; le pseudo est celui du nouveau compte.
@@ -243,7 +238,7 @@ test('adresse déjà en attente, pseudo saisi pris entre-temps → dit après la
 
 test('mot de passe non enregistré après la confirmation → dit, aucun ne vaut, « Choisir mon mot de passe » → /pulls', async ({ page, browser }) => {
   const a = await signUp(page)
-  await routeOnce(page, '**/auth/v1/user', (r) => r.abort(), (r) => r.request().method() === 'PUT')
+  await cutPassword(page)
   await enterCode(page, await latestOtp(a.email), '/signup')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { level: 1 })).toBeFocused()
@@ -262,24 +257,94 @@ test('mot de passe non enregistré après la confirmation → dit, aucun ne vaut
   await reLogIn(page, a.email, 'choisi-apres-e2e', true)
 })
 
+// Le réseau vient de faillir : le formulaire n'attend pas la lecture du pseudo, dont la phrase dit au moins où il se voit ; jamais la phrase
+// d'une réinitialisation ordinaire avant celle de la confirmation.
+test('choix du mot de passe après la confirmation : lecture du pseudo sans réponse, puis en échec → le formulaire est là et enregistre', async ({ page }) => {
+  const a = await signUp(page)
+  await cutPassword(page)
+  await enterCode(page, await latestOtp(a.email), '/signup')
+  let fail = () => {}
+  const failed = new Promise<void>((r) => { fail = r })
+  await page.route('**/rest/v1/profiles*', async (r) => { await failed; await r.abort() })
+  const read = page.waitForEvent('requestfailed', (r) => r.url().includes('/rest/v1/profiles'))
+  await page.evaluate(() => {
+    const w = window as unknown as { wrong: boolean }
+    w.wrong = false
+    new MutationObserver(() => { w.wrong ||= document.body.innerText.includes('Il remplace l\'ancien') }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  await page.getByRole('link', { name: 'Choisir mon mot de passe' }).click()
+  await expect(page).toHaveURL(CHOOSE)
+  const main = page.getByRole('main').filter({ visible: true })
+  await expect(main).toContainText('Ton adresse est confirmée. Choisis le mot de passe de ton compte')
+  await expect(page.getByLabel('Nouveau mot de passe')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { wrong: boolean }).wrong)).toBe(false)
+  await expect(main).toContainText('Ton pseudo se vérifie et se change dans les paramètres.')
+  fail()
+  await read
+  await settle(page)
+  await expect(main).toContainText('Ton pseudo se vérifie et se change dans les paramètres.')
+  await page.unroute('**/rest/v1/profiles*')
+  await page.getByLabel('Nouveau mot de passe').fill('choisi-sans-pseudo-e2e')
+  await page.getByRole('button', { name: 'Enregistrer le mot de passe' }).click()
+  await expect(page).toHaveURL('/pulls')
+  await reLogIn(page, a.email, 'choisi-sans-pseudo-e2e', true)
+})
+
+// Règle 12 : sans verdict du serveur, l'issue est dite incertaine ; un refus est dit avec son message (un seul point) et le pseudo du compte.
+for (const [name, reply, text] of [
+  ['500 sans corps', { status: 500, body: '' }, UNSURE_NAME],
+  ['200 illisible', { status: 200, body: '<html>' }, UNSURE_NAME],
+  ['refus au message ponctué', { status: 403, json: { error: 'Ton compte est temporairement restreint.' } },
+    'Ton compte est temporairement restreint. Ton pseudo est Autre_e2e\u00a0: tu peux le changer dans les paramètres.'],
+] as const) {
+  test(`pseudo saisi non appliqué après la confirmation (${name}) → dit, le mot de passe est enregistré`, async ({ page }) => {
+    const a = await signUp(page)
+    await confirmedAs(page, 'Autre_e2e')
+    await page.route('**/api/settings/username', (r) => r.fulfill(reply))
+    await enterCode(page, await latestOtp(a.email), '/signup')
+    const main = page.getByRole('main')
+    await expect(main.getByRole('alert')).toHaveText(text)
+    await expect(main.getByRole('link', { name: 'Changer de pseudo' })).toHaveAttribute('href', '/settings#settings-profile')
+    await reLogIn(page, a.email, a.password, true)
+  })
+}
+
+// Notre courriel ne porte que le code ; le lien est bâti comme celui du modèle de GoTrue, de ce que le formulaire lui a envoyé.
+test('adresse confirmée par un lien, sans le formulaire → choix du mot de passe', async ({ page }) => {
+  const sent = page.waitForRequest('**/auth/v1/signup*')
+  const a = await signUp(page)
+  const url = new URL((await sent).url())
+  const to = url.searchParams.get('redirect_to')!
+  const token = sql(`select confirmation_token from auth.users where email = :'e'`, { e: a.email })
+  await page.goto(`${url.origin}/auth/v1/verify?${new URLSearchParams({ token, type: 'signup', redirect_to: to })}`)
+  await choosePassword(page, a.username, 'choisi-par-lien-e2e')
+  await reLogIn(page, a.email, 'choisi-par-lien-e2e', true)
+})
+
 test('mot de passe enregistré mais réponse perdue → le même, choisi de nouveau, est accepté', async ({ page }) => {
   const a = await signUp(page)
-  await routeOnce(page, '**/auth/v1/user', async (r) => { await r.fetch(); await r.abort() }, (r) => r.request().method() === 'PUT')
+  await cutPassword(page, true)
   await enterCode(page, await latestOtp(a.email), '/signup')
   await page.getByRole('link', { name: 'Choisir mon mot de passe' }).click()
   await choosePassword(page, a.username, a.password)
   await reLogIn(page, a.email, a.password, true)
 })
 
-test('réponse de la confirmation perdue → l\'adresse peut-être confirmée est dite, avec « Mot de passe oublié ? » si le code est refusé', async ({ page }) => {
+test('réponse de la confirmation perdue → l\'adresse peut-être confirmée est dite, avec « Mot de passe oublié ? », gardé après un code refusé et un renvoi', async ({ page }) => {
   const a = await signUp(page)
   const code = await latestOtp(a.email)
   await routeOnce(page, '**/auth/v1/verify', async (r) => { await r.fetch(); await r.abort() })
   await enterCode(page, code, '/signup')
-  await expect(page.getByRole('main').getByRole('alert')).toHaveText('La réponse s\'est perdue\u00a0: ton adresse est peut-être déjà confirmée. Réessaie\u202f; si le code est refusé, choisis un mot de passe par « Mot de passe oublié\u202f? », à la connexion.')
+  const lost = 'La réponse s\'est perdue\u00a0: ton adresse est peut-être déjà confirmée. Réessaie\u202f; si le code est refusé, ou si aucun nouveau code n\'arrive, choisis un mot de passe par « Mot de passe oublié\u202f? », à la connexion.'
+  const alerts = page.getByRole('main').getByRole('alert')
+  await expect(alerts).toHaveText([lost])
   expect(sql(`select format('%s %s', email_confirmed_at is not null, encrypted_password is null) from auth.users where email = :'e'`, { e: a.email })).toBe('t t')
   await enterCode(page, code, '/signup')
-  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Code invalide ou expiré.')
+  await expect(alerts).toHaveText(['Code invalide ou expiré.', lost])
+  // GoTrue répond 200 sans rien envoyer à une adresse déjà confirmée.
+  await page.getByRole('button', { name: 'Renvoyer le code' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Nouveau code envoyé.')
+  await expect(alerts).toHaveText([lost])
 })
 
 test('connexion : œil « Afficher le mot de passe », champs signalés quand l\'accès est refusé', async ({ page }) => {

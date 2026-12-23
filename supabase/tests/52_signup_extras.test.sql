@@ -17,22 +17,11 @@ create function pg_temp.inv(p_label text) returns void language plpgsql as $$ be
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
 end $$;
 
--- Inscription telle que GoTrue l'écrit, non confirmée, avec l'empreinte de la clé du formulaire (p_key null : sans empreinte).
-create function pg_temp.signup(p_username text, p_email text, p_key text) returns uuid language plpgsql as $$
-declare v uuid := gen_random_uuid(); begin
-  insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, raw_user_meta_data,
-    confirmation_token, recovery_token, email_change_token_new, email_change)
-  values ('00000000-0000-0000-0000-000000000000', v, 'authenticated', 'authenticated', p_email, now(), now(),
-    jsonb_strip_nulls(jsonb_build_object('username', p_username, 'age_confirmed', true, 'terms_version', 'test',
-      'release_hash', encode(sha256(convert_to(p_key, 'UTF8')), 'hex'))), '', '', '', '');
-  return v;
-end $$;
-
 create function pg_temp.release(p_uid uuid, p_key text) returns jsonb language sql as $$ select wm.signup_release(p_uid, p_key) $$;
 
 -- Pseudo pris : le refus du trigger d'inscription, au format de wm.raise_err ; libre, l'inscription d'essai passe et reste.
 create function pg_temp.taken(p_username text) returns boolean language sql as $$
-  select coalesce(pg_temp.err(format('select pg_temp.signup(%L, %L, null)', p_username, gen_random_uuid() || '@test.local')) ->> 'code'
+  select coalesce(pg_temp.err(format('select tests.signup(%L, %L)', p_username, gen_random_uuid() || '@test.local')) ->> 'code'
     = 'username_taken', false)
 $$;
 
@@ -77,8 +66,8 @@ end $$;
 -- change ; bonne clé → pierre tombale (account_delete), pseudo libre, auth_done_at nul jusqu'à la suppression GoTrue (route).
 do $$ declare
   k text := repeat('ab', 32);
-  u uuid := pg_temp.signup('Rel_Owner', 'rel-a@test.local', k);
-  c uuid := pg_temp.signup('Rel_Done', 'rel-c@test.local', k);
+  u uuid := tests.signup('Rel_Owner', 'rel-a@test.local', k);
+  c uuid := tests.signup('Rel_Done', 'rel-c@test.local', k);
   r jsonb;
 begin
   assert pg_temp.taken('rel_owner'), 'en attente : pseudo pris (autre casse)';
@@ -106,11 +95,11 @@ end $$;
 -- comme toute autre, et l'inverse.
 do $$ declare
   k text := repeat('0f', 32);
-  u uuid := pg_temp.signup('Rel_Race', 'rel-r@test.local', k);
+  u uuid := tests.signup('Rel_Race', 'rel-r@test.local', k);
   v uuid;
 begin
   perform pg_temp.release(u, k);
-  v := pg_temp.signup('rel_race', 'rel-other@test.local', null);
+  v := tests.signup('rel_race', 'rel-other@test.local', null);
   assert (select username from public.profiles where id = v) = 'rel_race', 'autre inscrit';
   assert pg_temp.taken('Rel_Race'), 'propriétaire refusé ensuite';
   assert (select count(*) from public.profiles where lower(username) = 'rel_race') = 1, 'un seul profil';
@@ -119,7 +108,7 @@ end $$;
 -- Une erreur d'account_delete autre que la pierre tombale relue (maintenance : 503) passe telle quelle, sans rien écrire.
 do $$ declare
   k text := repeat('77', 32);
-  u uuid := pg_temp.signup('Rel_Maint', 'rel-m@test.local', k);
+  u uuid := tests.signup('Rel_Maint', 'rel-m@test.local', k);
 begin
   update wm.config set value = 'true' where key = 'maintenance';
   assert pg_temp.err(format('select pg_temp.release(%L, %L)', u, k)) ->> 'code' = 'maintenance', 'maintenance';
@@ -133,7 +122,7 @@ do $$ declare
   u uuid;
 begin
   insert into wm.banned_emails (email_hash, user_id) values (wm.email_hash('rel-ban@test.local'), gen_random_uuid());
-  u := pg_temp.signup('Rel_Ban', 'rel-ban@test.local', k);
+  u := tests.signup('Rel_Ban', 'rel-ban@test.local', k);
   assert exists (select from wm.sanctions where user_id = u and kind = 'ban'), 'ban reporté';
   assert pg_temp.release(u, k) ->> 'released' = 'true', 'libéré';
   assert (select count(*) from wm.banned_emails where email_hash = wm.email_hash('rel-ban@test.local')) = 1, 'empreinte gardée';

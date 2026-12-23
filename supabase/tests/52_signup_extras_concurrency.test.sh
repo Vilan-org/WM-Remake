@@ -25,13 +25,8 @@ waiting() {
     sleep 0.05
   done
 }
-# Inscription non confirmée telle que GoTrue l'écrit (le trigger crée le profil) ; $3 : clé du formulaire, ou vide.
-signup_sql() {
-  echo "insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, raw_user_meta_data, confirmation_token,
-    recovery_token, email_change_token_new, email_change) values ('00000000-0000-0000-0000-000000000000', gen_random_uuid(),
-    'authenticated', 'authenticated', '$2', now(), now(), jsonb_strip_nulls(jsonb_build_object('username', '$1', 'age_confirmed', true,
-    'terms_version', 'test', 'release_hash', encode(sha256(convert_to(nullif('$3', ''), 'UTF8')), 'hex'))), '', '', '', '') returning id"
-}
+# Inscription en attente ; $3 : clé du formulaire, ou vide.
+signup_sql() { echo "select tests.signup('$1', '$2', nullif('$3', ''))"; }
 signup() { q -c "$(signup_sql "$@")"; }
 
 # (1) Libération contre une inscription du même pseudo.
