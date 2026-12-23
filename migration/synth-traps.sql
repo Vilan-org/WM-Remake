@@ -118,6 +118,11 @@ from (values (6, 0, 6), (6, 1, 6), (7, 0, 8)) places (vendeur, position, copie)
 join vendues v on v.rang = places.vendeur join vendues copie on copie.rang = places.copie
 on conflict (user_id, position) do update set user_card_id = excluded.user_card_id;
 
+-- piège pile_epuisee → rien
+-- Deux unités d'une même pile en vente, la dernière partie avec elle (« supprimee ») : les deux enchères gardent son identifiant.
+update public.auctions set user_card_id = '00000000-0000-0000-0000-000000000001'
+where id in (select id from public.auctions where status = 'active' order by id limit 2);
+
 -- piège cles_etrangeres → cle_etrangere bloquant 2
 -- Une de plus, et une du miroir qui efface au lieu de vider.
 alter table public.auctions add constraint copie_en_vente foreign key (user_card_id) references public.user_cards (id) on delete cascade not valid;

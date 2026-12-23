@@ -1,0 +1,97 @@
+-- Gel (mode=on) et dégel (mode=off) des écritures de public pour anon, authenticated et PUBLIC, donc pour le navigateur et l'API directe.
+-- service_role écrit toujours : l'ancienne app est mise en maintenance de son côté, la nôtre par cutover.sh.
+--   psql "$URL" -XAtq -v mode=on|off -f migration/freeze.sql
+-- on   sauve puis retire les droits, une transaction. Imprime ensuite les enchères échues encore actives, que son régleur doit finir ; s'il n'y en
+--      a pas, sauve puis coupe ses jobs. Se relance pendant le gel sans toucher à la sauvegarde ; après un dégel, ouvre un gel neuf.
+-- off  une transaction : corrections.sql défait si retour a été joué, fins des enchères repoussées de la durée du gel, droits reposés depuis la
+--      sauvegarde. Sans effet sur un gel déjà clos. Seul endroit qui repousse les fins et rend les droits, au GO comme au NO-GO.
+\set ON_ERROR_STOP on
+-- Noms toujours qualifiés dans la sauvegarde.
+select set_config('search_path', '', false), :'mode'::boolean as gel, to_regclass('cron.job') is not null as cron \gset
+begin;
+\if :gel
+create schema if not exists wm_migration;
+create table if not exists wm_migration.gel (debut timestamptz not null, fin timestamptz, retour timestamptz);
+-- À service_role, un droit donné par le gel et que le dégel retire ; aux autres, un droit retiré et que le dégel rend.
+create table if not exists wm_migration.droits (nature text not null, objet text not null, colonne text, beneficiaire text not null,
+  privilege text not null, transmissible boolean not null);
+create table if not exists wm_migration.jobs (jobid bigint primary key, active boolean not null);
+create table if not exists wm_migration.fins (auction_id uuid not null, avant timestamptz not null, apres timestamptz not null);
+lock table wm_migration.gel in share row exclusive mode;
+select not exists (select from wm_migration.gel where fin is null) as neuf \gset
+\if :neuf
+truncate wm_migration.gel, wm_migration.droits, wm_migration.jobs;
+insert into wm_migration.gel (debut) values (now());
+-- Celles d'un essai précédent : défaites, ou gardées après un GO. Ce gel n'a pas à y revenir.
+drop table if exists wm_migration.corrections;
+\endif
+
+-- Droits d'écriture tenus en ce moment. Un droit jamais modifié est nul au catalogue : EXECUTE à PUBLIC, pour une fonction. Celles qu'appelle une
+-- politique restent permises : sans elles, la lecture échouerait.
+create temp view tenus as
+select nature, objet, colonne, case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end as beneficiaire,
+  a.privilege_type as privilege, a.is_grantable as transmissible
+from (select case relkind when 'S' then 'sequence' else 'table' end, oid::regclass::text, null, relacl from pg_class
+    where relnamespace = 'public'::regnamespace
+  union all select 'table', attrelid::regclass::text, quote_ident(attname), attacl from pg_attribute join pg_class c on c.oid = attrelid
+    where relnamespace = 'public'::regnamespace and not attisdropped
+  union all select 'routine', p.oid::regprocedure::text, null, coalesce(proacl, acldefault('f', proowner)) from pg_proc p
+    where pronamespace = 'public'::regnamespace and not exists (select from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'
+        or d.refclassid = 'pg_proc'::regclass and d.refobjid = p.oid and d.classid = 'pg_policy'::regclass)
+) o (nature, objet, colonne, acl), aclexplode(o.acl) a
+where a.privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'EXECUTE')
+  and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'));
+insert into wm_migration.droits (nature, objet, colonne, beneficiaire, privilege, transmissible)
+select nature, objet, colonne, beneficiaire, privilege, transmissible from tenus where beneficiaire <> 'service_role'
+union all
+-- Ce que service_role ne tenait que de PUBLIC.
+select nature, objet, colonne, 'service_role', privilege, false from tenus t where beneficiaire = 'PUBLIC' and not exists (select from tenus s
+  where s.beneficiaire = 'service_role' and (s.nature, s.objet, s.colonne, s.privilege) is not distinct from (t.nature, t.objet, t.colonne, t.privilege));
+\else
+select fin is not null as clos, retour is not null and to_regclass('wm_migration.corrections') is not null as defaire
+from wm_migration.gel for update \gset
+\if :clos
+\quit
+\endif
+\if :defaire
+update public.battles b set status = c.avant::public.battle_status from wm_migration.corrections c where c.quoi = 'bataille_ouverte' and c.ref = b.id;
+update public.battles b set game_state = jsonb_set(b.game_state, '{guildPoints}', c.avant::jsonb) from wm_migration.corrections c
+where c.quoi = 'points_illisibles' and c.ref = b.id;
+truncate wm_migration.corrections;
+\endif
+-- L'auto-jointure rend l'ancienne valeur.
+with f as (update public.auctions a set end_at = o.end_at + (now() - g.debut) from public.auctions o, wm_migration.gel g
+  where o.id = a.id and a.status = 'active' returning a.id, o.end_at as avant, a.end_at as apres)
+insert into wm_migration.fins (auction_id, avant, apres) select id, avant, apres from f;
+\endif
+
+select format('%s %s%s on %s %s %s %s%s', case when retirer then 'revoke' else 'grant' end, privilege, ' (' || colonne || ')', nature, objet,
+  case when retirer then 'from' else 'to' end, beneficiaire, case when transmissible and not retirer then ' with grant option' end)
+from (select *, (beneficiaire <> 'service_role') = :'gel' as retirer from wm_migration.droits) d \gexec
+
+\if :gel
+-- Un droit donné par un autre que le propriétaire survit à revoke, sans erreur.
+do $$ declare reste text := (select string_agg(concat_ws(' ', privilege, objet, colonne, beneficiaire), ', ') from tenus
+  where beneficiaire <> 'service_role'); begin
+  if reste is not null then
+    raise exception 'refus : gel incomplet, droits à retirer à la main : %', reste;
+  end if;
+end $$;
+\else
+update wm_migration.gel set fin = now() where true;
+\endif
+commit;
+
+\if :gel
+-- Relancé une fois ses jobs coupés, ce qui a fini depuis attend le dégel.
+select exists (select from public.auctions where status = 'active' and end_at <= now()) and not exists (select from wm_migration.jobs) as echues \gset
+\if :echues
+select id from public.auctions where status = 'active' and end_at <= now() order by id;
+\elif :cron
+begin;
+insert into wm_migration.jobs (jobid, active) select jobid, active from cron.job on conflict do nothing;
+select cron.alter_job(jobid, active := false) from cron.job where active \g /dev/null
+commit;
+\endif
+\endif

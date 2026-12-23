@@ -11,7 +11,7 @@ begin;
 create function pg_temp.refus(motif text) returns void language plpgsql as $$
 begin
   if motif is not null then
-    raise exception 'rattrapage refusé : %', motif;
+    raise exception 'refus : %', motif;
   end if;
 end $$;
 -- Un seul rattrapage à la fois, et aucun paiement pendant : le second attend, puis lit les mises que le premier vient de débiter.
@@ -61,20 +61,20 @@ from public.auctions a where a.status = 'active' and not exists (select from wm.
 \ir escrow/:forme.sql
 
 -- Succès : nos règles connues passent aux siens par le titre, puis les nôtres partent. Sans règle, un succès à lui ne se débloque pas.
--- Une liste vide supprimerait tous les siens, et avec eux les succès des joueurs.
-select pg_temp.refus('wm_migration.succes est vide') where not exists (select from wm_migration.succes);
 insert into wm.achievement_rules (achievement_id, metric, threshold, rarity, inferred)
 select sien.id, r.metric, r.threshold, r.rarity, false
 from wm.achievement_rules r join public.achievements a on a.id = r.achievement_id
 join public.achievements sien on sien.title = a.title and sien.id in (select id from wm_migration.succes)
 where not r.inferred and a.id not in (select id from wm_migration.succes)
 on conflict do nothing;
-delete from public.achievements where id not in (select id from wm_migration.succes);
+\ir succes.sql
 
 \if :premier
 select wm.rebuild_draw_pool();
 select wm.pool_remove(card_id) from wm.card_removals;
 -- Ses cartes n'ont pas encore de source : un chargement du catalogue les sortirait du tirage.
 update wm.config set value = 'true' where key in ('catalog_frozen', 'catalog_stats_frozen');
+-- Posée par « migrations » (cutover.sh) : à partir d'ici, notre app trouve le grand livre et le séquestre en place.
+update wm.config set value = 'false' where key = 'maintenance';
 \endif
 commit;
