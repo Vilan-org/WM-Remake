@@ -10,12 +10,19 @@ const abonnement = (id: string, uid: string, customer: string, status: Stripe.Su
   subscriptionEvent({ id, uid, status, type: 'updated', created: 0, periodEnd: 1, customer }).data.object as Stripe.Subscription
 type Evenement = { id: string; type: string; livemode: boolean; created: number; data: { object: Stripe.Subscription } }
 
-// Base simulée : les joueurs et leur Pro, et les événements reçus.
+// Base simulée : les joueurs et leur Pro, recalculé à chaque événement reçu. Les règles de la vraie : contract/migration.test.ts.
 function banc(joueurs: Record<string, boolean>, clients: Record<string, string> = {}) {
   const recus: Evenement[] = []
+  const de = (uid: string) => recus.map((e) => e.data.object).filter((sub) => sub.metadata.uid === uid)
   const reprend = (abonnements: Stripe.Subscription[], blanc = false) => stripeBackfill({
-    subscriptions: (async function* () { yield* abonnements })(), uidOf: (client) => clients[client] ?? null,
-    apply: async (e) => void recus.push(e as Evenement), isPro: async (uid) => joueurs[uid] ?? null, blanc,
+    subscriptions: (async function* () { yield* abonnements })(), uidOf: (client) => clients[client] ?? null, blanc,
+    isPro: async (uid) => joueurs[uid] ?? null, enCours: async (uid) => de(uid).map((sub) => sub.id),
+    async apply(e) {
+      recus.push(e as Evenement)
+      const { uid } = (e as Evenement).data.object.metadata
+      joueurs[uid] = de(uid).some(({ status }) => ['active', 'trialing'].includes(status))
+      return true
+    },
   })
   return { recus, reprend }
 }
@@ -25,7 +32,7 @@ describe('stripeBackfill', () => {
     const { recus, reprend } = banc({ [U1]: false, [U2]: false }, { cus_1: U2, cus_2: U2, cus_3: U2 })
     const debut = Math.floor(Date.now() / 1000)
     expect(await reprend([abonnement('sub_1', U1, 'cus_1'), abonnement('sub_2', '', 'cus_2'), abonnement('sub_3', 'abc', 'cus_3')]))
-      .toEqual({ appliques: 3, changentPro: [U1, U2], nonApparies: [] })
+      .toEqual({ appliques: 3, changentPro: [U1, U2], perdentPro: [], ailleurs: [], nonApparies: [] })
     expect(recus.map((e) => [e.type, e.livemode, e.data.object.id, e.data.object.customer, e.data.object.metadata.uid])).toEqual([
       ['customer.subscription.updated', false, 'sub_1', 'cus_1', U1],
       ['customer.subscription.updated', false, 'sub_2', 'cus_2', U2],
@@ -34,29 +41,30 @@ describe('stripeBackfill', () => {
     for (const { created } of recus) expect(created).toBeGreaterThanOrEqual(debut)
   })
 
-  it('identifiants : les mêmes à la relance ; neufs si l\'abonnement ou son joueur a changé', async () => {
-    const { recus, reprend } = banc({ [U1]: false, [U2]: false })
+  it('identifiants : les mêmes à la relance ; neufs si l\'abonnement a changé', async () => {
+    const { recus, reprend } = banc({ [U1]: false })
     const avant = abonnement('sub_1', U1, 'cus_1')
-    for (const sub of [avant, structuredClone(avant), { ...avant, status: 'past_due' as const }, { ...avant, metadata: { uid: U2 } }]) await reprend([sub])
+    for (const sub of [avant, structuredClone(avant), { ...avant, status: 'past_due' as const }]) await reprend([sub])
     const ids = recus.map((e) => e.id)
     for (const id of ids) expect(id).toMatch(/^evt_reprise_[0-9a-f]{64}$/)
     expect(ids[1]).toBe(ids[0])
-    expect(new Set(ids).size).toBe(3)
+    expect(ids[2]).not.toBe(ids[0])
   })
 
   it('client inconnu, ou joueur absent de la base → nonApparies, une fois par client, rien d\'appliqué', async () => {
     const { recus, reprend } = banc({}, { cus_2: U2 })
     expect(await reprend([abonnement('sub_1', '', 'cus_1'), abonnement('sub_2', '', 'cus_1', 'canceled'), abonnement('sub_3', '', 'cus_2')]))
-      .toEqual({ appliques: 0, changentPro: [], nonApparies: ['cus_1', 'cus_2'] })
+      .toEqual({ appliques: 0, changentPro: [], perdentPro: [], ailleurs: [], nonApparies: ['cus_1', 'cus_2'] })
     expect(recus).toEqual([])
   })
 
   it('à blanc : les mêmes changements annoncés, aucune écriture', async () => {
     const { recus, reprend } = banc({ [U1]: false, [U2]: true })
     const abonnements = [abonnement('sub_1', U1, 'cus_1', 'trialing'), abonnement('sub_2', U2, 'cus_2', 'past_due')]
-    expect(await reprend(abonnements, true)).toEqual({ appliques: 0, changentPro: [U1, U2], nonApparies: [] })
+    const annonce = { changentPro: [U1, U2], perdentPro: [U2], ailleurs: [], nonApparies: [] }
+    expect(await reprend(abonnements, true)).toEqual({ appliques: 0, ...annonce })
     expect(recus).toEqual([])
-    expect((await reprend(abonnements)).changentPro).toEqual([U1, U2])
+    expect(await reprend(abonnements)).toEqual({ appliques: 2, ...annonce })
   })
 
   it('joueur Pro à deux abonnements : le bon passe d\'abord, sinon la base lui annoncerait la fin de son Pro', async () => {

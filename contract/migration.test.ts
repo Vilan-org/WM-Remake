@@ -130,26 +130,51 @@ describe('stripeBackfill contre wm.stripe_apply', () => {
       from public.profiles p where p.id = any (string_to_array(:'uids', ',')::uuid[]) order by array_position(string_to_array(:'uids', ','), p.id::text)`,
     { uids: [abonne, resilie, fidele].join(',') }).split('\n')
 
-    expect(await reprend(true)).toEqual({ appliques: 0, changentPro: [abonne, resilie], nonApparies: [] })
+    const annonce = { changentPro: [abonne, resilie], perdentPro: [resilie], ailleurs: [], nonApparies: [] }
+    expect(await reprend(true)).toEqual({ appliques: 0, ...annonce })
     expect(etat()).toEqual([`${abonne}|f|`, `${resilie}|t|`, `${fidele}|t|`])
 
-    expect(await reprend(false)).toEqual({ appliques: 4, changentPro: [abonne, resilie], nonApparies: [] })
+    expect(await reprend(false)).toEqual({ appliques: 4, ...annonce })
     const fait = [`${abonne}|t|active ${c1} ${periodEnd}`, `${resilie}|f|canceled ${c2} ${periodEnd}`,
       `${fidele}|t|canceled ${c3} ${periodEnd}, trialing ${c3} ${periodEnd}`]
     expect(etat()).toEqual(fait)
 
-    expect(await reprend(false)).toMatchObject({ changentPro: [] })
+    expect(await reprend(false)).toEqual({ appliques: 0, changentPro: [], perdentPro: [], ailleurs: [], nonApparies: [] })
     expect(etat()).toEqual(fait)
     expect([abonne, resilie, fidele].map(notifications)).toEqual(['pro_started', 'pro_ended', ''])
     expect(invariants()).toBe('[]')
   })
 
+  it('fichier corrigé après une reprise : l\'abonnement reste au premier joueur, et c\'est dit à chaque relance jusqu\'à sa correction en base', async () => {
+    const [faux, bon] = [0, 1].map(() => makeUser(databaseUrl).uid)
+    const abonnements = [abonnement('', 'active', `cus_${faux.slice(0, 8)}`)]
+    const [{ id }] = abonnements
+    const reprend = (uid: string) => stripeBackfill({ subscriptions: flux(...abonnements), uidOf: () => uid, ...base(supabaseUrl, SECRET_KEY), blanc: false })
+    const etat = () => sql(`select s.user_id, (select is_pro from public.profiles where id = :'faux'), (select is_pro from public.profiles where id = :'bon')
+      from wm.subscriptions s where s.id = :'id'`, { id, faux, bon })
+    const rien = { appliques: 0, changentPro: [], perdentPro: [], ailleurs: [], nonApparies: [] }
+
+    expect(await reprend(faux)).toEqual({ ...rien, appliques: 1, changentPro: [faux] })
+    expect(await reprend(bon)).toEqual({ ...rien, appliques: 1, ailleurs: [id] })
+    expect(await reprend(bon)).toEqual({ ...rien, ailleurs: [id] })
+    expect(etat()).toBe(`${faux}|t|f`)
+
+    sql(`begin;
+      update wm.subscriptions set user_id = :'bon' where id = :'id';
+      update wm.stripe_customers set user_id = :'bon' where user_id = :'faux';
+      update public.profiles set is_pro = (id = :'bon') where id in (:'faux', :'bon');
+      commit;`, { id, faux, bon })
+    expect(await reprend(bon)).toEqual(rien)
+    expect(etat()).toBe(`${bon}|f|t`)
+    expect(invariants()).toBe('[]')
+  })
+
   it('joueur absent de la base : client non apparié ; un événement que la base ne relie à personne est une erreur, pas un silence', async () => {
-    const { apply, isPro } = base(supabaseUrl, SECRET_KEY)
+    const notre = base(supabaseUrl, SECRET_KEY)
     const absent = randomUUID()
-    expect(await stripeBackfill({ subscriptions: flux(abonnement(absent, 'active', 'cus_absent')), uidOf: () => null, apply, isPro, blanc: false }))
-      .toEqual({ appliques: 0, changentPro: [], nonApparies: ['cus_absent'] })
+    expect(await stripeBackfill({ subscriptions: flux(abonnement(absent, 'active', 'cus_absent')), uidOf: () => null, ...notre, blanc: false }))
+      .toEqual({ appliques: 0, changentPro: [], perdentPro: [], ailleurs: [], nonApparies: ['cus_absent'] })
     const evenement = subscriptionEvent({ id: 'sub_absent', uid: absent, status: 'active', type: 'updated', created: 1, periodEnd })
-    await expect(apply(evenement)).rejects.toThrow('stripe_apply : unresolved')
+    await expect(notre.apply(evenement)).rejects.toThrow('stripe_apply : unresolved')
   })
 })

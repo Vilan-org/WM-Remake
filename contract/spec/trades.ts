@@ -274,7 +274,7 @@ update public.profiles set avatar_user_card_id = :'pc' where id = :'b'`, { a: a.
           sql(env, `create trigger :"t" after insert on public.notifications for each row when (new.data ->> 'trade_id' = :'id')
 execute function tests.boom()`, { t, id })
           await refused(await act(env, b.uid, id, 'accept', key), 500, INTERNAL)
-          // check_invariants y est global : égalité sûre parce que le contrat tourne en séquence (un seul fichier, contract/run.test.ts).
+          // check_invariants y est global : égalité sûre parce que le contrat tourne en séquence (fileParallelism, vitest.contract.config.ts).
           assert.deepEqual(snap(env, id), s0)
         } finally {
           sql(env, `drop trigger if exists :"t" on public.notifications`, { t })

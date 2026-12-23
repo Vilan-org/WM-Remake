@@ -5,7 +5,7 @@
 // Les comptes existent avant la fenêtre : amis et gratuits ; chaque tour prend un paquet à A et un wikibidou à B.
 // Tout est écrit pour de vrai : la première enchère, misée, reste au marché. Aucune enchère d'un autre joueur n'est ouverte.
 // Passe pendant le gel : rien ici ne vient du navigateur. sync_profile_packs, qu'il appelle, se vérifie après « degel » en ouvrant /pulls ; les
-// invariants, par « verdict ».
+// invariants, par migration/verdict.sql seul : l'étape « verdict » compare aussi l'empreinte, que ce tour change, et dirait NO-GO.
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { cookieOf } from '../contract/jwt.ts'
@@ -14,7 +14,7 @@ import { Bid, Created } from '../contract/spec/market.ts'
 import { Cards } from '../contract/spec/packs.ts'
 import { Prefs } from '../contract/spec/push.ts'
 import { Acted, Trade } from '../contract/spec/trades.ts'
-import { api, created, gotrue, idem, ok, refused } from '../contract/users.ts'
+import { created, gotrue, idem, ok, refused, request } from '../contract/users.ts'
 import { GATE_COOKIE, gateEnv, gateToken } from '../lib/gate.ts'
 
 export type Etape = { nom: string; ok: boolean; detail: string }
@@ -36,13 +36,13 @@ export async function smoke(o: {
     return { uid, cookie: `${porte}${name}=${value}` }
   }
   const appelle = (joueur: Joueur, method: string, chemin: string, body?: unknown) =>
-    api({ plain: o.app }, chemin, { method, body, headers: { cookie: joueur.cookie, ...(method !== 'GET' && idem()) } })
+    request(o.app, chemin, { method, body, headers: { cookie: joueur.cookie, ...(method !== 'GET' && idem()) } })
   const vend = async (card_id: string) =>
     (await created(await appelle(a, 'POST', '/api/marketplace', { card_id, base_amount: 1, duration_minutes: 60 }), Created)).id
 
   let a: Joueur, b: Joueur, cartes: z.infer<typeof Cards>['cards'], misee: string, retiree: string, echange: string
   const etapes: [nom: string, joue: () => Promise<unknown>][] = [
-    ['santé', async () => ok(await api({ plain: o.app }, '/api/health'), Health)],
+    ['santé', async () => ok(await request(o.app, '/api/health'), Health)],
     ['connexion de A', async () => { a = await connecte(o.a) }],
     ['connexion de B', async () => { b = await connecte(o.b) }],
     ['ouverture', async () => { cartes = (await ok(await appelle(a, 'POST', '/api/packs/open'), Cards)).cards }],
