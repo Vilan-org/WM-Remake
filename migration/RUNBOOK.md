@@ -20,7 +20,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 - **Qui** : l'**exploitant** tient l'ancienne app et ses réglages ; l'**opérateur** lance les commandes ; le **décideur** dit GO ou NO-GO. Les noms s'écrivent dans `$OUT`, jamais ici.
 - **Connexion** : directe, ou par le pooler en mode session (port 5432). Jamais le mode transaction (6543) : le délai levé et la lecture seule n'y tiennent pas.
 - **Une étape est faite quand elle sort en 0.** 1 est un refus ou une erreur, 2 une faute d'usage. Ne jamais passer à la suivante sinon : le message dit pourquoi, et l'étape se relance. Seule exception : `controle` à J-1, quand `trigger_etranger` est sa seule ligne bloquante et que ce trigger crée ses profils. Un gel refusé ou coupé (Ctrl-C) est inachevé : seuls `gel` relancé, `degel` et `retour` passent alors.
-- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et un rejeu de `migrations` la redemande. Un nouvel essai prend un dossier neuf. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
+- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et un rejeu de `migrations` la redemande. Une empreinte prise avant le gel en cours est refusée : un nouvel essai prend un dossier neuf. Dossier perdu avant `migrations` : `degel`, `gel`, puis `empreinte avant` dans un dossier neuf ; après, NO-GO. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
 - **Option A** (préférée) : tout se joue sur sa base. **Option B** : sur une base neuve, restaurée de la sienne.
 - **Durées** : deux passages sur des données simulées, un cinquième du volume visé, hors hébergement (`docs/verifications.md`, « M7 — Task 9 »). Elles ne valent pas pour la vraie fenêtre ; la répétition sur sa copie en donnera d'autres, dans `$OUT/durees.tsv`. « — » : non relevée.
 
@@ -69,11 +69,11 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 | Ancienne app en maintenance, webhook de paiement compris ; inscriptions fermées. Son régleur d'enchères tourne encore | exploitant | — | Reporter |
 | `bash migration/cutover.sh gel` | opérateur | 0,1 s, plus l'attente de ses jobs en cours et des enchères échues (5 min au plus) | Gel inachevé, droits du navigateur retirés : traiter ce que le message nomme et relancer, ou abandonner par le NO-GO entier : `degel` seul laisserait ses jobs coupés |
 | Si son régleur n'est pas un job pg_cron, l'arrêter maintenant, pas avant : `gel` compte sur lui pour vider les enchères échues | exploitant | — | — |
-| Retirer le trigger qui crée ses profils, si `controle` l'a nommé : `drop trigger <nom> on auth.users`. Après `gel`, jamais avant : retiré plus tôt, il casserait les inscriptions du site en service. `gel` en garde la définition, `retour` le remet | opérateur | — | `migrations` refuse tant qu'il est là |
+| Retirer le trigger qui crée ses profils, si `controle` l'a nommé : `drop trigger <nom> on auth.users`, et lui seul : sans sa fonction, `retour` ne pourrait pas le remettre. Après `gel`, jamais avant : retiré plus tôt, il casserait les inscriptions du site en service. `gel` en garde la définition, `retour` le remet | opérateur | — | `migrations` refuse tant qu'il est là |
 | `bash migration/cutover.sh corrections`, avant tout rattrapage : elle refuse ensuite | opérateur | 0,1 s | Un nombre illisible annule tout : le corriger à la main |
 | `bash migration/cutover.sh empreinte avant` | opérateur | 15 à 21 s | — |
 
-Pendant le gel, la base refuse toute inscription, suppression de compte et confirmation d'adresse ; un lien refusé remarche après `degel`. Se connecter et demander un nouveau mot de passe passent.
+Pendant le gel, la base refuse toute inscription, suppression de compte et confirmation d'adresse ; un lien refusé remarche après `degel`. Se connecter passe. Demander un nouveau mot de passe aussi, mais pas le choisir : le lien est alors usé, en redemander un après `degel`.
 
 `wm.config.maintenance` ne sert pas à fermer le site ici : le schéma `wm` n'existe pas encore. `migrations` la pose, le premier `rattrapage` la lève, `retour` la repose.
 
@@ -119,7 +119,9 @@ En B, d'abord `export DATABASE_URL="$SOURCE"` : tout se joue sur la **source**, 
 | `bash migration/cutover.sh jobs` : les siens, tels qu'avant le gel | opérateur | — | — |
 | Rouvrir l'ancienne app et les inscriptions ; rallumer son régleur s'il n'est pas dans pg_cron | exploitant | — | — |
 
-**Nouvel essai** : après `jobs`, jamais avant (`retour` refuse une base dont `wm` a disparu), supprimer le schéma `wm` et le retirer des schémas exposés **dans la même transaction** (`drop schema wm cascade` puis `alter role authenticator set pgrst.db_schemas = …`, puis `notify pgrst, 'reload config'`) : un schéma exposé qui n'existe plus met l'API en erreur. Dossier `$OUT` neuf, puis `gel`.
+**Schéma `wm` supprimé avant `retour`**, par erreur : `retour`, `degel` et `jobs` refusent, car les copies en vente et les mises n'étaient plus que là. Les remettre depuis une sauvegarde, puis `drop table wm_migration.choix`, `retour`, `degel`, `jobs`. En `marquee`, étiquettes, vitrine et avatar des copies en vente ne reviennent pas.
+
+**Nouvel essai** : après `jobs`, jamais avant, supprimer le schéma `wm` et le retirer des schémas exposés **dans la même transaction** (`drop schema wm cascade` puis `alter role authenticator set pgrst.db_schemas = …`, puis `notify pgrst, 'reload config'`) : un schéma exposé qui n'existe plus met l'API en erreur. Dossier `$OUT` neuf, puis `gel`.
 
 ### 8. Retour après le GO, deux heures au plus
 
