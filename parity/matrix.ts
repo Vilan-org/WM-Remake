@@ -42,6 +42,7 @@ export function recapRows(md: string): string[] {
 
 // R§3, sans entrée à la main. Preuve : le premier cas de contrat qui n'est pas le refus sans session, qui ne montre rien de la forme observée.
 // Rien de R§3.7 à R§3.10 n'a été capturé en session (C34) : inféré, même « conf. ».
+// Aucune route n'est encore « comparé à l'original » : la première mesure consignée devra donner ce statut ici.
 export function routeRows(md: string): Ligne[] {
   const parCle = new Map(specs.map((s) => [routeKey(s.method, s.path), s]))
   const sources = readdirSync(new URL('contract/spec/', racine)).map((f) => `contract/spec/${f}`).map((f) => [f, lire(f)])
@@ -88,7 +89,7 @@ sont tenus dans \`parity/proofs.ts\` ; les routes viennent des specs de contrat.
 Routes : ${n('ok')} conformes à une forme observée · ${n('inféré')} inférées · ${n(COMPARE)} ${COMPARE.replace('comparé', 'comparée')}
 Écarts admis : ${allowedDiffs.length} (parity/allowed-diffs.ts)
 
-- **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous.
+- **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous ; une route est jugée sur sa forme seule.
 - **inféré** : notre valeur ou notre écran, à confirmer par l'exploitant ; la preuve dit seulement ce que nous faisons.
 - **à fournir par l'exploitant** : un texte que lui seul peut donner.
 - **non repris** : absent de l'original selon le recap, donc absent chez nous.
@@ -96,6 +97,9 @@ Routes : ${n('ok')} conformes à une forme observée · ${n('inféré')} infér�
 
 Les routes de R§3.7 à §3.10, jamais captées en session, restent inférées même « conf. » (C34) ; les quatre chemins GoTrue (§3.11) ne sont pas
 comptés. La preuve d'une route est le premier cas de sa spec de contrat, hors refus sans session ; le même fichier porte les autres cas.
+
+Dans un \`.sql\` ou un \`.sh\`, le texte cité est souvent le message affiché quand l'assertion échoue : il dit alors le contraire de ce que
+le test prouve (« copie restée » prouve que la copie est partie).
 
 Limite : une preuve est un texte présent dans le fichier cité. La matrice ne lance rien ; un test sauté compterait comme preuve.
 

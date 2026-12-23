@@ -6,7 +6,7 @@ sont tenus dans `parity/proofs.ts` ; les routes viennent des specs de contrat. R
 Routes : 31 conformes à une forme observée · 59 inférées · 0 comparée à l'original
 Écarts admis : 100 (parity/allowed-diffs.ts)
 
-- **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous.
+- **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous ; une route est jugée sur sa forme seule.
 - **inféré** : notre valeur ou notre écran, à confirmer par l'exploitant ; la preuve dit seulement ce que nous faisons.
 - **à fournir par l'exploitant** : un texte que lui seul peut donner.
 - **non repris** : absent de l'original selon le recap, donc absent chez nous.
@@ -14,6 +14,9 @@ Routes : 31 conformes à une forme observée · 59 inférées · 0 comparée à 
 
 Les routes de R§3.7 à §3.10, jamais captées en session, restent inférées même « conf. » (C34) ; les quatre chemins GoTrue (§3.11) ne sont pas
 comptés. La preuve d'une route est le premier cas de sa spec de contrat, hors refus sans session ; le même fichier porte les autres cas.
+
+Dans un `.sql` ou un `.sh`, le texte cité est souvent le message affiché quand l'assertion échoue : il dit alors le contraire de ce que
+le test prouve (« copie restée » prouve que la copie est partie).
 
 Limite : une preuve est un texte présent dans le fichier cité. La matrice ne lance rien ; un test sauté compterait comme preuve.
 
@@ -27,7 +30,7 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 | §2.1 `/callback` | inféré | e2e/auth.spec.ts : `/callback : jeton d'un autre type refusé, sans session` | route vue indexée ; écran jamais décrit |
 | §2.1 `/forgot-password` | ok | e2e/auth.spec.ts : `mot de passe oublié → lien → nouveau mot de passe → connexion` |  |
 | §2.1 `/reset-password` | ok | e2e/auth.spec.ts : `lien de réinitialisation invalide → « Lien invalide ou expiré »` |  |
-| §2.1 `/verify-email` | ok | e2e/auth.spec.ts : `/verify-email sans adresse → liens vers connexion et inscription` |  |
+| §2.1 `/verify-email` | ok | e2e/auth.spec.ts : `/verify-email sans adresse → liens vers connexion et inscription` | adresse gardée dans l'onglet, jamais dans l'URL : un nouvel onglet ne l'a plus ; où l'original la lit est inconnu |
 | §2.1 `/rules` | ok | e2e/legal.spec.ts : `/rules : neuf sections` | neuf sections comme l'original ; le texte est le nôtre |
 | §2.1 `/terms`, `/privacy` | à fournir par l'exploitant | e2e/legal.spec.ts : `/terms : mentions légales à compléter, marque et version`<br>e2e/legal.spec.ts : `/privacy : responsable à compléter, CNIL, conservation et droits` | mentions légales et responsable du traitement ; le reste du texte est le nôtre |
 | §2.1 `/register`, `/auth`, `/legal`, `/cgu`, `/cgv`, `/mentions` | non repris |  | hypothèse d'un outil tiers, jamais observée |
@@ -153,14 +156,14 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 
 | Élément du recap | Statut | Preuve | Note |
 |---|---|---|---|
-| §5.1 Taille d'un paquet | ok | supabase/tests/22_packs.test.sql : `"pack_size":5`<br>supabase/tests/22_packs.test.sql : `copies ou stock` |  |
+| §5.1 Taille d'un paquet | ok | supabase/tests/22_packs.test.sql : `"pack_size":5`<br>supabase/tests/22_packs.test.sql : `(select count(*) from public.user_cards where user_id = u) = 5` |  |
 | §5.1 Régénération gratuite | ok | supabase/tests/21_regen.test.sql : `p.packs_last_regen_at + interval '600 seconds'` |  |
 | §5.1 Régénération Pro/VIP | inféré | supabase/tests/21_regen.test.sql : `now() + interval '180 seconds'` | trois minutes selon plusieurs sources, aucune constante du serveur lue |
 | §5.1 Réserve maximale | ok | e2e/pulls.spec.ts : `5 cartes, toutes les 10 minutes, réserve de 10, Pro du jour de 15` |  |
 | §5.1 Calcul | ok | supabase/tests/21_regen.test.sql : `régénération de sync_profile_packs non écrite` |  |
 | §5.1 Premier paquet | inféré | supabase/tests/21_regen.test.sql : `packs_remaining = 10 and packs_last_regen_at is null` | dix paquets au départ : vu seulement chez un clone |
 | §5.1 Révélation | inféré | supabase/tests/22_packs.test.sql : `cartes non triées : `<br>e2e/pulls.spec.ts : `une L déclenche la cinématique` | meilleure carte en dernier ; paliers d'animation recréés |
-| §5.1 Limite courte | inféré | supabase/tests/22_packs.test.sql : `ouverture 1 s après refusée` | mécanisme confirmé ; une seconde entre deux ouvertures est notre valeur |
+| §5.1 Limite courte | inféré | supabase/tests/22_packs.test.sql : `(d ->> 'retry_after')::timestamptz = now() + interval '1 second'` | mécanisme confirmé ; une seconde entre deux ouvertures est notre valeur |
 | §5.1 Limite quotidienne | inféré | supabase/tests/22_packs.test.sql : `Limite quotidienne de paquets atteinte` | mécanisme et texte confirmés ; 600 par jour est notre valeur |
 | §5.1 Vérification humaine | ok | supabase/tests/20_accounts.test.sql : `vérification humaine mal enregistrée`<br>supabase/tests/22_packs.test.sql : `vérification expirée acceptée` |  |
 | §5.1 Paquet Pro du jour | inféré | supabase/tests/22_packs.test.sql : `"pro_daily":{"size":15,"exclude":["C"]`<br>e2e/pulls.spec.ts : `Pro du jour : Récupérer → révélation de 15 cartes` | taille et absence de commune lues dans une seule source |
@@ -170,16 +173,16 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 | §5.2 Seuils (vues humaines mensuelles de l'article fr.wikipedia) | ok | lib/rarity.test.ts : `rarityForViews : le seuil appartient à la rareté supérieure (R§5.2)` |  |
 | §5.2 Fenêtre de calcul | inféré | catalog/src/pipeline.test.ts : `chaque ligne : rareté des vues, ATK, DEF et Q-Score bornés, résumé ≤ 600, titre sans _, dates du run` | mois civil précédent, sous le libellé « Vues (30j) » |
 | §5.2 Recalcul | ok | supabase/tests/26_catalog_merge.test.sql : `rareté de la carte ou de la copie` |  |
-| §5.2 Variante d'une carte | ok | supabase/tests/22_packs.test.sql : `owned_copies : `<br>supabase/tests/27_market.test.sql : `{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}},"window":200}` |  |
+| §5.2 Variante d'une carte | ok | supabase/tests/22_packs.test.sql : `jsonb_build_object('card_id', card_id, 'is_shiny', is_shiny, 'count', n)`<br>supabase/tests/27_market.test.sql : `{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}},"window":200}` | première preuve : carte et brillance ; seconde : la même carte dans deux raretés |
 | §5.2 ATK / DEF | inféré | catalog/src/compute.test.ts : `statsV1 : q_score, ATK et DEF (D§10.1)` | longueur pour l'ATK, qualité pour la DEF : principe confirmé ; formule jamais publiée, la nôtre |
 | §5.2 Q-Score | inféré | components/card/CardModal.test.tsx : `méta Q-Score (deux décimales, point : R19)` | affichage confirmé ; sens inconnu, calcul à nous |
 | §5.2 Affichage des nombres | ok | lib/format.test.ts : `formatInt : fr-FR, espace fine insécable U+202F entre les milliers` |  |
 | §5.2 Contenu de la carte | ok | components/card/CardModal.test.tsx : `lien Wikipédia et ligne de licence`<br>components/card/Card.test.tsx : `sans image_url → emblème` | sans image, l'emblème de notre marque remplace le logo d'origine |
-| §5.3 Défausse | ok | supabase/tests/23_collection.test.sql : `défausse écrite au grand livre`<br>supabase/tests/23_collection.test.sql : `Entre 1 et 50 cartes par défausse` |  |
+| §5.3 Défausse | ok | supabase/tests/23_collection.test.sql : `wm.discard(u, a) = '{"balance":11}'::jsonb`<br>supabase/tests/23_collection.test.sql : `Entre 1 et 50 cartes par défausse` | solde de 10 avant, 11 après une copie |
 | §5.3 Succès | inféré | supabase/tests/35_achievements.test.sql : `solde + 10` | réclamés à la main, une seule fois ; montants de 39 succès inventés (§5.8) |
 | §5.3 Batailles | inféré | supabase/tests/31_battles.test.sql : `"reward_win":50,"reward_loss":10` | montants non confirmés |
 | §5.3 Ventes aux enchères | inféré | supabase/tests/27_market.test.sql : `'crédit du vendeur'` | aucune commission : aucune source n'en documente |
-| §5.3 Réservation des mises | inféré | supabase/tests/27_market.test.sql : `B remboursé` | débit à la mise, remboursement à la surenchère |
+| §5.3 Réservation des mises | inféré | supabase/tests/27_market.test.sql : `jsonb_build_array(a, 'bid', 'bid:' \|\| m1, -10)`<br>supabase/tests/27_market.test.sql : `jsonb_build_array(a, 'refund', 'refund:' \|\| m1, 10)` | débit à la mise, remboursement à la surenchère |
 | §5.3 Achats | inféré | lib/shop.test.ts : `catalogue : 2 500 WB à 4,99, Pro à 9,99 par mois` | sans recharge de paquets (écart E18-boutique) |
 | §5.3 Valeur | ok | e2e/shop.spec.ts : `Les wikibidous et les cartes n'ont aucune valeur monétaire. Un achat est définitif.` |  |
 | §5.3 Prix suggéré | inféré | components/card/SellBox.test.tsx : `card-frame, « Mise de départ » à 10 (nombre, min 1)`<br>supabase/tests/27_market.test.sql : `"sales_summary_window":200` | 10 par défaut, moyenne des 200 dernières ventes |
@@ -190,12 +193,12 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 | §5.5 Prix de départ (« Mise de départ ») | ok | supabase/tests/27_market.test.sql : `mise de départ invalide` |  |
 | §5.5 Durées | ok | components/card/SellBox.test.tsx : `six durées dans l'ordre, seul « 1 h » pressé`<br>supabase/tests/27_market.test.sql : `durée invalide` | 24 h accepté par l'API pour les données migrées, jamais proposé |
 | §5.5 Ventes simultanées | inféré | supabase/tests/27_market.test.sql : `Limite de 5 enchères actives atteinte`<br>supabase/tests/27_market.test.sql : `Limite de 10 enchères actives atteinte` | sources en conflit : 5 en gratuit, 10 en Pro |
-| §5.5 Première mise | ok | supabase/tests/27_market.test.sql : `99 accepté` |  |
+| §5.5 Première mise | ok | supabase/tests/27_market.test.sql : `Mise trop basse (minimum 100 wikibidous)` |  |
 | §5.5 Mise suivante minimale | inféré | supabase/tests/27_market.test.sql : `minimum après 100` | sources en conflit : 110 après 100 (l'une dit 111) |
 | §5.5 Anti-snipe | inféré | supabase/tests/27_market.test.sql : `seconde mise dans la fenêtre`<br>supabase/tests/27_market.test.sql : `30 s restantes` | moins de 10 s de la fin : une minute de plus |
-| §5.5 Auto-enchère | ok | supabase/tests/27_market.test.sql : `'meneur accepté'` |  |
-| §5.5 Annulation | ok | supabase/tests/27_market.test.sql : `retrait avec mise accepté`<br>supabase/tests/27_market.test.sql : `étiquettes sur la copie rendue` |  |
-| §5.5 Baisse de prix | inféré | supabase/tests/27_market.test.sql : `baisse avant la moitié acceptée`<br>supabase/tests/27_market.test.sql : `seconde baisse acceptée` | lue dans une seule source |
+| §5.5 Auto-enchère | ok | supabase/tests/27_market.test.sql : `Tu es déjà en tête` |  |
+| §5.5 Annulation | ok | supabase/tests/27_market.test.sql : `Une enchère en cours ne peut pas être retirée`<br>supabase/tests/27_market.test.sql : `étiquettes sur la copie rendue` |  |
+| §5.5 Baisse de prix | inféré | supabase/tests/27_market.test.sql : `Le prix ne peut être baissé qu''après la moitié de la durée`<br>supabase/tests/27_market.test.sql : `Le prix a déjà été baissé une fois` | lue dans une seule source |
 | §5.5 Règlement | inféré | supabase/tests/27_market.test.sql : `vendeur crédité plusieurs fois` | statuts confirmés ; tâche planifiée et règlement à la lecture sont notre mécanisme |
 | §5.5 Historique public | ok | e2e/marketplace.spec.ts : `« Analyse du marché » : résumé pour tous ; joueur gratuit → « Fonction réservée aux membres Pro » ; un Pro voit les ventes` |  |
 | §5.5 Anti-bot du marché | inféré | supabase/tests/27_market.test.sql : `rafale de paquets acceptée`<br>supabase/tests/27_market.test.sql : `"market_bid_burst":{"count":10,"window_s":60}` | verrou commun aux mises, aux ventes et aux paquets confirmé ; les seuils sont des estimations |
@@ -205,7 +208,7 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 | §5.6 Contre-offre | inféré | supabase/tests/28_trades.test.sql : `lien enfant` |  |
 | §5.6 Actions | inféré | supabase/tests/28_trades.test.sql : `refus ou annulation d''un échu` | délai d'expiration inconnu : sept jours chez nous |
 | §5.6 Verrous | inféré | supabase/tests/28_trades.test.sql : `copie verrouillée défaussée`<br>supabase/tests/28_trades.test.sql : `seconde copie libre de X` |  |
-| §5.6 Atomicité | ok | supabase/tests/17_trades_concurrency.test.sh : `acceptation bloquée : état changé` | une seule transaction, sans l'échec de l'original au-delà de 30 cartes |
+| §5.6 Atomicité | ok | supabase/tests/17_trades_concurrency.test.sh : `acceptation bloquée : état changé`<br>supabase/tests/28_trades.test.sql : `jsonb_array_length(items) = 200` | une seule transaction : rien ne change si elle échoue ; 100 cartes par côté passent, sans l'échec de l'original au-delà de 30 |
 | §5.6 Limites quotidiennes | inféré | supabase/tests/28_trades.test.sql : `"trade_limits":{"cards":100,"wb":10000,"expiry_h":168}` | inconnues : aucun quota par jour chez nous |
 | §5.6 Message | ok | e2e/trades.spec.ts : `détail : le destinataire voit « Message à <initiateur> »` |  |
 | §5.7 Lancement | inféré | supabase/tests/31_battles.test.sql : `défi de 25 h`<br>supabase/tests/31_battles.test.sql : `inactivité : vainqueur`<br>supabase/tests/31_battles.test.sql : `Vous devez être amis pour vous défier` | 24 h pour accepter, 48 h d'inactivité |

@@ -2,7 +2,8 @@
 // `ok` : « conf. » au recap, pour la valeur que nous tenons. « prob. », « inc. », sans confiance, ou jamais capturé (R§9.3 n° 15) : `inféré`.
 
 export type Statut = 'ok' | 'inféré' | 'à fournir par l\'exploitant' | 'non repris' | 'comparé à l\'original'
-/** `texte` : présent tel quel dans `fichier` (chaînes TypeScript recollées et sans échappement, voir `lire`). */
+/** `texte` : présent tel quel dans `fichier` (chaînes TypeScript recollées et sans échappement, voir `lire`).
+ * D'un test SQL, préférer la valeur attendue au message d'échec, qui dit le contraire de la règle. */
 export type Preuve = { fichier: string; texte: string }
 export type Ligne = { cle: string; statut: Statut; preuves: Preuve[]; note?: string }
 
@@ -23,7 +24,7 @@ export const proofs: readonly Ligne[] = [
   { cle: '§2.1 `/callback`', statut: 'inféré', preuves: [{ fichier: 'e2e/auth.spec.ts', texte: '/callback : jeton d\'un autre type refusé, sans session' }], note: 'route vue indexée ; écran jamais décrit' },
   { cle: '§2.1 `/forgot-password`', statut: 'ok', preuves: [{ fichier: 'e2e/auth.spec.ts', texte: 'mot de passe oublié → lien → nouveau mot de passe → connexion' }] },
   { cle: '§2.1 `/reset-password`', statut: 'ok', preuves: [{ fichier: 'e2e/auth.spec.ts', texte: 'lien de réinitialisation invalide → « Lien invalide ou expiré »' }] },
-  { cle: '§2.1 `/verify-email`', statut: 'ok', preuves: [{ fichier: 'e2e/auth.spec.ts', texte: '/verify-email sans adresse → liens vers connexion et inscription' }] },
+  { cle: '§2.1 `/verify-email`', statut: 'ok', preuves: [{ fichier: 'e2e/auth.spec.ts', texte: '/verify-email sans adresse → liens vers connexion et inscription' }], note: 'adresse gardée dans l\'onglet, jamais dans l\'URL : un nouvel onglet ne l\'a plus ; où l\'original la lit est inconnu' },
   { cle: '§2.1 `/rules`', statut: 'ok', preuves: [{ fichier: 'e2e/legal.spec.ts', texte: '/rules : neuf sections' }], note: 'neuf sections comme l\'original ; le texte est le nôtre' },
   { cle: '§2.1 `/terms`, `/privacy`', statut: 'à fournir par l\'exploitant', preuves: [{ fichier: 'e2e/legal.spec.ts', texte: '/terms : mentions légales à compléter, marque et version' }, { fichier: 'e2e/legal.spec.ts', texte: '/privacy : responsable à compléter, CNIL, conservation et droits' }], note: 'mentions légales et responsable du traitement ; le reste du texte est le nôtre' },
   { cle: '§2.1 `/register`, `/auth`, `/legal`, `/cgu`, `/cgv`, `/mentions`', statut: 'non repris', preuves: [], note: 'hypothèse d\'un outil tiers, jamais observée' },
@@ -49,14 +50,14 @@ export const proofs: readonly Ligne[] = [
   { cle: '§2.2 `/home`, `/market`, `/settings` d\'E', statut: 'non repris', preuves: [], note: 'écrans propres à une extension tierce, absents de la navigation d\'origine' },
 
   // R§5.1, paquets
-  { cle: '§5.1 Taille d\'un paquet', statut: 'ok', preuves: [{ fichier: PAQUETS, texte: '"pack_size":5' }, { fichier: PAQUETS, texte: 'copies ou stock' }] },
+  { cle: '§5.1 Taille d\'un paquet', statut: 'ok', preuves: [{ fichier: PAQUETS, texte: '"pack_size":5' }, { fichier: PAQUETS, texte: '(select count(*) from public.user_cards where user_id = u) = 5' }] },
   { cle: '§5.1 Régénération gratuite', statut: 'ok', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'p.packs_last_regen_at + interval \'600 seconds\'' }] },
   { cle: '§5.1 Régénération Pro/VIP', statut: 'inféré', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'now() + interval \'180 seconds\'' }], note: 'trois minutes selon plusieurs sources, aucune constante du serveur lue' },
   { cle: '§5.1 Réserve maximale', statut: 'ok', preuves: [{ fichier: 'e2e/pulls.spec.ts', texte: '5 cartes, toutes les 10 minutes, réserve de 10, Pro du jour de 15' }] },
   { cle: '§5.1 Calcul', statut: 'ok', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'régénération de sync_profile_packs non écrite' }] },
   { cle: '§5.1 Premier paquet', statut: 'inféré', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'packs_remaining = 10 and packs_last_regen_at is null' }], note: 'dix paquets au départ : vu seulement chez un clone' },
   { cle: '§5.1 Révélation', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: 'cartes non triées : ' }, { fichier: 'e2e/pulls.spec.ts', texte: 'une L déclenche la cinématique' }], note: 'meilleure carte en dernier ; paliers d\'animation recréés' },
-  { cle: '§5.1 Limite courte', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: 'ouverture 1 s après refusée' }], note: 'mécanisme confirmé ; une seconde entre deux ouvertures est notre valeur' },
+  { cle: '§5.1 Limite courte', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: '(d ->> \'retry_after\')::timestamptz = now() + interval \'1 second\'' }], note: 'mécanisme confirmé ; une seconde entre deux ouvertures est notre valeur' },
   { cle: '§5.1 Limite quotidienne', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: 'Limite quotidienne de paquets atteinte' }], note: 'mécanisme et texte confirmés ; 600 par jour est notre valeur' },
   { cle: '§5.1 Vérification humaine', statut: 'ok', preuves: [{ fichier: 'supabase/tests/20_accounts.test.sql', texte: 'vérification humaine mal enregistrée' }, { fichier: PAQUETS, texte: 'vérification expirée acceptée' }] },
   { cle: '§5.1 Paquet Pro du jour', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: '"pro_daily":{"size":15,"exclude":["C"]' }, { fichier: 'e2e/pulls.spec.ts', texte: 'Pro du jour : Récupérer → révélation de 15 cartes' }], note: 'taille et absence de commune lues dans une seule source' },
@@ -68,18 +69,18 @@ export const proofs: readonly Ligne[] = [
   { cle: '§5.2 Seuils (vues humaines mensuelles de l\'article fr.wikipedia)', statut: 'ok', preuves: [{ fichier: 'lib/rarity.test.ts', texte: 'rarityForViews : le seuil appartient à la rareté supérieure (R§5.2)' }] },
   { cle: '§5.2 Fenêtre de calcul', statut: 'inféré', preuves: [{ fichier: 'catalog/src/pipeline.test.ts', texte: 'chaque ligne : rareté des vues, ATK, DEF et Q-Score bornés, résumé ≤ 600, titre sans _, dates du run' }], note: 'mois civil précédent, sous le libellé « Vues (30j) »' },
   { cle: '§5.2 Recalcul', statut: 'ok', preuves: [{ fichier: 'supabase/tests/26_catalog_merge.test.sql', texte: 'rareté de la carte ou de la copie' }] },
-  { cle: '§5.2 Variante d\'une carte', statut: 'ok', preuves: [{ fichier: PAQUETS, texte: 'owned_copies : ' }, { fichier: MARCHE, texte: '{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}},"window":200}' }] },
+  { cle: '§5.2 Variante d\'une carte', statut: 'ok', preuves: [{ fichier: PAQUETS, texte: 'jsonb_build_object(\'card_id\', card_id, \'is_shiny\', is_shiny, \'count\', n)' }, { fichier: MARCHE, texte: '{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}},"window":200}' }], note: 'première preuve : carte et brillance ; seconde : la même carte dans deux raretés' },
   { cle: '§5.2 ATK / DEF', statut: 'inféré', preuves: [{ fichier: 'catalog/src/compute.test.ts', texte: 'statsV1 : q_score, ATK et DEF (D§10.1)' }], note: 'longueur pour l\'ATK, qualité pour la DEF : principe confirmé ; formule jamais publiée, la nôtre' },
   { cle: '§5.2 Q-Score', statut: 'inféré', preuves: [{ fichier: 'components/card/CardModal.test.tsx', texte: 'méta Q-Score (deux décimales, point : R19)' }], note: 'affichage confirmé ; sens inconnu, calcul à nous' },
   { cle: '§5.2 Affichage des nombres', statut: 'ok', preuves: [{ fichier: 'lib/format.test.ts', texte: 'formatInt : fr-FR, espace fine insécable U+202F entre les milliers' }] },
   { cle: '§5.2 Contenu de la carte', statut: 'ok', preuves: [{ fichier: 'components/card/CardModal.test.tsx', texte: 'lien Wikipédia et ligne de licence' }, { fichier: 'components/card/Card.test.tsx', texte: 'sans image_url → emblème' }], note: 'sans image, l\'emblème de notre marque remplace le logo d\'origine' },
 
   // R§5.3, économie
-  { cle: '§5.3 Défausse', statut: 'ok', preuves: [{ fichier: 'supabase/tests/23_collection.test.sql', texte: 'défausse écrite au grand livre' }, { fichier: 'supabase/tests/23_collection.test.sql', texte: 'Entre 1 et 50 cartes par défausse' }] },
+  { cle: '§5.3 Défausse', statut: 'ok', preuves: [{ fichier: 'supabase/tests/23_collection.test.sql', texte: 'wm.discard(u, a) = \'{"balance":11}\'::jsonb' }, { fichier: 'supabase/tests/23_collection.test.sql', texte: 'Entre 1 et 50 cartes par défausse' }], note: 'solde de 10 avant, 11 après une copie' },
   { cle: '§5.3 Succès', statut: 'inféré', preuves: [{ fichier: 'supabase/tests/35_achievements.test.sql', texte: 'solde + 10' }], note: 'réclamés à la main, une seule fois ; montants de 39 succès inventés (§5.8)' },
   { cle: '§5.3 Batailles', statut: 'inféré', preuves: [{ fichier: BATAILLES, texte: '"reward_win":50,"reward_loss":10' }], note: 'montants non confirmés' },
   { cle: '§5.3 Ventes aux enchères', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: '\'crédit du vendeur\'' }], note: 'aucune commission : aucune source n\'en documente' },
-  { cle: '§5.3 Réservation des mises', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'B remboursé' }], note: 'débit à la mise, remboursement à la surenchère' },
+  { cle: '§5.3 Réservation des mises', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'jsonb_build_array(a, \'bid\', \'bid:\' || m1, -10)' }, { fichier: MARCHE, texte: 'jsonb_build_array(a, \'refund\', \'refund:\' || m1, 10)' }], note: 'débit à la mise, remboursement à la surenchère' },
   { cle: '§5.3 Achats', statut: 'inféré', preuves: [{ fichier: 'lib/shop.test.ts', texte: 'catalogue : 2 500 WB à 4,99, Pro à 9,99 par mois' }], note: 'sans recharge de paquets (écart E18-boutique)' },
   { cle: '§5.3 Valeur', statut: 'ok', preuves: [{ fichier: 'e2e/shop.spec.ts', texte: 'Les wikibidous et les cartes n\'ont aucune valeur monétaire. Un achat est définitif.' }] },
   { cle: '§5.3 Prix suggéré', statut: 'inféré', preuves: [{ fichier: 'components/card/SellBox.test.tsx', texte: 'card-frame, « Mise de départ » à 10 (nombre, min 1)' }, { fichier: MARCHE, texte: '"sales_summary_window":200' }], note: '10 par défaut, moyenne des 200 dernières ventes' },
@@ -94,12 +95,12 @@ export const proofs: readonly Ligne[] = [
   { cle: '§5.5 Prix de départ (« Mise de départ »)', statut: 'ok', preuves: [{ fichier: MARCHE, texte: 'mise de départ invalide' }] },
   { cle: '§5.5 Durées', statut: 'ok', preuves: [{ fichier: 'components/card/SellBox.test.tsx', texte: 'six durées dans l\'ordre, seul « 1 h » pressé' }, { fichier: MARCHE, texte: 'durée invalide' }], note: '24 h accepté par l\'API pour les données migrées, jamais proposé' },
   { cle: '§5.5 Ventes simultanées', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'Limite de 5 enchères actives atteinte' }, { fichier: MARCHE, texte: 'Limite de 10 enchères actives atteinte' }], note: 'sources en conflit : 5 en gratuit, 10 en Pro' },
-  { cle: '§5.5 Première mise', statut: 'ok', preuves: [{ fichier: MARCHE, texte: '99 accepté' }] },
+  { cle: '§5.5 Première mise', statut: 'ok', preuves: [{ fichier: MARCHE, texte: 'Mise trop basse (minimum 100 wikibidous)' }] },
   { cle: '§5.5 Mise suivante minimale', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'minimum après 100' }], note: 'sources en conflit : 110 après 100 (l\'une dit 111)' },
   { cle: '§5.5 Anti-snipe', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'seconde mise dans la fenêtre' }, { fichier: MARCHE, texte: '30 s restantes' }], note: 'moins de 10 s de la fin : une minute de plus' },
-  { cle: '§5.5 Auto-enchère', statut: 'ok', preuves: [{ fichier: MARCHE, texte: '\'meneur accepté\'' }] },
-  { cle: '§5.5 Annulation', statut: 'ok', preuves: [{ fichier: MARCHE, texte: 'retrait avec mise accepté' }, { fichier: MARCHE, texte: 'étiquettes sur la copie rendue' }] },
-  { cle: '§5.5 Baisse de prix', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'baisse avant la moitié acceptée' }, { fichier: MARCHE, texte: 'seconde baisse acceptée' }], note: 'lue dans une seule source' },
+  { cle: '§5.5 Auto-enchère', statut: 'ok', preuves: [{ fichier: MARCHE, texte: 'Tu es déjà en tête' }] },
+  { cle: '§5.5 Annulation', statut: 'ok', preuves: [{ fichier: MARCHE, texte: 'Une enchère en cours ne peut pas être retirée' }, { fichier: MARCHE, texte: 'étiquettes sur la copie rendue' }] },
+  { cle: '§5.5 Baisse de prix', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'Le prix ne peut être baissé qu\'\'après la moitié de la durée' }, { fichier: MARCHE, texte: 'Le prix a déjà été baissé une fois' }], note: 'lue dans une seule source' },
   { cle: '§5.5 Règlement', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'vendeur crédité plusieurs fois' }], note: 'statuts confirmés ; tâche planifiée et règlement à la lecture sont notre mécanisme' },
   { cle: '§5.5 Historique public', statut: 'ok', preuves: [{ fichier: 'e2e/marketplace.spec.ts', texte: '« Analyse du marché » : résumé pour tous ; joueur gratuit → « Fonction réservée aux membres Pro » ; un Pro voit les ventes' }] },
   { cle: '§5.5 Anti-bot du marché', statut: 'inféré', preuves: [{ fichier: MARCHE, texte: 'rafale de paquets acceptée' }, { fichier: MARCHE, texte: '"market_bid_burst":{"count":10,"window_s":60}' }], note: 'verrou commun aux mises, aux ventes et aux paquets confirmé ; les seuils sont des estimations' },
@@ -111,7 +112,7 @@ export const proofs: readonly Ligne[] = [
   { cle: '§5.6 Contre-offre', statut: 'inféré', preuves: [{ fichier: ECHANGES, texte: 'lien enfant' }] },
   { cle: '§5.6 Actions', statut: 'inféré', preuves: [{ fichier: ECHANGES, texte: 'refus ou annulation d\'\'un échu' }], note: 'délai d\'expiration inconnu : sept jours chez nous' },
   { cle: '§5.6 Verrous', statut: 'inféré', preuves: [{ fichier: ECHANGES, texte: 'copie verrouillée défaussée' }, { fichier: ECHANGES, texte: 'seconde copie libre de X' }] },
-  { cle: '§5.6 Atomicité', statut: 'ok', preuves: [{ fichier: 'supabase/tests/17_trades_concurrency.test.sh', texte: 'acceptation bloquée : état changé' }], note: 'une seule transaction, sans l\'échec de l\'original au-delà de 30 cartes' },
+  { cle: '§5.6 Atomicité', statut: 'ok', preuves: [{ fichier: 'supabase/tests/17_trades_concurrency.test.sh', texte: 'acceptation bloquée : état changé' }, { fichier: ECHANGES, texte: 'jsonb_array_length(items) = 200' }], note: 'une seule transaction : rien ne change si elle échoue ; 100 cartes par côté passent, sans l\'échec de l\'original au-delà de 30' },
   { cle: '§5.6 Limites quotidiennes', statut: 'inféré', preuves: [{ fichier: ECHANGES, texte: '"trade_limits":{"cards":100,"wb":10000,"expiry_h":168}' }], note: 'inconnues : aucun quota par jour chez nous' },
   { cle: '§5.6 Message', statut: 'ok', preuves: [{ fichier: 'e2e/trades.spec.ts', texte: 'détail : le destinataire voit « Message à <initiateur> »' }] },
 
