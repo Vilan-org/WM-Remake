@@ -4,8 +4,8 @@
 
 ## Où on en est (2026-12-23)
 
-- **M6c, interface « jeu » : code fini sur la branche `claude/clever-cannon-59x0dj`, rien n'est livré** (2026-12-23). Plan `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`, Tasks 1 à 27, 27b, 29a et 29b, chacune avec sa revue. Revue finale de la branche et sa vague de correction faites ; reste la livraison (Task 28, « Étape suivante »).
-  - Livré sur la branche :
+- **M6c, interface « jeu », publié sur la démo** (2026-12-23) : `deploy-m6c.sql` lancé par l'utilisateur, fusion bbec190 dans `develop`, contrôles dans `docs/verifications.md` (« M6c — livraison »). Reste l'essai à la main (étape humaine 22, points 2, 3 et 5). Plan `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`, Tasks 1 à 27, 27b, 29a et 29b, chacune avec sa revue. Revue finale de la branche et sa vague de correction faites.
+  - Livré :
     - toute l'interface au dessin des maquettes : coquille en familles et compteurs, révélation en 3D à aura « brume », tous les écrans du jeu et les pages publiques ; le système est décrit dans `docs/DESIGN.md`, ses écarts avec l'original (E1 à E19, V11) et ses ajouts dans `docs/suivi.md` ;
     - migrations `2400` à `2530`, sans job pg_cron ni table publique neuve ; tables neuves `wm.pack_log`, `wm.quest_progress`, `wm.guild_member_scores`, `wm.contact_messages` et `wm.rate_events`, effacées avec le compte (G1), sauf `wm.quest_progress`, gardée comme les succès car elle justifie le grand livre ;
     - routes ajoutées : objectifs du jour, dernier paquet, progression de la Collection et des succès, contact, changement d'adresse, libération d'une inscription en attente ; le contrat HTTP d'origine ne perd aucune clé (`coverage:recap` 90/90) ;
@@ -236,11 +236,11 @@
 20. **À confirmer par la recette du M6b (Task 15, Step 4 ; fusion faite le 2026-11-12, aucune preuve de ces réglages consignée) : réglages Stripe en mode test et variables Vercel**, par l'utilisateur seul (rien ne passe par la conversation, seuls des noms et des « fait » y reviennent) ; le détail est dans « Exploitation de Stripe » : catalogue (Abonnement Pro 9,99 CAD par mois, 2 500 wikibidous 4,99 CAD), URL des conditions et de confidentialité, Portail client (résiliation **à la fin de la période**, lien de connexion activé), relances (puis résilier l'abonnement), endpoint de webhook en charge utile **Snapshot** et version d'API `2026-10-28.endive`, clé restreinte, quatre variables Vercel en Production et Preview (« Sensitive »), jamais `STRIPE_API_URL`.
 21. **À confirmer par l'utilisateur sur docs.stripe.com** (l'hôte de la documentation n'est pas joignable depuis la session de construction) : la carte de test de litige (page « Testing », section « Disputes »), `pm_card_chargeCustomerFail` (s'attache, puis échoue au débit : utilisée par `scripts/stripe-clock.mjs fail`, chemin jamais joué avec une vraie clé), le code d'erreur renvoyé pour la résiliation d'un abonnement déjà résilié (le code traite `resource_missing` comme réussi ; tout autre code donnerait un faux « en attente » rejouable), et les réglages du Portail (lien de connexion, résiliation en fin de période).
 
-22. **À faire à la livraison du M6c** (tableau de bord Supabase de la démo, puis l'essai ; seuls des « fait » reviennent dans la conversation), dans l'ordre, **juste avant la fusion** :
+22. **Livraison du M6c** (tableau de bord Supabase de la démo, puis l'essai ; seuls des « fait » reviennent dans la conversation). Le SQL est passé et la fusion est faite ; restent les points 2 et 3 à confirmer et le point 5 :
     1. **fait (2026-12-23)** : sort des comptes déjà confirmés avant `2520`, que la migration ne touche pas : l'utilisateur les reconnaît tous, rien à faire ;
     2. **vérifier** : « Confirm signup » porte bien notre `confirmation.html` (le code seul, aucun lien) ; l'avis « mot de passe modifié » (Authentication → Emails) n'est **pas** activé, il partirait à chaque inscription ; un trigger sur `auth.users` est permis au SQL Editor (précédent : `wm_on_auth_user_created`) ;
     3. **coller les trois gabarits** de la branche (Authentication → Emails → Templates) : `supabase/templates/confirmation.html` dans « Confirm signup » et `supabase/templates/recovery.html` dans « Reset password », sujets inchangés ; `supabase/templates/email_change.html` dans « Change email address », sujet « Confirme ta nouvelle adresse courriel » (« Secure email change » gardé activé). Le dépôt ne les pousse pas ;
-    4. **lancer `deploy-m6c.sql`** dans le SQL Editor, sans sélection. Deux avertissements sont attendus : « This query includes destructive operations » (un `drop function if exists` et les `delete` des corps de fonction ; le M6b ne l'affichait pas) et des tables sans RLS (dans `wm`, fermé aux clients) ; choisir « Run without RLS », **pas** « Run and enable RLS » ; en cas d'erreur rien n'est appliqué : relire l'historique, puis relancer le fichier entier. Prévenir aussitôt : la fusion et le déploiement suivent dans les minutes ;
+    4. **fait (2026-12-23)** : lancer `deploy-m6c.sql` dans le SQL Editor, sans sélection. Deux avertissements sont attendus : « This query includes destructive operations » (un `drop function if exists` et les `delete` des corps de fonction ; le M6b ne l'affichait pas) et des tables sans RLS (dans `wm`, fermé aux clients) ; choisir « Run without RLS », **pas** « Run and enable RLS » ; en cas d'erreur rien n'est appliqué : relire l'historique, puis relancer le fichier entier. Prévenir aussitôt : la fusion et le déploiement suivent dans les minutes ;
     5. **essayer** sur la démo : une inscription complète (code, puis premier paquet), « Mot de passe oublié ? », un changement d'adresse (deux liens), la révélation au téléphone, un objectif du jour réclamé, « Masquer ma présence » vu depuis un second compte.
 23. **À décider, sans bloquer la livraison** : les raretés au téléphone (trois par rangée aujourd'hui, une rangée qui défile dans la maquette) ; le fuseau et la réserve pleine des objectifs du jour (Q8) ; les écarts visuels restants (`docs/suivi.md`, « Écarts visuels restants du M6c ») ; une carte reçue par échange ou par l'Entraide n'entre ni dans le compteur Collection ni dans « Nouvelles » (`docs/suivi.md`, « Cartes reçues dans le compteur Collection »).
 
@@ -393,18 +393,11 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 
   `2410`, `2450`, `2460`, `2510`, `2520` et `2530` ne ramènent rien.
 
-## Étape suivante : livrer le M6c, puis écrire le plan M7
+## Étape suivante : essai du M6c, puis M7
 
-Après la revue finale et sa vague de correction, dans cet ordre :
-
-1. **fait (2026-12-23)** : suite locale complète et CI sur postgres:17 (`ci.yml` en `workflow_dispatch`), vertes ;
-2. **fait (2026-12-23), à refaire juste avant l'étape 4** : relevé de la démo en lecture seule : la dernière ligne d'historique est celle de `deploy-m6b.sql` (`20261102010003`), l'empreinte de `wm.shop_state` est celle de `2300` ;
-3. **fait (2026-12-23)** : `deploy-m6c.sql` régénéré, puis répété ; empreintes dans `docs/verifications.md`, « M6c — livraison » ;
-4. étape humaine 22, points 2 à 4 (vérifications, gabarits de courriel, SQL Editor) ;
-5. contrôles du MCP (historique, `check_invariants()` = `[]`, conseillers), puis **tout de suite** la fusion `--no-ff` dans `develop` et le déploiement ;
-6. étape humaine 22, point 5 (essai), `health.yml`, puis cette passation et `docs/verifications.md` (M6c — livraison).
-
-Ensuite, le M7 (parité et qualité) : partir de la section « M7 — Parité et qualité » de `docs/suivi.md`, dont ses restes du M6c, puis écrire son plan. La recette du M6b (`docs/recette-m6b.md`) reste à consigner avant de clore la ligne M6 de D:1085.
+1. Étape humaine 22, points 2, 3 et 5 : gabarits de courriel confirmés, puis essai à la main sur la démo ; consigner le résultat dans `docs/verifications.md` (« M6c — livraison »).
+2. M7 (kit de migration et parité) : plan écrit et relu, `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, 15 tâches. **Rien n'est construit : la construction attend l'accord de l'utilisateur**, à qui ses neuf décisions ont été montrées avec leurs défauts.
+3. La recette du M6b (`docs/recette-m6b.md`) reste à consigner avant de clore la ligne M6 de D:1085.
 
 ### Livraison du M6b (faite ; gardée pour sa recette)
 
