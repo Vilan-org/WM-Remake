@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, giveCards, Iso, makePrivate, makeUser, noSession, ok, psql, Rarity } from '../users.ts'
+import { api, failed, giveCards, Iso, makePrivate, makeUser, noSession, ok, psql, Rarity, refused } from '../users.ts'
 import { befriend } from './friends.ts'
+import { tag } from './rest.ts'
 
 // Item du R§3.3, clés sûres de l'union (tags en {id, name, color}).
 const Item = z.object({
@@ -109,6 +110,37 @@ export const myCollection: RouteSpec = {
           assert.deepEqual([total, collection.map((i) => i.card.wikipedia_title)], [1, [title]], path)
         }
         assert.equal((await ok(await api(env, '/api/my-collection?pending=1&stats=0', { uid }), Collection)).total, 10)
+      },
+    },
+    {
+      name: 'tag_id → la copie qui la porte ; untagged=1 → la copie sans étiquette ; wishlisted_by=<ami> → ma copie d\'une carte de sa liste',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        const friend = makeUser(env.backend.databaseUrl)
+        befriend(env, uid, friend.uid)
+        const [tagged, wished, plain] = giveCards(env.backend.databaseUrl, uid, 'C', 3)
+        const t = tag(env, uid, 'a')
+        sql(env, `insert into public.user_card_tags (user_card_id, tag_id) values (:'tagged', :'t'), (:'wished', :'other');
+insert into public.wishlist_items (user_id, card_id) select :'friend', card_id from public.user_cards where id = :'wished'`,
+        { tagged, wished, t, other: tag(env, uid, 'b'), friend: friend.uid })
+        for (const [query, copy] of [[`tag_id=${t}`, tagged], ['untagged=1', plain], [`wishlisted_by=${friend.uid}`, wished]]) {
+          const { collection, total } = await ok(await api(env, `/api/my-collection?${query}`, { uid }), Collection)
+          assert.deepEqual([collection.map((i) => i.id), total], [[copy], 1], query)
+        }
+      },
+    },
+    {
+      name: 'owned_by : profil public → ses copies, pas les miennes ; profil privé → 403 FORBIDDEN exact',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl)
+        const owner = makeUser(env.backend.databaseUrl)
+        giveCards(env.backend.databaseUrl, uid, 'C')
+        const theirs = giveCards(env.backend.databaseUrl, owner.uid, 'C', 2)
+        const path = `/api/my-collection?owned_by=${owner.uid}`
+        const { collection, total } = await ok(await api(env, path, { uid }), Collection)
+        assert.deepEqual([collection.map((i) => i.id).sort(), total], [theirs.toSorted(), 2])
+        makePrivate(env.backend.databaseUrl, owner.uid)
+        await refused(await api(env, path, { uid }), 403, 'Cette collection est privée', 'FORBIDDEN')
       },
     },
     {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { parseRecapRoutes, routeKey } from '@/lib/contract'
+import { parseRecapRoutes, routeKey, uncovered } from '@/lib/contract'
 
 describe('parseRecapRoutes', () => {
   it('méthodes multiples, chemins relatifs, query retirée, GoTrue ignoré, dédoublonnage', () => {
@@ -27,7 +27,16 @@ describe('parseRecapRoutes', () => {
     expect(keys).toContain('PATCH /api/battles/{}')
     expect(keys).toContain('GET /api/guilds/leaderboard')
     expect(keys.some((k) => k.includes('auth/v1'))).toBe(false)
-    expect(keys.length).toBeGreaterThanOrEqual(70)
+    // Compte exact : un tableau de R dont le format change perdrait des routes sans que la barrière le voie.
+    expect(keys).toHaveLength(90)
+  })
+})
+
+describe('uncovered', () => {
+  it('une spec sans cas ne couvre pas sa route', () => {
+    const [a, b, c] = ['/api/a/{id}', '/api/b', '/api/c'].map((path) => ({ method: 'GET' as const, path, section: '§3.1' }))
+    const cases = [{ name: 'cas', run: async () => {} }]
+    expect(uncovered([a, b, c], [{ ...a, path: '/api/a/{autreNom}', cases }, { ...b, cases: [] }, { ...c, method: 'POST', cases }])).toEqual([b, c])
   })
 })
 

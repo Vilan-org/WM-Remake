@@ -277,6 +277,17 @@ export const guilds: RouteSpec[] = [
       },
     },
     {
+      name: '?limit=1&offset=1 → le deuxième membre seul ; les pages mises bout à bout rendent toute la guilde (member_count de GET /), hasMore faux à la dernière',
+      run: async (env) => {
+        const { leader, rest: [a, b] } = guildOf(env, 2)
+        for (const [offset, uid, more] of [[0, leader.uid, true], [1, a.uid, true], [2, b.uid, false]] as const) {
+          const page = await ok(await get(env, `/members?limit=1&offset=${offset}`, a.uid), Members)
+          assert.deepEqual([page.members.map((m) => m.user_id), page.hasMore], [[uid], more], `offset=${offset}`)
+        }
+        assert.equal((await ok(await get(env, '', a.uid), State)).member_count, 3)
+      },
+    },
+    {
       name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque, un membre privé non ami → aucune clé ; '
         + 'GET / → online_count = membres en ligne dont la présence est montrée ; ami, le membre privé → présence et compté (V9)',
       run: async (env) => {

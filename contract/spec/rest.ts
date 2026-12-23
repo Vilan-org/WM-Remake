@@ -35,7 +35,7 @@ async function pgError(res: Response, expected: number, code: string): Promise<v
 
 const sql = (env: ContractEnv, query: string, vars: Record<string, string> = {}) => psql(env.backend.databaseUrl, query, vars)
 const players = (env: ContractEnv) => [makeUser(env.backend.databaseUrl).uid, makeUser(env.backend.databaseUrl).uid] as const
-const tag = (env: ContractEnv, uid: string, name: string) =>
+export const tag = (env: ContractEnv, uid: string, name: string) =>
   sql(env, `insert into public.tags (user_id, name) values (:'uid', :'name') returning id`, { uid, name })
 const anyCards = (env: ContractEnv, n: number) => sql(env, `select id from public.cards order by id limit :'n'::int`, { n: String(n) }).split('\n')
 const MINIMAL = { prefer: 'return=minimal' }
@@ -183,7 +183,7 @@ export const restSpecs: RouteSpec[] = [
           { me, a: mine, b: theirs }), 'après#22c55e,avant')
       },
     },
-  ]),
+  ], 'prob.'),
   spec('DELETE', 'tags', 'R§3.3', [
     {
       name: 'id=eq.<tagId> → 200 [ligne supprimée], ses liaisons disparaissent en cascade',

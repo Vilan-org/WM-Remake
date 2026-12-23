@@ -53,3 +53,9 @@ export function parseRecapRoutes(md: string): RecapRoute[] {
   }
   return [...routes.values()]
 }
+
+// Routes de R§3 sans spec, ou dont aucune spec n'a de cas : une spec vide ne prouve rien.
+export function uncovered(recap: RecapRoute[], specs: Pick<RouteSpec, 'method' | 'path' | 'cases'>[]): RecapRoute[] {
+  const covered = new Set(specs.filter((s) => s.cases.length).map((s) => routeKey(s.method, s.path)))
+  return recap.filter((r) => !covered.has(routeKey(r.method, r.path)))
+}

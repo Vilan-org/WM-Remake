@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  balance, befriend, expect, giveCopies, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test,
+  balance, befriend, expect, giveCopies, hydrated, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test,
   tradeAction,
 } from './fixtures'
 
@@ -224,6 +224,36 @@ test.describe('R§6.8', () => {
     await expect(tile.locator('a p.truncate')).toHaveText(`Vendu par ${seller.username}`)
     // Texte rendu, tel que le lit une extension (innerText, sans normalisation des espaces ni des sauts de ligne).
     expect(await tile.locator('a p.truncate').innerText()).toBe(`Vendu par ${seller.username}`)
+  })
+
+  test('id #marketplace-auction-<id> unique dans tout le document, page gardée par Activity comprise : Parcourir, « Mes ventes », /collection, retour', async ({ page, login }) => {
+    const me = kept(await login({ humanVerified: true }))
+    const t = `Zz filet e2e ${randomUUID().slice(-12)}`
+    const card = makeCard(t, 'SR')
+    trash.cards.push(card)
+    // Sans filtre de visibilité : une extension lit aussi les tuiles d'une page cachée.
+    const tile = page.locator(`[id="marketplace-auction-${sellCopy(me, card, 100)}"]`)
+    const shown = tile.filter({ visible: true })
+    await page.goto('/marketplace')
+    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
+    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
+    await page.getByRole('tab', { name: /^Mes ventes/ }).click()
+    await expect(page.getByRole('tab', { name: /^Mes ventes/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
+    const nav = page.locator('nav.hidden a[href="/collection"]')
+    await hydrated(nav)
+    await nav.click()
+    await expect(page).toHaveURL('/collection')
+    // Cachée mais présente : la page du marché est bien gardée, pas rechargée.
+    await expect(shown).toHaveCount(0)
+    await expect(tile).toHaveCount(1)
+    await page.locator('nav.hidden a[href="/marketplace"]').click()
+    await expect(page).toHaveURL('/marketplace')
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
   })
 
   test('offres d\'échange : bouton nommé avec time[datetime], flèche, puces de rareté, couleur de chaque statut ; onglet actif', async ({ page, login }) => {
