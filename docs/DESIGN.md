@@ -243,7 +243,7 @@ La profondeur vient d'abord des plans tonals : graphite, surface, surface claire
 - **Lueur du badge** (`box-shadow: 0 0 10px var(--color-rarity-x)99`) : chaîne d'origine (R§6.4), gardée telle quelle pour le contrat. Elle est **inerte**, sur l'original comme ici : une fois `var()` substitué, `#ffe14499` ne se reforme pas (deux jetons, `#ffe144` puis `99`), la déclaration devient invalide et le badge n'a pas de lueur.
 
 ### Named Rules
-**La règle de la lumière méritée.** Seule une carte émet de la lumière, avec le paquet qui la contient et son socle. Un panneau, un bouton, une modale ou la navigation n'a jamais de halo coloré. Deux exceptions : le bloc Pro (`proPanel`, halo violet dans son coin) et le fond d'une scène (`.duel`, `.trade-scene`, héros et rareté de l'accueil), un voile à 10 % au plus. L'aura ne sert qu'à une carte mise en scène : la révélation, la vitrine d'un profil, l'échelle de « Comment ça marche ? », le héros de l'accueil ; jamais dans une grille.
+**La règle de la lumière méritée.** Seule une carte émet de la lumière, avec le paquet qui la contient et son socle. Un panneau, un bouton, une modale ou la navigation n'a jamais de halo coloré. Quatre exceptions : le bloc Pro (`proPanel`, halo violet dans son coin), le fond d'une scène (`.duel`, `.trade-scene`, héros et rareté de l'accueil), un voile à 10 % au plus, l'anneau d'un succès de collection (`.dial`, teinte de sa rareté) et le médaillon « VS » du face-à-face (`.vs-medal`, rouge). L'aura ne sert qu'à une carte mise en scène : la révélation, la vitrine d'un profil, l'échelle de « Comment ça marche ? », le héros de l'accueil ; jamais dans une grille.
 
 ## Shapes
 
@@ -554,7 +554,7 @@ Spinner `w-8 h-8 border-2 border-[var(--color-accent)] border-t-transparent roun
 - **Don't** renommer ni supprimer `card-frame`, `glow-*`, `legendary-shimmer-sheen`, `animate-fade-in-up`, les `aria-label` et les `placeholder` du contrat.
 - **Don't** copier les images de l'original (fonds `*.png`, `/logo.png`) ni sa marque : les fonds sont en CSS, l'emblème est le nôtre.
 - **Don't** ajouter de thème clair ni de variante `prefers-color-scheme`.
-- **Don't** poser un halo coloré ou une ombre portée sur le chrome, hors des deux exceptions de « La règle de la lumière méritée » : la lumière appartient aux cartes. Le relief du bouton de jeu est une tranche pleine, pas une ombre.
+- **Don't** poser un halo coloré ou une ombre portée sur le chrome, hors des quatre exceptions de « La règle de la lumière méritée » : la lumière appartient aux cartes. Le relief du bouton de jeu est une tranche pleine, pas une ombre.
 - **Don't** nommer « Fermer » tout court une croix hors de la modale de carte, ni recopier le placeholder de recherche de la Collection : ce sont des sélecteurs d'extension.
 - **Don't** envelopper une carte dans une grille du contrat ; un marqueur entre dans la carte ou reste hors de la grille.
 - **Don't** ajouter d'image générée par IA ni d'œuvre sans licence : les illustrations viennent de Wikimedia Commons, les motifs sont écrits en CSS ou en SVG.
