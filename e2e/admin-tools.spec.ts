@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, say, sql, test } from './fixtures'
 
 // Espace admin (Task 16) : joueurs et sanctions, signalements, images, messages privés. Chaque test crée ses joueurs, son staff, ses cartes
 // et ses lignes, supprimés dans un finally (les sanctions, signalements et signalements d'image suivent les profils en cascade ; l'audit, par son staff).
@@ -22,8 +22,6 @@ const target = () => makePlayer({ username: `zq_${randomUUID().slice(-12)}` })
 const report = (by: string, of: string, details = 'détails du test') =>
   sql(`select wm.report_upsert(:'c', :'a', 'spam', :'d') \\gset
 select id from public.reports where reporter_id = :'c' and reported_user_id = :'a'`, { c: by, a: of, d: details })
-const say = (from: string, to: string, content: string) =>
-  sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'t', :'c') returning id`, { f: from, t: to, c: content })
 const inDays = (n: number) => new Date(Date.now() + n * 864e5 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16)
 
 async function fillReason(scope: Locator, text = REASON) {
@@ -167,8 +165,8 @@ test('signalements : lire (auditée) et supprimer un message, marquer traité, s
   const [a, c, d] = [makePlayer(), makePlayer(), makePlayer()]
   try {
     const r1 = report(c.uid, a.uid)
-    const msg = say(a.uid, c.uid, 'premier message du test')
-    say(c.uid, a.uid, 'réponse du test')
+    const msg = say(a, c, 'premier message du test')
+    say(c, a, 'réponse du test')
     await page.goto('/admin/reports')
     await page.locator('main [data-ready]').waitFor()
     await expect(h1(page)).toHaveText('Signalements')
@@ -319,7 +317,7 @@ test('360 px : aucun défilement horizontal (message de 2 000 caractères sans e
   const [a, c] = [target(), makePlayer()]
   try {
     report(c.uid, a.uid, 'x'.repeat(480))
-    say(a.uid, c.uid, 'm'.repeat(2000))
+    say(a, c, 'm'.repeat(2000))
     sql(`insert into wm.sanctions (user_id, kind, reason, ends_at) values (:'a', 'restriction', :'r', now() + interval '1 day')`, { a: a.uid, r: 'y'.repeat(100) })
     await page.setViewportSize({ width: 360, height: 740 })
     await openUser(page, a.uid)

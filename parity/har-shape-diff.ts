@@ -6,7 +6,7 @@ import type { EcartAdmis } from './allowed-diffs.ts'
 
 // Champs lus d'un HAR 1.2, le format de `recordHar`.
 export type Har = { log: { entries: Array<{ request: { method: string; url: string }; response: { status: number; content: { text?: string } } }> } }
-// Par clé de routeKey : statuts vus, « chemin: type » des réponses réussies (racine `$`), texte français des refus.
+// Par clé de routeKey : statuts vus, « chemin: type » (racine `$` pour une réussite, `403$` pour un refus 403), texte français des refus.
 export type Forme = Record<string, { statuts: number[]; corps: string[]; erreurs: string[] }>
 
 // Réponses gardées ; /api/rest_v1/ est l'API de Wikipédia.
@@ -32,24 +32,25 @@ function decrire(v: unknown, chemin: string, corps: Set<string>): void {
 export function formes(har: Har): Forme {
   const vues = new Map<string, { statuts: Set<number>; corps: Set<string>; erreurs: Set<string> }>()
   for (const { request, response: { status, content } } of har.log.entries) {
-    if (!ROUTES.test(request.url) || status < 1) continue // -1 : requête annulée
+    if (!ROUTES.test(request.url)) continue
     const route = routeKey(request.method, anonyme(request.url))
     const vue = vues.get(route) ?? { statuts: new Set(), corps: new Set(), erreurs: new Set() }
     vues.set(route, vue)
+    if (status < 1) continue // -1 : requête coupée ; la route reste, sans réponse
     vue.statuts.add(status)
+    const racine = status < 400 ? '$' : `${status}$`
     let corps: unknown
     try {
       corps = JSON.parse(content.text || 'null')
     } catch {
-      corps = undefined
+      vue.corps.add(`${racine}: illisible`)
+      continue
     }
-    if (status >= 400) {
-      const { error, message } = (corps ?? {}) as { error?: unknown; message?: unknown }
-      const texte = error ?? message
-      if (typeof texte === 'string') vue.erreurs.add(texte)
-    } else if (!content.text) vue.corps.add('$: vide')
-    else if (corps === undefined) vue.corps.add('$: illisible')
-    else decrire(corps, '$', vue.corps)
+    if (content.text) decrire(corps, racine, vue.corps)
+    else vue.corps.add(`${racine}: vide`)
+    const { error, message } = (corps ?? {}) as { error?: unknown; message?: unknown }
+    const texte = error ?? message
+    if (status >= 400 && typeof texte === 'string') vue.erreurs.add(texte)
   }
   return Object.fromEntries([...vues].map(([route, v]) => [route, { statuts: [...v.statuts].sort(), corps: [...v.corps].sort(), erreurs: [...v.erreurs].sort() }]))
 }
@@ -65,6 +66,7 @@ function types(corps: string[]): Map<string, string[]> {
 
 const union = (a: Iterable<string>, b: Iterable<string>): string[] => [...new Set([...a, ...b])].sort()
 const cotes = (dansA: boolean, dansB: boolean): string => [dansA && 'A', dansB && 'B'].filter(Boolean).join(' et ')
+const sansReussite = (t: Map<string, string[]>): boolean => [...t.keys()].every((chemin) => /^\d/.test(chemin))
 const rempli = (t: string[]): string[] => t.filter((x) => x !== 'null' && x !== 'vide')
 
 // Admis : une clé en plus dans B, nommée entre accents graves par une entrée de la même route (jamais « * »). Une clé retirée ou d'un autre
@@ -79,19 +81,19 @@ export function diffFormes(a: Forme, b: Forme, admis: readonly EcartAdmis[]): { 
     }
     for (const [nom, u, v] of [['statut', x.statuts.map(String), y.statuts.map(String)], ['erreur', x.erreurs.map((e) => `« ${e} »`), y.erreurs.map((e) => `« ${e} »`)]] as const)
       for (const e of union(u, v)) if (!u.includes(e) || !v.includes(e)) r.ecarts.push(`${route} : ${nom} ${e} dans ${cotes(u.includes(e), v.includes(e))} seulement`)
-    if (!x.corps.length || !y.corps.length) {
-      r.nonObserve.push(`${route} : aucune réponse réussie dans ${cotes(!x.corps.length, !y.corps.length)}`)
-      continue
-    }
     const [tx, ty] = [types(x.corps), types(y.corps)]
+    if (sansReussite(tx) || sansReussite(ty)) r.nonObserve.push(`${route} : aucune réponse réussie dans ${cotes(sansReussite(tx), sansReussite(ty))}`)
     const coupes: string[] = [] // ce qu'ils contiennent n'est plus comparable
     for (const chemin of union(tx.keys(), ty.keys())) {
       if (coupes.some((c) => chemin.startsWith(`${c}.`) || chemin.startsWith(`${c}[`))) continue
+      const racine = /^\d*\$/.exec(chemin)?.[0]
+      if (racine && !(tx.has(racine) && ty.has(racine))) continue // réussite ou statut d'un seul côté : déjà dit
       const [u, v] = [tx.get(chemin), ty.get(chemin)]
       if ((u ?? v)!.join() === 'vide' && !(u && v)) continue // `{}` en face d'un objet à clés, relevées une à une
       const [ru, rv] = [rempli(u ?? []), rempli(v ?? [])]
       const ligne = `${route} ${chemin}`
       if (u && v && ru.length && rv.length && ru.join() === rv.join()) {
+        if (ru.includes('illisible')) r.nonObserve.push(`${ligne} : illisible dans A et B`)
         if (u.includes('null') !== v.includes('null')) r.nonObserve.push(`${ligne} : nul dans ${cotes(u.includes('null'), v.includes('null'))} seulement`)
         continue
       }

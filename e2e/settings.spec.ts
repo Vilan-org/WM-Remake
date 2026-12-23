@@ -4,7 +4,7 @@ import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
   befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hex, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce,
-  settle, sql, test, titleOf, toasts, UNSURE,
+  say, settle, sql, test, titleOf, toasts, UNSURE,
 } from './fixtures'
 import { latestLink } from '../contract/mail.ts'
 import { stubPush } from './push-stub'
@@ -604,7 +604,7 @@ select wm.create_auction(:'s', :'card', 100, 60) ->> 'id' as id \\gset
 select wm.place_bid(:'b', :'id', 150) \\g /dev/null
 select :'id'`, { s: me.uid, card, b: bidder.uid })
     befriend(me, friend)
-    sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'m', 'bonjour')`, { f: friend.uid, m: me.uid })
+    say(friend, me, 'bonjour')
     await page.goto('/settings')
     await expect(pseudo(page)).toHaveValue(me.username)
     await deleteButton(page).click()

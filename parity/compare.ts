@@ -21,12 +21,15 @@ export const CONNECTEES = recapRows(readFileSync(new URL('../docs/rea-recap.md',
 // Sélecteurs de R§6.8 qu'une page publique porte sans rien saisir.
 const SELECTEURS = ['.wm-belt-card', '#signup-form', '#username', '#email', '#password']
 // Page à paramètre : tirée de la première ligne lue dans les listes du joueur (R§3.5 à §3.9).
-const FICHES: Record<string, [liste: string, segment: (ligne: { id: string; requester: { username: string } }) => string]> = {
+const FICHES: Record<string, [liste: string, segment: (ligne: { id: string; peer_username: string }) => string]> = {
   '/trades/{id}': ['/api/trades', (t) => t.id],
   '/marketplace/{auctionId}': ['/api/marketplace?mine=1', (a) => a.id], // les siennes : la liste publique change à chaque instant
   '/battle/{uuid}': ['/api/battles', (b) => b.id],
-  '/profile/{username}': ['/api/friends', (f) => f.requester.username],
+  '/profile/{username}': ['/api/chat', (c) => c.peer_username], // toujours l'autre joueur ; une amitié ne dit pas lequel des deux est soi
 }
+// Lecture seule : tout ce qu'une page connectée écrirait d'elle-même (succès, cartes vues, fil lu) est coupé, sauf le renouvellement de la
+// session, les deux rpc par lesquels le navigateur lit son profil et ses paquets (R§3.1) et les contrôles de Cloudflare.
+const COUPEES = /^https?:\/\/(?![^/]*\bcloudflare\.com\/)[^/]+\/(?!cdn-cgi\/|auth\/v1\/token\b|rest\/v1\/rpc\/(?:sync_profile_packs|get_my_profile)\b)/
 
 type Cote = { base: string; chemins: string[]; session?: string; accord: boolean }
 
@@ -57,9 +60,13 @@ export async function capture({ browser, ...cote }: Cote & { browser: Browser })
     const har = join(dossier, 'reseau.har')
     const context = await browser.newContext({ storageState: session, recordHar: { path: har, content: 'embed', urlFilter: ROUTES } })
     const pages: Forme = {}
-    // Lecture seule : ce qu'une page connectée écrit d'elle-même en s'ouvrant (succès, cartes vues) ne part pas. Les rpc passent : /pulls y lit
-    // ses paquets.
-    if (session) await context.route(/^https?:\/\/[^/]+\/api\//, (r) => (r.request().method() === 'GET' ? r.fallback() : r.abort()))
+    if (session) {
+      await context.route(COUPEES, (r) => (['GET', 'HEAD'].includes(r.request().method()) ? r.fallback() : r.abort()))
+      // `route` ne voit pas ce qu'une page envoie en partant : elle n'apprend pas son départ.
+      await context.addInitScript(() => {
+        for (const depart of ['beforeunload', 'pagehide', 'visibilitychange', 'unload']) addEventListener(depart, (e) => e.stopImmediatePropagation(), true)
+      })
+    }
     try {
       const page = await context.newPage()
       for (const chemin of chemins) {
@@ -68,7 +75,7 @@ export async function capture({ browser, ...cote }: Cote & { browser: Browser })
         if (!url) continue
         const reponse = await page.goto(url)
         // Le DOM de l'original n'est pas connu : seul le réseau dit que la page est lue. Une page qui sonde sans arrêt est prise telle quelle.
-        await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {})
+        await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => console.warn(`${chemin} : réseau encore actif après 15 s, page prise telle quelle`))
         const arrivee = anonyme(page.url())
         if (session && arrivee === '/login' && chemin !== '/login') throw new Error(`${chemin} renvoie à /login : session expirée`)
         vue.statuts.push(reponse!.status())
@@ -101,7 +108,7 @@ if (import.meta.main) {
   try {
     const formeA = await capture({ browser, ...cotes[0] })
     const { ecarts, admis, nonObserve } = diffFormes(formeA, await capture({ browser, ...cotes[1] }), allowedDiffs)
-    for (const [titre, lignes] of [['Écarts', ecarts], ['Admis (parity/allowed-diffs.ts)', admis], ['Non observés : rien n\'y est prouvé', nonObserve]] as const) {
+    for (const [titre, lignes] of [['Écarts', ecarts], ['Admis (parity/allowed-diffs.ts)', admis], ['Non observés, écritures coupées comprises : rien n\'y est prouvé', nonObserve]] as const) {
       console.log([`${titre} : ${lignes.length}`, ...lignes].join('\n  '))
     }
     process.exitCode = ecarts.length ? 1 : 0

@@ -31,7 +31,7 @@ describe('formes', () => {
     expect(JSON.stringify(f)).not.toMatch(/secret|Jean|0b7c1f0e/)
   })
 
-  it('réponse en erreur : son texte français, pas sa forme ; page HTML et corps vide dits, requête annulée ignorée', () => {
+  it('réponse en erreur : son texte français et sa forme, sous son statut ; page HTML et corps vide dits ; requête coupée : route sans réponse', () => {
     expect(formes(har(
       ['POST', '/api/packs/open', 409, { error: 'Aucun paquet', message: 'Aucun paquet', code: 'no_packs' }],
       ['GET', '/api/cards', 502, '<html>'],
@@ -39,10 +39,11 @@ describe('formes', () => {
       ['PATCH', '/api/notifications', 204, ''],
       ['GET', '/api/shop', -1],
     ))).toEqual({
-      'POST /api/packs/open': { statuts: [409], corps: [], erreurs: ['Aucun paquet'] },
-      'GET /api/cards': { statuts: [502], corps: [], erreurs: [] },
+      'POST /api/packs/open': { statuts: [409], corps: ['409$.code: string', '409$.error: string', '409$.message: string', '409$: object'], erreurs: ['Aucun paquet'] },
+      'GET /api/cards': { statuts: [502], corps: ['502$: illisible'], erreurs: [] },
       'GET /api/quests': { statuts: [200], corps: ['$: illisible'], erreurs: [] },
       'PATCH /api/notifications': { statuts: [204], corps: ['$: vide'], erreurs: [] },
+      'GET /api/shop': { statuts: [], corps: [], erreurs: [] },
     })
   })
 
@@ -82,7 +83,27 @@ describe('diffFormes', () => {
     })
   })
 
-  it('tableau vide, objet vide, champ toujours nul, route vue d\'un seul côté → non observé, jamais identique', () => {
+  it('forme d\'un refus, avec ou sans réussite sur la même route : clé retirée, type changé → un écart ; un autre statut n\'est pas comparé', () => {
+    const refus = (corps: object, status = 403): Reponse => ['GET', '/api/my-collection', status, { error: 'Réservé', ...corps }]
+    const a = refus({ code: 'pro_only', upgrade: true })
+    expect(compare([liste(), a], [liste(), refus({ upgrade: 1 })])).toEqual({ ...RIEN, ecarts: [
+      'GET /api/my-collection 403$.code : absent de B', 'GET /api/my-collection 403$.upgrade : boolean dans A, number dans B',
+    ] })
+    expect(compare([a], [refus({ upgrade: true })])).toEqual({
+      ecarts: ['GET /api/my-collection 403$.code : absent de B'], admis: [], nonObserve: ['GET /api/my-collection : aucune réponse réussie dans A et B'],
+    })
+    expect(compare([liste(), a], [liste(), refus({}, 409)])).toEqual({ ...RIEN, ecarts: [
+      'GET /api/my-collection : statut 403 dans A seulement', 'GET /api/my-collection : statut 409 dans B seulement',
+    ] })
+  })
+
+  it('corps non JSON des deux côtés → non observé ; d\'un seul → un écart', () => {
+    const [html, autre]: Reponse[] = [['GET', '/api/my-collection', 200, '<html>'], ['GET', '/api/my-collection', 200, 'texte']]
+    expect(compare([html], [autre])).toEqual({ ...RIEN, nonObserve: ['GET /api/my-collection $ : illisible dans A et B'] })
+    expect(compare([liste()], [html])).toEqual({ ...RIEN, ecarts: ['GET /api/my-collection $ : object dans A, illisible dans B'] })
+  })
+
+  it('tableau vide, objet vide, champ toujours nul, route vue d\'un seul côté, écriture coupée → non observé, jamais identique', () => {
     const vide: Reponse = ['GET', '/api/my-collection', 200, { collection: [], total: 0 }]
     for (const [a, b, cote] of [[liste(), vide, 'B'], [vide, liste(), 'A'], [vide, vide, 'A et B']] as const) {
       expect(compare([a], [b])).toEqual({ ...RIEN, nonObserve: [`GET /api/my-collection $.collection[] : jamais rempli dans ${cote}`] })
@@ -92,6 +113,8 @@ describe('diffFormes', () => {
     expect(compare([liste({ note: 'x' })], [liste({ note: 'x' }), liste({ note: null })])).toEqual({ ...RIEN, nonObserve: ['GET /api/my-collection $.collection[].note : nul dans B seulement'] })
     expect(compare([liste({ vues: { [ID]: 1 } })], [liste({ vues: {} })])).toEqual({ ...RIEN, nonObserve: ['GET /api/my-collection $.collection[].vues.{} : jamais rempli dans B'] })
     expect(compare([liste()], [])).toEqual({ ...RIEN, nonObserve: ['GET /api/my-collection : jamais vu dans B'] })
+    const coupee: Reponse = ['POST', '/api/my-collection/seen', -1]
+    expect(compare([coupee], [coupee])).toEqual({ ...RIEN, nonObserve: ['POST /api/my-collection/seen : jamais vu dans A et B'] })
   })
 
   it('clé d\'un objet vide en face : la clé manque', () => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
 import {
-  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, settle, sql,
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, say, seenAgo, settle, sql,
   test, toasts,
 } from './fixtures'
 
@@ -22,9 +22,6 @@ const viewer = async (login: () => Promise<User>): Promise<User> => {
   return u
 }
 
-// Message de `from` à `to`, posé par SQL ; renvoie son id.
-const say = (from: User, to: User, content: string) =>
-  sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'t', :'c') returning id`, { f: from.uid, t: to.uid, c: content })
 const sent = (from: User, content: string) =>
   sql(`select count(*) from public.chat_messages where sender_id = :'f' and content = :'c'`, { f: from.uid, c: content })
 const unfriend = (id: string) => sql(`delete from public.friendships where id = :'id'`, { id })

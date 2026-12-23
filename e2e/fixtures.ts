@@ -76,6 +76,10 @@ export const comeBack = (page: Page): Promise<boolean> => page.evaluate(() => do
 export const befriend = (a: User, b: User): string =>
   sql(`insert into public.friendships (requester_id, addressee_id, status) values (:'a', :'b', 'accepted') returning id`, { a: a.uid, b: b.uid })
 
+// Message de `from` à `to`, posé par SQL ; renvoie son id.
+export const say = (from: Pick<User, 'uid'>, to: Pick<User, 'uid'>, content: string): string =>
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'t', :'c') returning id`, { f: from.uid, t: to.uid, c: content })
+
 // Guilde par les fonctions (P20) : chaque membre est ami du chef, invité puis inscrit ; renvoie l'id de la guilde.
 // L'appelant la supprime avant les auth.users (Global Constraints, E2E).
 export const makeGuild = (leader: User, members: User[] = [], name = `Guilde ${randomUUID().slice(0, 8)}`): string => {
