@@ -623,8 +623,7 @@ test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le
   const me = await viewer(login)
   const a = player()
   befriend(me, a)
-  const say = (text: string) => sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'me', :'t')`, { a: a.uid, me: me.uid, t: text })
-  say('Premier')
+  say(a, me, 'Premier')
   await open(page, a)
   const l = log(page, a)
   await expect.poll(() => l.innerText()).toMatch(/nouveau message[\s\S]*Premier/i)
@@ -633,7 +632,7 @@ test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le
   await hydrated(away)
   await away.click()
   await expect(page).toHaveURL(/\/collection/)
-  say('Second')
+  say(a, me, 'Second')
   await page.goBack()
   await expect(bubble(page, a, 'Second')).toBeVisible()
   // Texte du fil dans l'ordre : le repère entre les deux messages.

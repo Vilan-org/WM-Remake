@@ -43,6 +43,7 @@ defauts (controle, gravite, detail) as (
     join pg_class c on c.oid = t.tgrelid join pg_proc f on f.oid = t.tgfoid
     where c.relnamespace = 'public'::regnamespace and c.relname <> 'profiles' and not t.tgisinternal and t.tgenabled <> 'D'
       and f.pronamespace is distinct from to_regnamespace('wm') and array_to_string(f.proconfig, ' ') ~ '(^| )search_path=' is not true
+      and f.prolang not in (select oid from pg_language where lanname in ('internal', 'c'))
   union all
   -- Les deux fonctions publiques gardées telles quelles (0003) : nom et type des paramètres, colonnes rendues. Le corps se compare à la main.
   select 'fonction_differente', 'bloquant', 'public.' || nom

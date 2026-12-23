@@ -522,7 +522,7 @@ A se joue sur place. B gèle la source, la sauve (`pg_dump -Fc`), la restaure da
 | `empreinte apres` | 15,0 et 15,5 | 16,3 et 16,9 |
 | `verdict` | 17,6 et 17,3 | 16,2 et 17,3 |
 | `degel` | 0,6 et 0,6 | 0,4 et 0,6 |
-| `jobs` (après la fenêtre) | 0,2 et 0,2 | 0,2 et 0,3 |
+| `jobs` (après la fenêtre ; `pg_cron` absent ici, aucun job posé) | 0,2 et 0,2 | 0,2 et 0,3 |
 | **De `gel` à `degel`** | **66 et 72** | **115 et 120** |
 
 | Élément | Méthode | Résultat | Date |

@@ -2,9 +2,10 @@
 -- droits, les fins d'enchères et les corrections reviennent au dégel (freeze.sql), ses jobs à l'étape jobs de cutover.sh.
 --   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v marque=<colonne de user_cards>] -f migration/rollback-escrow.sql
 -- Un gel, même clos, doit exister. Déjà joué pour ce gel : sans effet. Se joue à tout moment, migrations absentes ou interrompues comprises.
+-- « sequestre » : le premier rattrapage a eu lieu. Avant lui, rien à rendre, et une « marque » donnée par erreur effacerait celles des joueurs.
 \set ON_ERROR_STOP on
 select retour is not null as joue, to_regnamespace('wm') is not null as wm, to_regclass('wm_migration.succes') is not null as migre,
-  to_regclass('wm.auction_escrow') is not null as sequestre, to_regclass('wm_migration.liens') is not null as liens,
+  to_regclass('wm_migration.choix') is not null as sequestre, to_regclass('wm_migration.liens') is not null as liens,
   to_regclass('cron.job') is not null as cron, :'forme' = 'marquee' as marquee, :'reserve' = 'blocage' as blocage from wm_migration.gel \gset
 \if :joue
 \quit
