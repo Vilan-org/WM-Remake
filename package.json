@@ -18,7 +18,8 @@
     "test:migration": "bash migration/rehearse.sh",
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "test:e2e": "playwright test",
-    "coverage:recap": "node contract/recap-coverage.ts"
+    "coverage:recap": "node contract/recap-coverage.ts",
+    "parity:matrix": "node parity/matrix.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

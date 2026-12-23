@@ -31,6 +31,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run coverage:recap
+      - run: node parity/matrix.ts --check
 
   integration:
     needs: checks

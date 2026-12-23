@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { ORIGINAL, normalizeBrand } from '@/lib/brand'
+import { allowedDiffs } from './allowed-diffs'
+import { erreurs, lire, recapRows, render, routeRows } from './matrix'
+import { type Ligne, proofs } from './proofs'
+
+const recap = readFileSync('docs/rea-recap.md', 'utf8')
+const cles = recapRows(recap)
+const routes = routeRows(recap)
+const de = (section: string) => cles.filter((c) => c.startsWith(section))
+
+describe('clés du recap', () => {
+  it('28 pages (R§2), 80 règles (R§5), 27 sélecteurs (R§6.8), toutes différentes', () => {
+    expect([de('§2'), de('§5'), de('§6.8')].map((k) => k.length)).toEqual([28, 80, 27])
+    expect(new Set(cles).size).toBe(135)
+  })
+
+  it('R§6.8 : « · » entre guillemets ne coupe pas, une clé par #id de la liste, les variantes « / » ensemble, sans les sources', () => {
+    expect(de('§6.8')).toContain('§6.8 `span[title=<titre>]` (puces d\'échange « R · … »)')
+    expect(de('§6.8')).toContain('§6.8 `#signup-otp-code`')
+    expect(de('§6.8')).toContain('§6.8 `button[aria-label="Ajouter aux favoris"]` / `"Retirer des favoris"`')
+    expect(de('§6.8').at(-1)).toBe('§6.8 `.wm-belt-card` (landing)')
+  })
+})
+
+describe('contrôle', () => {
+  const ok: Ligne = { cle: '§5.1 A', statut: 'ok', preuves: [{ fichier: 'a.test.sql', texte: 'cinq cartes' }] }
+  const controle = (lignes: Ligne[], verifications = '') =>
+    erreurs(['§5.1 A'], lignes, (f) => f === 'docs/verifications.md' ? verifications : f === 'a.test.sql' ? 'assert n = 5, \'cinq cartes\';' : '')
+
+  it('la vraie matrice n\'a aucune erreur', () => {
+    expect(erreurs(cles, proofs, lire)).toEqual([])
+    expect(erreurs(routes.map((l) => l.cle), routes, lire)).toEqual([])
+  })
+
+  it('une ligne du recap sans entrée, une entrée sans ligne ou en double', () => {
+    expect(controle([ok])).toEqual([])
+    expect(controle([])).toEqual(['§5.1 A : aucune entrée dans parity/proofs.ts'])
+    expect(controle([ok, { ...ok, cle: '§5.1 B' }])).toEqual(['§5.1 B : entrée en double ou absente du recap'])
+    expect(controle([ok, ok])).toEqual(['§5.1 A : entrée en double ou absente du recap'])
+  })
+
+  it('une preuve dont le texte ou le fichier n\'existe plus', () => {
+    expect(controle([{ ...ok, preuves: [{ fichier: 'a.test.sql', texte: 'six cartes' }] }])).toEqual(['§5.1 A : « six cartes » absent de a.test.sql'])
+    expect(controle([{ ...ok, preuves: [{ fichier: 'b.test.sql', texte: 'cinq cartes' }] }])).toEqual(['§5.1 A : « cinq cartes » absent de b.test.sql'])
+    expect(lire('parity/fichier-absent.ts')).toBe('')
+  })
+
+  it('« ok » sans preuve, ou un autre statut sans preuve ni note', () => {
+    expect(controle([{ ...ok, preuves: [], note: 'x' }])).toEqual(['§5.1 A : « ok » sans preuve'])
+    expect(controle([{ ...ok, statut: 'inféré', preuves: [] }])).toEqual(['§5.1 A : « inféré » sans preuve ni note'])
+    expect(controle([{ ...ok, statut: 'inféré', preuves: [], note: 'inconnue' }])).toEqual([])
+  })
+
+  it('« comparé à l\'original » sans mesure de cette ligne dans docs/verifications.md', () => {
+    const compare: Ligne = { ...ok, statut: 'comparé à l\'original' }
+    const faute = ['§5.1 A : aucune mesure « comparé à l\'original » dans docs/verifications.md']
+    expect(controle([compare])).toEqual(faute)
+    expect(controle([compare], '| §5.1 B | comparé à l\'original |')).toEqual(faute)
+    expect(controle([compare], '| §5.1 A | comparé à l\'original | 2027-01-04 |')).toEqual([])
+  })
+})
+
+describe('routes', () => {
+  it('90 routes et 4 chemins GoTrue, chacun prouvé par un cas de contrat qui n\'est pas le refus sans session', () => {
+    expect(routes.length).toBe(94)
+    expect(routes.filter((l) => l.preuves.length !== 1 || l.preuves[0].texte.startsWith('sans session')).map((l) => l.cle)).toEqual([])
+  })
+
+  it('« conf. » → ok, « prob. » et tout R§3.7 à R§3.10 → inféré', () => {
+    const statut = (route: string) => routes.find((l) => l.cle.endsWith(` \`${route}\``))?.statut
+    expect(['GET /api/wikibidous', 'GET /api/packs/pro-daily', 'GET /api/friends', 'GET /api/battles'].map(statut)).toEqual(['ok', 'inféré', 'inféré', 'inféré'])
+    expect(routes.filter((l) => /^§3\.([789]|10) /.test(l.cle) && l.statut !== 'inféré')).toEqual([])
+    expect(routes.filter((l) => l.cle.startsWith('§3.11 ')).map((l) => l.statut)).toEqual(['ok', 'ok', 'ok', 'ok'])
+  })
+})
+
+describe('rendu', () => {
+  const ligne = (cle: string, statut: Ligne['statut']): Ligne => ({ cle, statut, preuves: [{ fichier: 'a.ts', texte: 'a | b' }] })
+
+  it('en-tête calculé, sans GoTrue ni les autres sections ; une barre verticale ne coupe pas la cellule', () => {
+    const md = render([ligne('§2.1 `/`', 'ok'), ligne('§3.1 `GET /a`', 'ok'), ligne('§3.1 `GET /b`', 'ok'), ligne('§3.7 `GET /c`', 'inféré'),
+      ligne('§3.2 `GET /d`', 'comparé à l\'original'), ligne('§3.11 `POST /e`', 'ok')])
+    expect(md).toContain('\nRoutes : 2 conformes à une forme observée · 1 inférées · 1 comparée à l\'original\n')
+    expect(md).toContain(`\nÉcarts admis : ${allowedDiffs.length} (parity/allowed-diffs.ts)\n`)
+    expect(md).toContain('un test sauté compterait comme preuve')
+    expect(md).toContain('| §2.1 `/` | ok | a.ts : `a \\| b` |  |')
+  })
+
+  it('une ligne de tableau par élément, sans la marque d\'origine', () => {
+    const md = render([...proofs, ...routes])
+    expect(md.split('\n').filter((l) => l.startsWith('| §')).length).toBe(229)
+    expect(normalizeBrand(md)).not.toContain(ORIGINAL)
+  })
+})
