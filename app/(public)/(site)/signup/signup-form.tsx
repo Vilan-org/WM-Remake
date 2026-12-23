@@ -89,7 +89,7 @@ export function SignupForm() {
     else if (changed) emailField.current?.focus()
   }, [step, changed, left])
 
-  // Vérification préalable du pseudo ; la réponse d'une ancienne valeur est ignorée.
+  // Vérification préalable du pseudo ; la réponse d'une ancienne valeur, ou d'un formulaire déjà parti à l'étape du code, est ignorée.
   function checkUsername(e: FocusEvent<HTMLInputElement>) {
     const input = e.currentTarget
     const u = input.value
@@ -99,7 +99,7 @@ export function SignupForm() {
     check.current = setTimeout(async () => {
       // Réseau en échec : le trigger d'inscription vérifie de toute façon.
       const problem = await usernameProblem(u).catch(() => null)
-      if (input.value === u) setUsernameError(problem)
+      if (input.isConnected && input.value === u) setUsernameError(problem)
     }, 300)
   }
 
@@ -136,6 +136,8 @@ export function SignupForm() {
       // Adresse déjà en attente (autre onglet, rechargement) : GoTrue rend ce compte-là, métadonnées comprises ; tenu si l'empreinte est la nôtre.
       setHeld(release && data.user?.user_metadata.release_hash === release.hash ? { id: data.user.id, key: release.key } : null)
       setSent({ username, email: address, password })
+      // Vérification partie avant l'envoi et revenue pendant : « déjà pris » par ce compte-ci, « Changer d'adresse » en resterait bloqué.
+      setUsernameError(null)
       return setStep(2)
     }
     // Refus masqué du trigger : le consentement étant garanti par le formulaire, seul le pseudo peut en être la cause.

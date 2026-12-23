@@ -14,7 +14,7 @@ import { navEntry } from '@/components/shell/nav'
 import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { line as lineBtn, link, playSm, stretched } from '@/components/ui/button'
+import { line as lineBtn, lineIcon, link, playSm, stretched } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
@@ -208,7 +208,9 @@ export function BattleClient() {
   // Modale de défi : « Réessayer » des amis → son titre ; la tuile de l'ami focalisé (ou coché) qui change (radio ↔ « Voir la bataille »),
   // ou « Envoyer le défi » qui disparaît → le contrôle de cet ami, sinon le titre. Le focus est perdu sur body, ou sur le panneau où
   // Modal le ramène.
-  useEffect(() => {
+  // Dès le commit (useLayoutEffect) : l'effet passif de la lecture des amis, encore en attente, viderait la cible que celle des batailles
+  // vient d'armer.
+  useLayoutEffect(() => {
     const f = pickFocus.current
     if (f === null || (!friends && !friendsFailed)) return
     pickFocus.current = null
@@ -344,7 +346,7 @@ export function BattleClient() {
               onClick={openChallenge}
               className={`${lineBtn} w-full`}
             >
-              <Swords aria-hidden="true" className="size-[18px] shrink-0" />
+              <Swords aria-hidden="true" className={lineIcon} />
               Défier un ami
             </button>
             {/* Hors de la phrase ci-dessus, qui décrit « Défier un ami » : tout joueur sous le quota Pro. */}

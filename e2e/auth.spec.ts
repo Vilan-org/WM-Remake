@@ -148,6 +148,28 @@ test('« Changer d\'adresse » : l\'inscription en attente libérée, le même p
   await reLogIn(page, email, a.password, true)
 })
 
+test('vérification du pseudo partie avant l\'envoi, servie après : « Changer d\'adresse » ne le dit pas « déjà pris », l\'envoi reste possible', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await routeOnce(page, '**/api/username-available*', async (r) => {
+    await held
+    await r.continue()
+  })
+  const a = await signUp(page)
+  const late = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/username-available')
+  release()
+  expect(await (await late).json()).toMatchObject({ available: false })
+  await settle(page)
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  const form = page.locator('form#signup-form')
+  await expect(form.getByText('Ce pseudo est déjà pris')).toHaveCount(0)
+  const email = `n${a.email}`
+  await form.locator('#email').fill(email)
+  await form.locator('#password').fill(a.password)
+  await submitSignup(form)
+  await expect(page.getByRole('main')).toContainText(email)
+})
+
 // Libération en échec (correction 1 de la Task 27) : rien n'est inscrit tant qu'elle n'a pas abouti, l'issue incertaine est dite ; la relance passe.
 test('« Changer d\'adresse » : libération incertaine ou sans suppression GoTrue → dite, aucune inscription ; la relance aboutit', async ({ page }) => {
   const a = await signUp(page)
