@@ -6,8 +6,9 @@
 // clients.csv : une ligne « client,uid » par client Stripe, fournie par l'exploitant ; sert quand l'abonnement ne porte pas metadata.uid.
 // À vérifier avant la reprise : un abonnement que notre base connaît y garde son joueur, et une ligne corrigée ensuite ne le déplace pas.
 // --blanc ne le voit pas ; la reprise nomme alors l'abonnement et sort en 1, sauf s'il est terminé : le joueur se corrige en base.
-// Limites : clé de test seulement, et wm.stripe_apply ignore tout objet livemode (D:104). Après « degel » : elle répond 503 en maintenance.
-// Interrompue, elle se relance.
+// Limites : clé de test seulement, et wm.stripe_apply ignore tout objet livemode (D:104). Après « degel », avant de pointer le domaine : elle
+// répond 503 en maintenance, et un abonné pas encore repris pourrait s'abonner une seconde fois.
+// Interrompue, elle se relance ; les joueurs dont le Pro a changé avant l'arrêt ne sont alors nommés que par la liste --blanc d'avant : la garder.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -51,8 +52,10 @@ export async function stripeBackfill(o: {
   let appliques = 0
   const ailleurs: string[] = []
   if (!o.blanc) {
-    // Les bons d'abord : is_pro est recalculé à chacun, un ancien passé avant annoncerait au joueur une fin de Pro.
-    for (const { sub, uid, evenement } of evenements.sort((x, y) => Number(y.pro) - Number(x.pro))) {
+    // Les bons d'abord, puis les impayés : is_pro est recalculé à chacun, un ancien passé avant annoncerait au joueur une fin de Pro ; et le premier
+    // client passé reste celui de son portail.
+    const rang = ({ pro, sub }: (typeof evenements)[number]) => Number(pro) + Number(liveSubscription(sub))
+    for (const { sub, uid, evenement } of evenements.sort((x, y) => rang(y) - rang(x))) {
       if (await o.apply(evenement)) appliques++
       // wm.stripe_apply ne dit pas à qui est l'abonnement : relu, sinon un Pro resté au mauvais joueur passerait pour donné.
       if (liveSubscription(sub) && !(await o.enCours(uid)).includes(sub.id)) ailleurs.push(sub.id)
@@ -97,7 +100,8 @@ export function base(url: string, secretKey: string): Pick<Parameters<typeof str
 
 if (import.meta.main) {
   try {
-    const { positionals: [fichier], values: { blanc } } = parseArgs({ allowPositionals: true, options: { blanc: { type: 'boolean', default: false } } })
+    const { positionals: [fichier, ...trop], values: { blanc } } = parseArgs({ allowPositionals: true, options: { blanc: { type: 'boolean', default: false } } })
+    if (trop.length) throw new Error('Un seul fichier attendu.')
     const stripe = new Stripe(assertTestKey(process.env.STRIPE_SECRET_KEY), { apiVersion: STRIPE_API_VERSION })
     const env = z.object({ NEXT_PUBLIC_SUPABASE_URL: z.url(), SUPABASE_SECRET_KEY: z.string().min(1) }).parse(process.env)
     const clients = lisClients(fichier ? readFileSync(fichier, 'utf8') : '')

@@ -91,6 +91,13 @@ describe('smoke', () => {
     expect(etapes[1].detail).not.toContain('fausse')
   })
 
+  it('nom de cookie suivi d\'un retour chariot (fichier de variables Windows) : refus avant toute requête, aucune session imprimée', () => {
+    const { a, b } = comptes()
+    const { status, stdout, stderr } = lance({ SMOKE_A: a, SMOKE_B: b, NEXT_PUBLIC_AUTH_COOKIE_NAME: 'sb-app-auth-token\r' })
+    expect([status, stdout]).toEqual([1, ''])
+    expect(stderr).toContain('NEXT_PUBLIC_AUTH_COOKIE_NAME')
+  })
+
   it('autre nom de cookie que celui de l\'app : la session n\'est pas vue, arrêt à la première écriture', async () => {
     const etapes = await smoke({ ...acces, ...comptes(), cookieName: 'autre' })
     expect(jouees(etapes).slice(2)).toEqual([['connexion de B', true], ['ouverture', expect.stringMatching(/^401 \{"code":"unauthorized"/)]])
@@ -167,6 +174,14 @@ describe('stripeBackfill contre wm.stripe_apply', () => {
     expect(await reprend(bon)).toEqual(rien)
     expect(etat()).toBe(`${bon}|f|t`)
     expect(invariants()).toBe('[]')
+  })
+
+  it('deux clients Stripe : le joueur est lié à celui de l\'abonnement impayé, pas à celui d\'une tentative expirée plus récente', async () => {
+    const { uid } = makeUser(databaseUrl)
+    const [impaye, expire] = ['impaye', 'expire'].map((nom) => `cus_${nom}_${uid.slice(0, 8)}`)
+    await stripeBackfill({ subscriptions: flux(abonnement(uid, 'incomplete_expired', expire), abonnement(uid, 'past_due', impaye)), uidOf: () => null,
+      ...base(supabaseUrl, SECRET_KEY), blanc: false })
+    expect(sql(`select customer_id from wm.stripe_customers where user_id = :'uid'`, { uid })).toBe(impaye)
   })
 
   it('joueur absent de la base : client non apparié ; un événement que la base ne relie à personne est une erreur, pas un silence', async () => {

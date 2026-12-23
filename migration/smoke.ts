@@ -78,7 +78,7 @@ export async function smoke(o: {
 if (import.meta.main) {
   const env = z.object({
     APP_URL: z.url(), NEXT_PUBLIC_SUPABASE_URL: z.url(), SUPABASE_SECRET_KEY: z.string().min(1), NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
-    SMOKE_A: z.email(), SMOKE_B: z.email(), NEXT_PUBLIC_AUTH_COOKIE_NAME: z.string().optional(),
+    SMOKE_A: z.email(), SMOKE_B: z.email(), NEXT_PUBLIC_AUTH_COOKIE_NAME: z.string().regex(/^\S*$/).optional(),
   }).parse(process.env)
   const etapes = await smoke({
     app: env.APP_URL, supabase: env.NEXT_PUBLIC_SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY, publishableKey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,

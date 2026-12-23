@@ -58,6 +58,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 |---|---|---|---|
 | `bash migration/cutover.sh controle`, puis garder une copie de `$OUT/controle.txt` : `migrations` le réécrit, et le gel en fait sortir `fonction_ouverte` | opérateur | 0,2 s | Voir « Lignes du contrôle » |
 | `bash migration/cutover.sh index` : sans bloquer le site ; pose aussi `pg_trgm`, `unaccent` et `wm_index` | opérateur | 9 s | Relancer : un index resté invalide est refait |
+| Relire `clients.csv` (`client,uid`), abonnements terminés compris, puis `node migration/stripe-backfill.ts clients.csv --blanc`, avec les variables que nomme l'en-tête du script ; garder la sortie dans `$OUT` | opérateur | 15 s pour 250 abonnements au banc | Corriger le fichier **avant** la reprise : une ligne corrigée ensuite ne déplace plus l'abonnement |
 | Dernière répétition sur la copie la plus récente | opérateur | — | Reporter |
 | Lire à voix haute « NO-GO » et « Retour après le GO » ; nommer le décideur | tous | — | — |
 
@@ -101,6 +102,7 @@ De `gel` à `degel`, commandes seules : 66 et 72 s en A, 115 et 120 s en B. Avan
 | Retirer `execute` sur ses fonctions que `fonction_ouverte` a nommées et que son navigateur appelait : `degel` vient de le rendre | opérateur | — | Ne pas pointer le domaine avant |
 | `bash migration/cutover.sh jobs` | opérateur | 0,2 à 0,3 s, sans pg_cron | Refus s'il manque un de nos jobs : relancer |
 | Ouvrir `/pulls` avec un compte de fumée : le stock s'affiche, donc `sync_profile_packs` a retrouvé son droit | opérateur | — | Retour après le GO |
+| `node migration/stripe-backfill.ts clients.csv`, sortie gardée dans `$OUT`. **Avant le domaine** : un abonné pas encore repris se verrait proposer un second abonnement, et ne pourrait pas résilier le premier | opérateur | comme à J-1 | Sortie 1, abonnement nommé : dans une transaction, corriger `user_id` de `wm.subscriptions` et de `wm.stripe_customers`, puis `is_pro` des deux joueurs, et relancer. Un des « Clients sans joueur » a un abonnement en cours : compléter `clients.csv` et relancer avant de continuer |
 | Pointer le domaine ; activer notre webhook, couper l'ancien | exploitant | — | Retour après le GO |
 | Rouvrir les inscriptions | exploitant | — | — |
 | Une minute après `jobs`, chaque job a un run dans `cron.job_run_details` | opérateur | — | `select cron.alter_job(jobid, active := true) from cron.job where jobname = '<job>'` |
@@ -135,6 +137,7 @@ Puis `export DATABASE_URL="$SOURCE"` : tout le tableau se joue sur la source, o�
 |---|---|---|---|
 | Couper notre webhook : `retour` ne l'arrête pas ; notre app répond 503 et Stripe réessaie | exploitant | — | — |
 | `retour`, `degel` (sans effet, le gel est clos), `jobs` : les commandes du NO-GO, sans l'empreinte | opérateur | — | Comme au NO-GO |
+| Rendre leur Pro aux joueurs que la reprise a nommés sous « dont Pro perdu » (sortie gardée dans `$OUT`) : `retour` ne remet pas `is_pro`. Sans objet en B | opérateur | — | — |
 | Rendre `execute` sur les fonctions retirées au GO : commande ci-dessous | opérateur | — | Ne pas rouvrir avant : l'ancienne app appellerait des fonctions refusées |
 | Rallumer son régleur s'il n'est pas dans pg_cron | exploitant | — | Ses enchères échues ne se régleraient plus, sans aucune erreur |
 | Rendre le domaine et l'ancien webhook, puis rouvrir l'ancienne app, et les inscriptions si le GO ne l'avait pas encore fait | exploitant | — | — |
@@ -152,8 +155,7 @@ SQL
 
 | Étape | Qui | Durée | Si ça échoue |
 |---|---|---|---|
-| Relire `clients.csv` (`client,uid`), abonnements terminés compris, puis `node migration/stripe-backfill.ts clients.csv --blanc`, avec les variables que nomme l'en-tête du script | opérateur | — | Corriger le fichier **avant** la reprise : une ligne corrigée ensuite ne déplace plus l'abonnement |
-| La même sans `--blanc` | opérateur | — | Sortie 1, abonnement nommé : dans une transaction, corriger `user_id` de `wm.subscriptions` et de `wm.stripe_customers`, puis `is_pro` des deux joueurs, et relancer |
+| Notre webhook activé, relancer une fois la reprise des abonnements : un changement survenu entre-temps n'aurait été vu de personne | opérateur | comme à J-1 | Comme au GO |
 | Rejouer les événements Stripe créés depuis T0 que l'ancienne app n'a **pas reçus** (`delivery_success=false`) : `stripe events resend <événement> --webhook-endpoint=<le nôtre>`, 30 jours au plus. Voir « Ce qu'un rejeu fait » | opérateur | — | — |
 | Toutes les heures pendant 48 h : `psql "$DATABASE_URL" -XAtqc 'select wm.check_invariants()'` rend `[]` | opérateur | — | Mettre en maintenance et chercher la cause |
 | Rattraper les comptes sans profil que le contrôle a nommés (ci-dessous) | opérateur | — | — |

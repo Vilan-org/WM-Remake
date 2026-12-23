@@ -96,9 +96,9 @@ describe('commande', () => {
     expect(stderr).not.toContain('sk_live_fausse')
   })
 
-  it('option mal écrite → refus, jamais une vraie reprise', () => {
-    const { status, stderr } = lance('sk_test_fausse', '--balnc')
+  it.each([[['--balnc'], '--balnc'], [['clients.csv', '—blanc'], 'Un seul fichier attendu.']])('option mal écrite (%j) → refus, jamais une vraie reprise', (args, dit) => {
+    const { status, stderr } = lance('sk_test_fausse', ...args)
     expect(status).toBe(1)
-    expect(stderr).toContain('--balnc')
+    expect(stderr).toContain(dit)
   })
 })
