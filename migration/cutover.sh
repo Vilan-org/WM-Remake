@@ -7,8 +7,8 @@
 #   bash migration/cutover.sh gel           freeze.sql : droits d'écriture du navigateur retirés, inscriptions, suppressions, confirmations de
 #                                           courriel et nouveaux mots de passe refusés, enchères échues laissées à son régleur, puis ses jobs
 #                                           coupés et ceux en cours attendus, cinq minutes en tout. Fait seulement s'il dit « gel complet ».
-#                                           Refusé ou interrompu, il est inachevé : tout reste fermé, et seuls « gel » relancé, « degel » et
-#                                           « retour » passent
+#                                           Refusé ou interrompu, il est absent, rien n'est fermé, ou inachevé : tout reste fermé, et seuls
+#                                           « gel » relancé, « degel » et « retour » passent
 #   bash migration/cutover.sh corrections   corrections.sql, journalisé dans la base ; refus hors d'un gel ouvert, ou après un rattrapage
 #   bash migration/cutover.sh empreinte <nom>   reconcile.sql dans $OUT/<nom>.json. « avant » est la référence : elle fige les colonnes et ne
 #                                           se prend qu'une fois par gel, quel que soit OUT, base restaurée comprise ; refus sur un gel inachevé
