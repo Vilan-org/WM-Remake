@@ -18,10 +18,17 @@ update wm.config set value = 'true' where key = 'maintenance';
 select cron.unschedule(jobid) from cron.job where jobname like 'wm-%' \g /dev/null
 \endif
 
+\if :wm
+-- Attend les écritures déjà passées par wm.actor, qui a lu wm.config ; les suivantes y liront la maintenance. Rendu aussitôt : une page tient déjà
+-- profiles quand elle attend wm.config, et la suite attend profiles.
+begin;
+lock table wm.config in access exclusive mode;
+commit;
+\endif
+
 begin;
 \if :wm
--- Attend, dans cet ordre, les écritures déjà passées par wm.actor, qui a lu wm.config, puis les règlements, qui ne passent pas par lui.
-lock table wm.config in access exclusive mode;
+-- Puis les règlements, qui ne passent pas par wm.actor.
 lock table public.auctions in exclusive mode;
 
 select format('drop trigger %I on %s', t.tgname, c.oid::regclass) from pg_trigger t join pg_class c on c.oid = t.tgrelid
@@ -68,6 +75,6 @@ delete from wm.auction_escrow where true;
 \endif
 \endif
 -- Un second essai les relève à neuf.
-drop table if exists wm_migration.succes, wm_migration.uniques;
+drop table if exists wm_migration.succes, wm_migration.uniques, wm_migration.choix;
 update wm_migration.gel set retour = now() where true;
 commit;

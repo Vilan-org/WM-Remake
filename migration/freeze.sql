@@ -2,14 +2,16 @@
 -- service_role écrit toujours : l'ancienne app est mise en maintenance de son côté, la nôtre par cutover.sh.
 --   psql "$URL" -XAtq -v mode=on|off -f migration/freeze.sql
 -- on   sauve puis retire les droits, une transaction. Imprime ensuite les enchères échues encore actives, que son régleur doit finir ; s'il n'y en
---      a pas, sauve puis coupe ses jobs. Se relance pendant le gel sans toucher à la sauvegarde ; après un dégel, ouvre un gel neuf.
+--      a pas, sauve puis coupe ses jobs, pas les nôtres. Se relance pendant le gel sans toucher à la sauvegarde ; après un dégel, ouvre un gel
+--      neuf, mais garde le relevé de ses jobs tant que l'étape jobs de cutover.sh ne les lui a pas rendus.
 -- off  une transaction : corrections.sql défait si retour a été joué, fins des enchères repoussées de la durée du gel, droits reposés depuis la
 --      sauvegarde. Sans effet sur un gel déjà clos. Seul endroit qui repousse les fins et rend les droits, au GO comme au NO-GO.
 \set ON_ERROR_STOP on
--- Noms toujours qualifiés dans la sauvegarde.
-select set_config('search_path', '', false), :'mode'::boolean as gel, to_regclass('cron.job') is not null as cron \gset
+select :'mode'::boolean as gel, to_regclass('cron.job') is not null as cron \gset
 begin;
 \if :gel
+-- Noms toujours qualifiés dans la sauvegarde. Pas au dégel : ses triggers, qui partent alors, peuvent compter sur le chemin ordinaire.
+set search_path = '';
 create schema if not exists wm_migration;
 create table if not exists wm_migration.gel (debut timestamptz not null, fin timestamptz, retour timestamptz);
 -- À service_role, un droit donné par le gel et que le dégel retire ; aux autres, un droit retiré et que le dégel rend.
@@ -20,14 +22,14 @@ create table if not exists wm_migration.fins (auction_id uuid not null, avant ti
 lock table wm_migration.gel in share row exclusive mode;
 select not exists (select from wm_migration.gel where fin is null) as neuf \gset
 \if :neuf
-truncate wm_migration.gel, wm_migration.droits, wm_migration.jobs;
+truncate wm_migration.gel, wm_migration.droits, wm_migration.fins;
 insert into wm_migration.gel (debut) values (now());
 -- Celles d'un essai précédent : défaites, ou gardées après un GO. Ce gel n'a pas à y revenir.
 drop table if exists wm_migration.corrections;
 \endif
 
 -- Droits d'écriture tenus en ce moment. Un droit jamais modifié est nul au catalogue : EXECUTE à PUBLIC, pour une fonction. Celles qu'appelle une
--- politique restent permises : sans elles, la lecture échouerait.
+-- politique restent permises : sans elles, la lecture échouerait. Celles que ces fonctions appellent à leur tour ne se voient pas au catalogue.
 create temp view tenus as
 select nature, objet, colonne, case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end as beneficiaire,
   a.privilege_type as privilege, a.is_grantable as transmissible
@@ -90,8 +92,8 @@ select exists (select from public.auctions where status = 'active' and end_at <=
 select id from public.auctions where status = 'active' and end_at <= now() order by id;
 \elif :cron
 begin;
-insert into wm_migration.jobs (jobid, active) select jobid, active from cron.job on conflict do nothing;
-select cron.alter_job(jobid, active := false) from cron.job where active \g /dev/null
+insert into wm_migration.jobs (jobid, active) select jobid, active from cron.job where (jobname like 'wm-%') is not true on conflict do nothing;
+select cron.alter_job(jobid, active := false) from cron.job j join wm_migration.jobs using (jobid) where j.active \g /dev/null
 commit;
 \endif
 \endif

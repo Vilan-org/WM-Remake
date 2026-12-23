@@ -144,8 +144,8 @@ indexes >"$tmp/index.txt"
 bascule 0 wm_avance index
 egal "index : relancée, rien ne change" "" refaits
 
-# Gel : droits, enchères échues, jobs, puis dégel. Trois objets que le miroir n'a pas : une fonction dont dépend une politique, une autre que
-# service_role ne tient que de PUBLIC, une table inconnue ; et un droit de colonne.
+# Gel : droits, enchères échues, jobs, puis dégel. Des objets que le miroir n'a pas : une fonction dont dépend une politique, une autre que
+# service_role ne tient que de PUBLIC, une table inconnue, un droit de colonne, et deux triggers à lui qui nomment leur table sans schéma.
 decor() {  # <base>
   q "$(url "$1")" -f - <<'SQL'
 create function public.visible(uuid) returns boolean language sql stable as 'select true';
@@ -158,6 +158,10 @@ grant update (id) on public.archives to authenticated with grant option;
 grant update (bio) on public.profiles to authenticated;
 create sequence public.numeros;
 grant usage, update on sequence public.numeros to anon;
+create table public.suivi (quand timestamptz);
+create function public.suivre() returns trigger language plpgsql as 'begin insert into suivi values (now()); return null; end';
+create trigger suivre after update on public.auctions for each row when (old.end_at <> new.end_at) execute function public.suivre();
+create trigger suivre after update of status on public.battles for each row execute function public.suivre();
 SQL
 }
 gestes() {  # <base> : le joueur 3 (étoile, étiquette, souhait, sync_profile_packs, lecture), puis service_role (écrit, appelle), code par code
@@ -241,16 +245,15 @@ repris() { depuis "$tmp/sauvegarde.txt" sauvegarde | sed -n '/|public\./p'; }
 egal "gel après un dégel : sauvegarde neuve" $'\ttable|public.archives||anon|TRUNCATE|f\ntable|public.tardive||anon|INSERT|f' repris
 bascule 0 wm_gele degel
 egal "second dégel : droits d'avant ce gel" "" depuis "$tmp/droits.txt" droits wm_gele
-
-# Jobs après un GO : sans pg_cron préchargé, l'étape dit qu'il n'y en a pas ; avec lui (simulé, ses sept jobs posés d'avance), elle les compte.
+egal "second dégel : au journal, les fins de ce gel seulement" t q "$gele" -c "select count(*) > 0 and count(*) = count(distinct auction_id)
+  from wm_migration.fins"
+# Fenêtre abandonnée, deux gels plus tard : ses jobs d'avant le premier, moins celui qu'il a supprimé. Rendus, le gel suivant les relève à neuf.
+q "$gele" -c "select cron.unschedule(jobid) from cron.job where jobname = 'expire-trades'" >/dev/null
 bascule 0 wm_gele jobs
-egal "jobs : sans pg_cron, aucun, et c'est dit" "pg_cron n'est pas préchargé : aucun job posé, rien ne règle les enchères échues" cat "$trace/sortie"
-q "$gele" -c "create schema essai" -c "create function essai.current_setting(text) returns text language sql as \$\$ select 'pg_cron' \$\$" \
-  -c "insert into cron.job (jobname, schedule, command) select 'wm-' || n, '* * * * *', 'select 1' from generate_series(1, 7) n"
-PGOPTIONS="$PGOPTIONS -c search_path=essai,pg_catalog" bascule 0 wm_gele jobs
-q "$gele" -c "update cron.job set active = false where jobname = 'wm-7'"
-PGOPTIONS="$PGOPTIONS -c search_path=essai,pg_catalog" bascule 1 wm_gele jobs
-egal "jobs : refus s'il en manque un" "cutover : refus, 6 jobs « wm-% » actifs sur 7" cat "$trace/sortie"
+egal "jobs après deux gels sans migrations : les siens comme avant" "settle-auctions t, refresh-rarity t" etat_jobs wm_gele
+q "$gele" -c "update cron.job set active = false where jobname = 'refresh-rarity'"
+for etape in gel degel jobs jobs; do bascule 0 wm_gele $etape; done
+egal "jobs rendus : le gel suivant les relève à neuf, une relance ne change rien" "settle-auctions t, refresh-rarity f" etat_jobs wm_gele
 
 # Corrections : les lignes « a_corriger » disparaissent, le journal garde de quoi revenir, une relance ne fait rien. Les points des semaines
 # passées, illisibles eux aussi, n'y entrent pas.
@@ -277,7 +280,8 @@ egal "corrections : plus rien à corriger" "$(<"$sain")" cat "$tmp/wm_essai/cont
 copie wm_valide wm_essai
 batailles() { q "$(url "$1")" -c "select id, status, game_state from public.battles order by id"; }
 batailles wm_valide >"$tmp/batailles.txt"
-for etape in degel gel retour degel; do bascule 0 wm_valide $etape; done
+for etape in degel gel retour degel jobs; do bascule 0 wm_valide $etape; done
+egal "jobs : un second gel, puis un retour, les rendent comme avant le premier" "$siens" etat_jobs wm_valide
 egal "corrections gardées par un premier dégel : le retour d'un essai suivant n'y touche pas" "" \
   depuis "$tmp/batailles.txt" batailles wm_valide
 
@@ -414,17 +418,25 @@ fermee() {  # <base> : notre app refuse la vente et la mise
     egal "$1 : ${geste%%(*} refusé" "Maintenance en cours, reviens dans quelques minutes." erreur "$(url "$1")" -c "select $geste"
   done
 }
-retiens() {  # <base> <n> <table, ou rien> <SQL> : en fond, joue ce SQL et ne le valide qu'une fois n verrous attendus (sur cette table)
-  q "$(url "$1")" -f - >/dev/null <<SQL &
-set statement_timeout = '30s';
-begin;
-$4;
+attends() {  # <n> <table, ou rien> : le SQL qui attend que n verrous soient demandés en vain (sur cette table)
+  cat <<SQL
 do \$\$ begin
   while (select count(*) from pg_locks where not granted and database = (select oid from pg_database where datname = current_database())
-      and ('$3' = '' or relation = to_regclass('$3'))) < $2 loop
+      and ('$2' = '' or relation = to_regclass('$2'))) < $1 loop
     perform pg_sleep(0.05);
   end loop;
 end \$\$;
+SQL
+}
+# <base> <n> <table, ou rien> <SQL> : en fond, joue ce SQL et ne le valide qu'une fois n verrous attendus. Pris dans un interblocage, ce n'est pas
+# lui qui échoue.
+retiens() {
+  q "$(url "$1")" -f - >/dev/null <<SQL &
+set statement_timeout = '30s';
+set deadlock_timeout = '1min';
+begin;
+$4;
+$(attends "$2" "$3")
 commit;
 SQL
   lances+=($!)
@@ -548,7 +560,8 @@ couple() {  # FORME et RESERVE du couple ; ses brouillons dans son dossier
   egal "$joue : rejeu après une mise, deux ventes, une bataille ouverte et un succès réclamé, rien ne change" "" \
     change "$joue" "$trace/etat.txt"
 
-  # Retour après le GO, pendant une vente et un règlement encore ouverts : il les attend, puis plus rien de nous n'écrit.
+  # Retour après le GO, pendant une vente et un règlement encore ouverts, et une page chargée entre-temps : il les attend, puis plus rien de nous
+  # n'écrit.
   q "$base" -c "$ouvre" -c "insert into cron.job (jobname, schedule, command) values ('wm-settle', '10 seconds', 'select 1')" \
     -c "update public.auctions set end_at = now() - interval '1 minute' where id = (select a.id $sans_mise)"
   # Le joueur 3, dont la copie en vente était étiquetée, en vitrine et en avatar, a choisi autre chose depuis.
@@ -561,10 +574,12 @@ couple() {  # FORME et RESERVE du couple ; ses brouillons dans son dossier
   [[ $FORME == supprimee ]] || sorties=false
   soldes "$joue" $en_tete >"$trace/soldes.txt"
   lances=()
-  retiens "$joue" 1 wm.config "select wm.create_auction(user_id, id, 10, 60) from (select id, user_id from $a_vendre and count = 1 order by id limit 1) v"
+  retiens "$joue" 2 wm.config "select wm.create_auction(user_id, id, 10, 60) from (select id, user_id from $a_vendre and count = 1 order by id limit 1) v"
   retiens "$joue" 1 public.auctions "select wm.settle_auction(id) from public.auctions where status = 'active' and end_at <= now()"
+  retiens "$joue" 0 "" "$(attends 1 wm.config) select wm.nav_state(id) from public.profiles limit 1"
   bascule 0 "$joue" retour
   rejoint
+  egal "$joue : retour, passé du premier coup malgré la page" "" cat "$trace/sortie"
   egal "$joue : retour, aucune copie perdue ni double" "" depuis "$trace/copies.txt" copies "$joue" $sorties
   egal "$joue : retour, vente en cours comprise, chaque enchère à sa forme" "0|0|0" hors_forme "$joue"
   egal "$joue : retour, vitrine et avatar choisis depuis gardés" "t|t" q "$base" -c "select user_card_id = md5('copie:2')::uuid,
@@ -625,6 +640,66 @@ for FORME in supprimee marquee; do
   egal "$FORME : même schéma, « index » joué d'avance ou non" "" depuis "$tmp/schema.txt" schema "suite_${FORME}_blocage"
 done
 
+# Jobs après un GO : sans pg_cron préchargé, l'étape dit qu'il n'y en a pas ; avec lui (simulé), elle joue nos 9*.sql et compte leurs sept jobs.
+# Un gel remis avant un retour n'y touche pas, et ne prend pas les siens, coupés, pour leur état d'origine.
+reprise wm_jobs suite_marquee_blocage
+bascule 0 wm_jobs degel
+bascule 0 wm_jobs jobs
+egal "jobs : sans pg_cron, aucun, et c'est dit" "pg_cron n'est pas préchargé : aucun job posé, rien ne règle les enchères échues" cat "$trace/sortie"
+q "$(url wm_jobs)" -f - <<'SQL'
+create schema essai;
+create function essai.current_setting(text) returns text language sql as $$ select 'pg_cron, pg_net' $$;
+create view essai.pg_available_extensions as select 'pg_cron' as name;
+insert into pg_extension (oid, extname, extowner, extnamespace, extrelocatable, extversion)
+select 90000 + n, nom, 10, 'cron'::regnamespace, false, '0' from unnest(array['pg_cron', 'pg_net']) with ordinality e (nom, n);
+SQL
+nos="wm-settle t, wm-wishlist-alerts t, wm-purge t, wm-cron-history t, wm-trade-expire t, wm-push-wake t, wm-battle-expire t"
+PGOPTIONS="$PGOPTIONS -c search_path=essai,pg_catalog" bascule 0 wm_jobs jobs
+egal "jobs : nos sept posés, les siens restent coupés" "$coupes, $nos" etat_jobs wm_jobs
+bascule 0 wm_jobs gel
+egal "gel après un GO : nos jobs tournent toujours" "$coupes, $nos" etat_jobs wm_jobs
+bascule 0 wm_jobs degel
+q "$(url wm_jobs)" -c "update cron.job set active = false where jobname = 'wm-purge'"
+PGOPTIONS="$PGOPTIONS -c search_path=essai,pg_catalog" bascule 1 wm_jobs jobs
+egal "jobs : refus s'il en manque un" "cutover : refus, 6 jobs « wm-% » actifs sur 7" cat "$trace/sortie"
+for etape in gel retour degel jobs; do bascule 0 wm_jobs $etape; done
+egal "jobs : après un GO, un gel et un retour, les siens comme avant" "$siens" etat_jobs wm_jobs
+
+# Un dégel avant le premier rattrapage, ou après un retour : le navigateur écrit de nouveau, plus rien ne passe sans un gel.
+for cas in "migrations prete" "migrations joue" "rattrapage migree"; do
+  etape="${cas% *}"
+  reprise wm_altere "${cas#* }_marquee_blocage"
+  bascule 0 wm_altere gel
+  bascule 0 wm_altere degel
+  etat wm_altere >"$trace/etat.txt"
+  bascule 1 wm_altere "$etape"
+  egal "$etape : refus, gel clos trop tôt (${cas#* })" "cutover : refus, gel clos avant le premier rattrapage" cat "$trace/sortie"
+  egal "$etape : refus, gel clos trop tôt (${cas#* }), rien d'écrit" "" change wm_altere "$trace/etat.txt"
+done
+bascule 1 wm_altere jobs
+egal "jobs : refus entre migrations et rattrapage" "cutover : refus, migrations sans rattrapage : retour d'abord" cat "$trace/sortie"
+
+# Les choix du premier rattrapage tiennent jusqu'au retour.
+reprise wm_altere suite_marquee_blocage
+etat wm_altere >"$trace/etat.txt"
+for autre in FORME=supprimee RESERVE=debit MARQUE=starred; do
+  for etape in rattrapage retour; do
+    (export "${autre?}"; bascule 1 wm_altere $etape)
+    voulus="$(export "${autre?}"; echo "$FORME $RESERVE$([[ $FORME == supprimee ]] || echo " $MARQUE")")"
+    egal "$etape : refus, $autre après un rattrapage en marquee blocage" \
+      "cutover : refus, le premier rattrapage a été fait avec « marquee blocage en_vente », pas « $voulus »" cat "$trace/sortie"
+  done
+done
+egal "autres choix refusés : rien d'écrit" "" change wm_altere "$trace/etat.txt"
+
+# Retour pris dans un interblocage avec une lecture : rejoué, il passe.
+lances=()
+retiens wm_altere 0 "" "lock table public.profiles in access share mode; $(attends 1 public.profiles) select from public.auctions for share"
+bascule 0 wm_altere retour
+rejoint
+egal "retour : un interblocage, puis il passe" "deadlock detected" sed -n 's/.*ERROR:  //p' "$trace/sortie"
+egal "retour après un interblocage : chaque enchère à sa forme" "0|0|0" hors_forme wm_altere
+
 # Après le GO, une copie d'une pile mise en vente : son enchère garde l'identifiant de la pile, le contrôle n'y trouve rien à redire.
 copie wm_altere suite_marquee_blocage
 q "$(url wm_altere)" -f - >/dev/null <<'SQL'
@@ -634,7 +709,7 @@ select wm.set_human_verified(:'vendeur');
 select wm.create_auction(:'vendeur', :'pile', 10, 60);
 SQL
 bascule 0 wm_altere controle
-egal "contrôle après le GO : une copie d'une pile en vente ne compte pas" "$(<"$sain")" cat "$tmp/wm_altere/controle.txt"
+egal "contrôle après le GO : une copie d'une pile en vente ne compte pas" "$(<"$sain")" sed '/^trigger_sans_chemin|/d' "$tmp/wm_altere/controle.txt"
 
 # Interrompue après 1900, puis relancée : la deuxième fonction de 1910 échoue cinq fois, trois au premier passage, deux au second. Tant que la
 # dernière « migrations » n'a pas fini, un rejeu compris, ni rattrapage ni verdict.

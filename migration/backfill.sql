@@ -2,7 +2,7 @@
 -- et le doit si les migrations sont rejouées (2050 remet nos succès) : chaque ligne n'agit que là où sa trace manque, tirage et réglages au
 -- premier passage seulement. Un succès qu'une migration future ajouterait serait retiré par ce rejeu : lui donner d'abord sa ligne dans
 -- wm_migration.succes.
---   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v marque=<colonne de user_cards>] -f migration/backfill.sql
+--   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage -v marque=<colonne de user_cards, vide en supprimee> -f migration/backfill.sql
 -- Déjà faits par les migrations : wm.user_rarity_counts (1300), wm.guild_member_scores (2480). wm.rebuild_draw_pool (1200), que son commentaire
 -- réserve au catalogue d'essai et promet de retirer, sert aussi ici. Comptes Auth sans profil : à la main, après le GO.
 \set ON_ERROR_STOP on
@@ -77,4 +77,7 @@ update wm.config set value = 'true' where key in ('catalog_frozen', 'catalog_sta
 -- Posée par « migrations » (cutover.sh) : à partir d'ici, notre app trouve le grand livre et le séquestre en place.
 update wm.config set value = 'false' where key = 'maintenance';
 \endif
+-- Lu par cutover.sh : ce rattrapage a eu lieu, et ce que retour aura à défaire. Il retire la table.
+create table if not exists wm_migration.choix as select :'forme' as forme, :'reserve' as reserve,
+  case :'forme' when 'marquee' then :'marque' end as marque;
 commit;
