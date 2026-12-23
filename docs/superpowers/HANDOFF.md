@@ -4,6 +4,25 @@
 
 ## Où on en est (2026-12-23)
 
+- **M7, kit de migration et parité, construit sur la branche `claude/clever-cannon-59x0dj`, pas encore livré** : plan `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, Tasks 1 à 14 relues une à une, revue finale et sa vague de correction. Les neuf décisions du plan sont prises avec leurs défauts. Reste la Task 15 : `deploy-m7.sql` par l'utilisateur, la fusion sur son ordre, puis l'étape humaine 24.
+  - Livré :
+    - une migration, `2540` (débit par joueur sur Checkout et le Portail, compteur « Mes enchères », invitations de guilde répétées, `check_invariants`), sans table, ni colonne, ni job neufs ;
+    - côté app : le lien « Mot de passe oublié ? » s'ouvre sur tout appareil (gabarit `recovery.html` à recoller **après** le déploiement), l'état des notifications après un changement de clé, le repère « Nouveau message » ;
+    - le kit de bascule, `migration/` : `RUNBOOK.md` à lire en premier, `cutover.sh <étape>` pour chaque commande, `rehearse.sh` (`npm run test:migration`, job `migration` de la CI) qui répète les options A et B sur une base simulée, `smoke.ts` et `stripe-backfill.ts` ;
+    - la parité : `docs/parity.md` (généré), `parity/allowed-diffs.ts` (écarts admis), `npm run parity` (comparateur) ;
+    - `scripts/make-deploy.sh` et `scripts/rehearse-deploy.sh`, qui génèrent et répètent tout `deploy-*.sql`.
+  - Critères de D:1086 :
+
+    | Critère | État |
+    |---|---|
+    | Couverture du recap à 100 % | tenu : `coverage:recap` 90/90, et une spec sans cas ne compte plus |
+    | Suite complète sur la nouvelle app | tenu : durées et runs dans `docs/verifications.md`, « M7 » |
+    | Pages publiques, l'ancien contre le nouveau | **ouvert** : l'outil est écrit et répété sur notre app, aucune requête n'est partie vers l'original (décision 6 du plan) ; la matrice dit « 0 comparée à l'original » |
+    | Répétitions A et B sur synthétique : rapprochement identique, 0 violation, durée mesurée | tenu, sur des données simulées et hors hébergement : cela ne donne pas la durée de la vraie fenêtre |
+    | Répétition sur le DUMP-S dès réception | **ouvert** : pas de dump ; la procédure est écrite (`migration/RUNBOOK.md`, « À réception du DUMP-S ») |
+
+  - Ce qui attend l'exploitant (dump, corps de sa fonction de mise, accord écrit, accès à ses réglages, export Stripe) : section du même nom du plan.
+
 - **M6c, interface « jeu », publié sur la démo** (2026-12-23) : `deploy-m6c.sql` lancé par l'utilisateur, fusion bbec190 dans `develop`, contrôles dans `docs/verifications.md` (« M6c — livraison »). Reste l'essai à la main (étape humaine 22, points 2, 3 et 5). Plan `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`, Tasks 1 à 27, 27b, 29a et 29b, chacune avec sa revue. Revue finale de la branche et sa vague de correction faites.
   - Livré :
     - toute l'interface au dessin des maquettes : coquille en familles et compteurs, révélation en 3D à aura « brume », tous les écrans du jeu et les pages publiques ; le système est décrit dans `docs/DESIGN.md`, ses écarts avec l'original (E1 à E19, V11) dans `parity/allowed-diffs.ts` et ses ajouts dans `docs/suivi.md` ;
@@ -269,7 +288,7 @@
   - `health.yml` (une fois par jour, planifié à 6 h 17 UTC) n'échoue que si la plus vieille ligne de l'outbox attend depuis plus de 120 s au moment du contrôle (`push_lag_s`, nul sur une outbox vide), par exemple le push d'un job sans trafic depuis : il ne signale pas l'arrêt lui-même.
 - **Job qui ne tourne pas** : après un déploiement qui pose un job, relire `cron.job_run_details` au bout d'une minute ; sans run, `select cron.alter_job(jobid, active := true) from cron.job where jobname = '<job>'`. Au M4b, `wm-push-wake` n'a tourné qu'après ce réveil (3 min 23 s sans run : l'ordonnanceur de pg_cron 1.6.4 n'avait pas relu `cron.job` après le `DO` de `9020`). Le Step 6 du prochain déploiement le vérifie.
 - **Rotation des clés VAPID** : tous les abonnements tombent. Les services de push répondent 401 ou 403, comptés `failed` et jamais `push_gone` : les lignes restent. Les retirer : `delete from public.push_subscriptions where true` (SQL Editor : le MCP demande une confirmation pour un `DELETE`). Depuis le M7, `/settings` compare la clé de l'abonnement du navigateur à celle du serveur (`pushState`, `lib/push-browser.ts`) : lié à l'ancienne, il n'est plus renvoyé, et la section dit « Désactivées ». Pour recevoir de nouveau des push, chaque joueur clique « Activer sur cet appareil », qui retire l'ancien abonnement puis en crée un neuf ; rien ne le lui signale ailleurs que sur `/settings`.
-- **`net` absent après le SQL Editor** : relancer tout `deploy-m4b.sql`, puis `deploy-m4b2.sql`, puis `deploy-m5a.sql`, puis `1960`, puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql` (le premier remet le `wm.chat_send` de `1820`, que `1860` remplace, le `wm.health` de `1840`, que `1940` remplace, et le `wm.trade_move` de `1800`, que `2020` remplace ; voir la règle de relance dans « Exploitation des batailles »), plutôt que `9020` seul, qui n'écrit pas sa ligne d'historique.
+- **`net` absent après le SQL Editor** : relancer tout `deploy-m4b.sql`, puis `deploy-m4b2.sql`, puis `deploy-m5a.sql`, puis `1960`, puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql`, puis `deploy-m7.sql` (le premier remet le `wm.chat_send` de `1820`, que `1860` remplace, le `wm.health` de `1840`, que `1940` remplace, et le `wm.trade_move` de `1800`, que `2020` remplace ; voir la règle de relance dans « Exploitation des batailles »), plutôt que `9020` seul, qui n'écrit pas sa ligne d'historique.
 - **Journaux** : Vercel Hobby garde les journaux d'exécution 1 h, et `net._http_response` ne garde ses lignes que 6 h. Un push manqué s'examine donc en direct, par la ligne `{"push":{"claimed":…,"sent":…,"gone":…,"failed":…}}` de `after()` ou de `/api/cron/push`.
 - **Essai sur un vrai navigateur** : avec deux navigateurs, ou une fenêtre privée pour l'autre compte. « Se déconnecter » désabonne le navigateur et supprime sa ligne (B18), si bien qu'un essai dans le même navigateur n'envoie rien. Un correspondant dont la `chat_message` non lue a moins de 10 minutes ne donne ni notification neuve ni push (M4b-4, `1860`) : lire la cloche d'abord. Sur macOS, le mode Ne pas déranger envoie la notification au Centre de notifications, sans bannière.
 - `maintenance = true` (`wm.config`) n'arrête ni le drain ni le réveil (M4b-22). Sans `VAPID_PRIVATE` ou `VAPID_SUBJECT` valides, le push est coupé : le drain ne réserve rien et `/api/cron/push` répond 503 `push_disabled` (M4b-16).
@@ -277,7 +296,7 @@
 ## Exploitation des batailles
 
 - **Arrêt d'urgence du job d'inactivité**, par le MCP : `select cron.alter_job(jobid, active := false) from cron.job where jobname = 'wm-battle-expire'`. Reprise avec `active := true`. Le job tourne à :04, :19, :34 et :49 (`select wm.expire_battles(500)`) et ne fait rien pendant `maintenance` (M5a-12). Sans lui, une bataille inactive depuis plus de 48 h reste ouverte jusqu'à un abandon ou la reprise.
-- **Job absent après le SQL Editor** : relancer tout `deploy-m5a.sql`, qui est idempotent, puis `1960`, puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql` (sinon `deploy-m5a.sql` ramène le `battle_finish` de `1930` et le `check_invariants` de `1900` : voir la règle de relance ci-dessous) ; jamais `9030` seul, qui n'écrit pas sa ligne d'historique. Après un déploiement qui pose le job, un `cron.alter_job(jobid, active := true)` d'office, puis un run `succeeded` au créneau suivant dans `cron.job_run_details` (M5a-18 ; au M5a : jobid 7, run à 09:34:00 UTC le 2026-10-30).
+- **Job absent après le SQL Editor** : relancer tout `deploy-m5a.sql`, qui est idempotent, puis `1960`, puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql`, puis `deploy-m7.sql` (sinon `deploy-m5a.sql` ramène le `battle_finish` de `1930` et le `check_invariants` de `1900` : voir la règle de relance ci-dessous) ; jamais `9030` seul, qui n'écrit pas sa ligne d'historique. Après un déploiement qui pose le job, un `cron.alter_job(jobid, active := true)` d'office, puis un run `succeeded` au créneau suivant dans `cron.job_run_details` (M5a-18 ; au M5a : jobid 7, run à 09:34:00 UTC le 2026-10-30).
 - **Arrêt de la génération** : désactiver `quiz-bank.yml` dans l'onglet Actions (« Disable workflow »), ou révoquer la clé sur admin.mistral.ai. Les batailles restent jouables : `quiz_ensure` crée une banque de modèles pour toute carte sans banque.
 - **Effacer une banque** (SQL Editor : le MCP demande une confirmation pour un `DELETE`) : `delete from wm.card_quizzes where card_id = '<id>'` ; elle sera régénérée au prochain run. Pour l'exclure de la génération : `insert into wm.quiz_queue (card_id, priority, attempts) values ('<id>', 0, 3) on conflict (card_id) do update set attempts = 3` (`quiz_next` ne propose que `attempts < 3`, et sa remise en file `on conflict do nothing` la laisse alors dehors).
 - **Fuite de la clé `quiz_bank`** : la supprimer dans Supabase (Settings → API Keys → Secret keys), puis en créer une autre et la reposer en secret GitHub `SUPABASE_SECRET_KEY`. La clé de Vercel n'est pas touchée (M5a-4).
@@ -285,7 +304,8 @@
 - **`{"fatal":"store"}` ou `{"fatal":"env"}`** : vérifier d'abord le secret `SUPABASE_SECRET_KEY`, puis les journaux PostgREST du projet. Un `57014` sur `wm.quiz_next` est le délai de `authenticator` (8 s) : la remise en file parcourt tout le catalogue, de 3 à 8 s au premier appel d'une connexion neuve ; `1960` porte le délai de cette seule fonction à 60 s. Il n'y a plus de `{"fatal":"extracts"}` depuis la vague finale.
 - **Wikimédia en échec** : il n'arrête plus le run ; la carte passe sur son résumé, comptée dans `fallback` ; un résumé trop court la laisse en file, sans `quiz_fail` (M5b-16). Un blocage durable de Wikimédia donne des banques `llm` bâties sur le seul résumé : à surveiller, un `fallback` élevé dans le résumé du run.
 - **Santé** : `wm.health() -> 'quiz'` = `{queued, oldest_s}`, sans assertion dans `health.yml` (M5a-14). `oldest_s` compte aussi les cartes repoussées par `quiz_fail` (`next_try_at` futur) : à lire avant toute alerte sur cette valeur.
-- **Règle de relance des `deploy-*.sql`** : un `deploy-*.sql` relancé est toujours suivi de tous les déploiements plus récents, dans l'ordre, jusqu'à `deploy-m5a.sql`, puis `1960` (le fichier `supabase/migrations/1960_wm_quiz_next_timeout.sql` tel quel), puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql`. Qui ramène quoi :
+- **Règle de relance des `deploy-*.sql`** : un `deploy-*.sql` relancé est toujours suivi de tous les déploiements plus récents, dans l'ordre, jusqu'à `deploy-m5a.sql`, puis `1960` (le fichier `supabase/migrations/1960_wm_quiz_next_timeout.sql` tel quel), puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql`, puis `deploy-m7.sql`. Qui ramène quoi :
+  - `deploy-m6c.sql` : la `wm.market_mine_lists` de `2460` et la `wm.check_invariants` de `2500` ;
   - `deploy-m6b.sql` : la `wm.shop_state` de `2300` (sans `nav` : plus de compteurs, ni de pseudo au pied de la barre latérale), la `wm.grace_status` de `2300`, et de `2320` `wm.check_invariants`, `wm.staff_dashboard` et `wm.account_export` (l'export perd les données du M6c) ; les tables et les triggers du M6c survivent ;
   - `deploy-m6a.sql` : les trois fonctions que `2320` redéfinit, dans leur version d'avant le M6b : `wm.check_invariants` de `2250` (sans `stripe_purchase` ni `stripe_pro`), `wm.account_export` de `2260` (sans paiements) et `wm.staff_dashboard` de `2240` (sans les clés Stripe) ; les tables Stripe, le trigger `deleted_accounts_stripe_pending` et `wm.stripe_apply` survivent ;
   - `deploy-m5b.sql` : le `wm.check_invariants` de `2000` (sans `pool_removed` ni `deleted_account`) ;
@@ -352,52 +372,57 @@ Le M6b n'ajoute aucun job pg_cron. Tout l'état Stripe vit dans `wm` (jamais exp
 - **Ne jamais supprimer au Dashboard un Customer lié à un joueur** : le lien `wm.stripe_customers` n'est jamais défait par le code, Checkout et Portail répondent alors 502 `stripe_unavailable` pour ce joueur et il n'existe aucun outil de réparation. Un Customer sans joueur (créé à la main) peut être supprimé.
 - **Horloges de test** (`scripts/stripe-clock.mjs`, sur le poste de l'utilisateur, jamais en CI ni sur Vercel ; Node 22.22 ou plus) : `STRIPE_SECRET_KEY=sk_test_… STRIPE_PRICE_PRO_MONTHLY=price_… node scripts/stripe-clock.mjs <commande>` ; commandes `prices` (avec aussi `STRIPE_PRICE_WB_2500`), `start --uid <uuid>`, `advance --clock <id> --days <n>`, `fail --clock <id>`, `cancel --clock <id>`, `delete --clock <id>`. Le script refuse toute clé hors `sk_test_` et `rk_test_`, n'imprime que des ids, des statuts et des dates, crée son propre Customer (`metadata.uid`) que `stripe_apply` relie au joueur au premier événement. **Chaque horloge a son propre compte de démo jetable** (le Portail ouvre le Customer relié ; un compte qui a déjà des achats ou un abonnement fausse la lecture) ; `delete` à la fin. Le chemin à vraie clé du script n'a jamais tourné avant la recette.
 - **Prérequis du live** (D:24 ; aujourd'hui rien de ceci n'est fait, et le code l'interdit exprès en deux endroits) : `stripeClient` (`lib/stripe.ts`) refuse toute clé hors `sk_test_` et `rk_test_` (503 `stripe_disabled`), **et** `wm.stripe_apply` classe `ignored` tout événement `livemode` : passer en live demande de lever **les deux** volontairement, sinon une clé live prendrait de l'argent sans rien créditer. En plus : nouveaux Prices live, nouvel endpoint et nouveau secret de webhook, nouvelles clés, Stripe Tax et TVA, relecture juridique de `/terms` et `/privacy` (étape humaine 16), et la liste de redirection de `lib/shop.ts` (`STRIPE_HOSTS`) si le compte adopte un domaine personnalisé.
-- **Limites connues, à reprendre au M7** (`docs/suivi.md`) :
-  - aucune limite de débit par joueur sur `POST /api/stripe/checkout` et `/portal` : la limite de requêtes de Stripe est partagée par tout le compte, un joueur peut l'épuiser pour les autres (aucun crédit perdu) ;
+- **Limites connues** (`docs/suivi.md`) :
   - le statut d'un litige n'est pas rafraîchi : `charge.dispute.updated` est ignoré (seuls `created` et `closed` sont lus) ;
   - un `invoice.paid` ou `invoice.payment_failed` reçu avant la ligne de son abonnement n'a aucun effet (ni état de facture, ni notification d'échec de paiement) ; Pro et le statut viennent des événements d'abonnement, qui corrigent l'état au suivant ;
   - le solde de l'en-tête affiche un tiret après une relecture ratée (aucun nombre périmé pour de l'argent), alors que les autres composants (stock de paquets, « Comment ça marche ? », section « Abonnement ») gardent l'ancienne valeur ;
   - un Customer supprimé au Dashboard n'est jamais délié ; deux onglets de Checkout Pro ouverts avant tout paiement peuvent créer deux abonnements (G41 : le second se résilie au Portail).
-- **À trier à la vague de flakes du M7** : `e2e/dms.spec.ts:364` (une lecture encore en vol quand un fil est masqué) a échoué une fois au point de contrôle de la Task 8, vert trois fois de suite à part et sur le passage complet final ; code des messages privés non touché par le M6b.
 - **Faits Stripe à confirmer par l'utilisateur sur docs.stripe.com** (documentation injoignable depuis la session de construction ; étape humaine 21) : la carte de test de litige, `pm_card_chargeCustomerFail` (attacher puis échouer au débit), le code d'erreur renvoyé pour la résiliation d'un abonnement déjà résilié, le lien de connexion du Portail et la résiliation en fin de période.
 
 ## Exploitation du M6c
 
-Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.config` : `daily_quests` (objectifs du jour, `2440`), `rate_limits` (contact et changement d'adresse, `2490`), `pack_cap_default` (réserve dite par les pages publiques, à garder égale au défaut de `profiles.pack_cap`, `2510`).
+Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.config` : `daily_quests` (objectifs du jour, `2440`), `rate_limits` (contact et changement d'adresse, `2490` ; Checkout et Portail Stripe, `2540`), `pack_cap_default` (réserve dite par les pages publiques, à garder égale au défaut de `profiles.pack_cap`, `2510`).
 
-- **`deploy-m6c.sql`** (non versionné, dans `.superpowers/sdd/2026-12-06-m6c-interface-jeu/`) : `begin`, `set local lock_timeout = '5s'`, `2400` à `2520` par pas de 10, puis `2530`, chacune entre `-- ===== nom.sql =====`, une ligne d'historique par migration (`20261206010001` à `20261206010014`, `created_by = 'sql-editor'`, `on conflict (version) do nothing`), `notify pgrst, 'reload schema'`, `commit` ; tout ou rien, relançable tel quel. Une expiration de verrou annule tout : on relance le fichier entier. **Toujours le dernier de la chaîne.**
+- **`deploy-m6c.sql`** (non versionné, dans `.superpowers/sdd/2026-12-06-m6c-interface-jeu/`) : `begin`, `set local lock_timeout = '5s'`, `2400` à `2520` par pas de 10, puis `2530`, chacune entre `-- ===== nom.sql =====`, une ligne d'historique par migration (`20261206010001` à `20261206010014`, `created_by = 'sql-editor'`, `on conflict (version) do nothing`), `notify pgrst, 'reload schema'`, `commit` ; tout ou rien, relançable tel quel. Une expiration de verrou annule tout : on relance le fichier entier.
 - **`make-deploy-m6c.sh`** le génère : `bash make-deploy-m6c.sh 2520_wm_signup_password 2530_wm_recent_day` (les premières sont dans sa liste). Il refuse un ordre non lexical (règle R-num), une liste différente des migrations que la branche ajoute à `develop`, une migration déjà livrée modifiée, une migration qui diffère de `HEAD`, et toute commande interdite dans une transaction. `rehearse-m6c.sh` le répète sur une base de `develop` : deux passes, historique, les tests SQL de la branche (jusqu'à `53`), empreintes de toutes les fonctions `wm` égales à celles d'une base neuve, invariants vides. **À régénérer et à répéter après toute retouche d'une migration.**
 - **Base d'abord, application juste après.** `lib/access.ts` appelle `wm.access_seen` (`2500`) à chaque lecture connectée, et la coquille lit `nav` : sans la base, l'application neuve répond 500 à tout joueur connecté. Dans l'autre sens, l'ancienne application reste utilisable sur la base neuve (vérifié le 2026-12-23 en la faisant tourner dessus), sauf l'inscription : un compte créé dans l'intervalle doit choisir son mot de passe par « Mot de passe oublié ? ». Seul autre écart, d'affichage : le compte de la vue « Liste de souhaits » de `/global-collection`. L'intervalle doit donc rester de quelques minutes. `2520` ne touche aucun compte déjà confirmé (décidé, étape humaine 22, point 1).
-- **Une migration rejouée seule ramène une ancienne version**, sans erreur visible. Le remède est toujours le même : relancer tout `deploy-m6c.sql` (pour une migration d'avant le M6c, d'abord celles qui la remplacent, « Règle de relance » plus haut). Ce que chacune ramène, relevé par script sur les migrations le 2026-12-23 :
+- **Une migration rejouée seule ramène une ancienne version**, sans erreur visible. Le remède est toujours le même : relancer tout `deploy-m6c.sql`, puis `deploy-m7.sql` (pour une migration d'avant le M6c, d'abord celles qui la remplacent, « Règle de relance » plus haut). Ce que chacune ramène, relevé par script sur les migrations le 2026-12-23, `2540` comprise :
 
   | Rejouée seule | Ramène l'ancienne version de |
   |---|---|
-  | `2300` | `shop_state` (sans `nav` : ni compteurs, ni pseudo dans la coquille), `grace_status` |
+  | `2300` | `shop_state` (sans `nav` : ni compteurs, ni pseudo dans la coquille), `grace_status`, `stripe_checkout_prepare`, `stripe_portal_prepare` (sans limite de débit) |
   | `2320` | `check_invariants`, `staff_dashboard`, `account_export` |
   | `2400` | `nav_state` (sans `counts.collection`), `shop_state` |
   | `2420` | `draw_cards` (sans objectifs du jour), `shop_state`, `check_invariants`, `account_export` |
   | `2430` | `battle_finish` (sans objectifs du jour) |
   | `2440` | `check_invariants`, `account_export` |
+  | `2460` | `market_mine_lists` |
   | `2470` | `guild_board_me` |
   | `2480` | `profile_get`, `friendship_json`, `guild_get`, `guild_members`, `check_invariants`, `account_export` |
   | `2490` | `get_prefs`, `set_pref`, `profile_get`, `check_invariants` |
-  | `2500` | `profile_get` (l'heure des succès d'un autre joueur) |
+  | `2500` | `profile_get` (l'heure des succès d'un autre joueur), `check_invariants` |
   | `1100` | `get_prefs` |
   | `1200`, `1500` | `draw_cards` |
   | `1520`, `1600`, `1640` | `cards_list` ; `auction_json`, `notification_data` ; `market_mine_lists`, `auction_detail`, `card_sales_summary` |
   | `1700`, `1710`, `1740` | `trade_json` ; `friendship_json` ; `trade_detail`, `notifications_list` |
   | `1810`, `1820` | `profile_json`, `profile_get` ; `chat_conversations` |
   | `1920`, `1930`, `1940`, `2040` | les fonctions de bataille et `battle_finish` |
-  | `2000`, `2010`, `2050`, `2060` | `guild_score_add` ; `guild_get`, `guild_members` ; `achievements_check` ; les classements |
+  | `2000`, `2010`, `2050`, `2060` | `guild_score_add` ; `guild_get`, `guild_members`, `guild_invite` ; `achievements_check` ; les classements |
   | `2240`, `2260` | `staff_dashboard` ; `account_export` |
   | `1000`, `1300`, `1600`, `1700`, `1900`, `2000`, `2250` | en plus, `check_invariants` |
 
-  `2410`, `2450`, `2460`, `2510`, `2520` et `2530` ne ramènent rien.
+  `2410`, `2450`, `2510`, `2520`, `2530` et `2540` ne ramènent rien.
 
-## Étape suivante : essai du M6c, puis M7
+## Exploitation du M7
+
+- **`deploy-m7.sql`** (non versionné) : la seule migration `2540`, une ligne d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `scripts/make-deploy.sh` contre `origin/develop`, répété par `scripts/rehearse-deploy.sh`.
+- **Base d'abord, application ensuite, gabarit `recovery.html` en dernier** (étape humaine 24).
+- **Bascule** : tout est dans `migration/RUNBOOK.md`. Le kit ne se lance jamais sur la démo.
+
+## Étape suivante : essai du M6c, puis livraison du M7
 
 1. Étape humaine 22, points 2, 3 et 5 : gabarits de courriel confirmés, puis essai à la main sur la démo ; consigner le résultat dans `docs/verifications.md` (« M6c — livraison »).
-2. M7 (kit de migration et parité) : plan écrit et relu, `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, 15 tâches. **Rien n'est construit : la construction attend l'accord de l'utilisateur**, à qui ses neuf décisions ont été montrées avec leurs défauts.
+2. Livraison du M7 (Task 15 du plan) : `deploy-m7.sql` au SQL Editor par l'utilisateur, fusion dans `develop` sur son ordre, puis étape humaine 24 et `migration/smoke.ts` une fois contre la démo, avec deux comptes d'essai amis : c'est la seule preuve du lien d'administration sur un GoTrue hébergé.
 3. La recette du M6b (`docs/recette-m6b.md`) reste à consigner avant de clore la ligne M6 de D:1085.
 
 ### Livraison du M6b (faite ; gardée pour sa recette)

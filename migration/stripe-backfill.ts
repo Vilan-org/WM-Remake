@@ -5,7 +5,7 @@
 // wm.stripe_apply le retire à qui a un ancien abonnement.
 // clients.csv : une ligne « client,uid » par client Stripe, fournie par l'exploitant ; sert quand l'abonnement ne porte pas metadata.uid.
 // À vérifier avant la reprise : un abonnement que notre base connaît y garde son joueur, et une ligne corrigée ensuite ne le déplace pas.
-// --blanc ne le voit pas ; la reprise nomme alors l'abonnement et sort en 1 : le joueur se corrige en base.
+// --blanc ne le voit pas ; la reprise nomme alors l'abonnement et sort en 1, sauf s'il est terminé : le joueur se corrige en base.
 // Limites : clé de test seulement, et wm.stripe_apply ignore tout objet livemode (D:104). Après « degel » : elle répond 503 en maintenance.
 // Interrompue, elle se relance.
 import { createHash } from 'node:crypto'

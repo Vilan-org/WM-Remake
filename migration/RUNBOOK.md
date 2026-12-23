@@ -113,7 +113,7 @@ En B, d'abord `export DATABASE_URL="$SOURCE"` : tout se joue sur la **source**, 
 |---|---|---|---|
 | `bash migration/cutover.sh retour` : séquestre rendu, son trigger de profils remis, notre app en maintenance | opérateur | — | Après trois essais, notre app est déjà en maintenance : attendre la fin de l'action en cours, relancer |
 | `bash migration/cutover.sh empreinte retour`, si `avant.json` existe : 0 écart. Après la fumée, seulement les lignes de ses deux comptes et la masse, que sa défausse augmente | opérateur | — | Ne pas rouvrir avant d'avoir expliqué chaque ligne |
-| `bash migration/cutover.sh degel` | opérateur | — | Refusé avant `retour`, sauf si `verdict` avait dit `GO` : tenir l'ordre. Sinon, comme au GO |
+| `bash migration/cutover.sh degel` | opérateur | — | Refusé avant `retour` après un rattrapage sans `GO`, mais pas avant tout rattrapage, ni sur la source en B : tenir l'ordre, un gel clos ne rend plus les batailles annulées par `corrections`. Sinon, comme au GO |
 | `bash migration/cutover.sh jobs` : les siens, tels qu'avant le gel | opérateur | — | — |
 | Rouvrir l'ancienne app et les inscriptions ; rallumer son régleur s'il n'est pas dans pg_cron | exploitant | — | — |
 
@@ -122,6 +122,14 @@ En B, d'abord `export DATABASE_URL="$SOURCE"` : tout se joue sur la **source**, 
 ### 8. Retour après le GO, deux heures au plus
 
 Au-delà, on corrige vers l'avant. L'ancienne app reste en maintenance jusqu'à la dernière ligne.
+
+**En B**, trois gestes d'abord, sur la base neuve, que `retour` ne ferme pas :
+
+1. y poser `wm.config.maintenance` (« Rejouer les migrations ») ;
+2. y retirer nos jobs, que la maintenance n'arrête pas tous : `select cron.unschedule(jobname) from cron.job where jobname like 'wm-%'` ;
+3. exporter son grand livre (`wm.wb_ledger`) dans `$OUT` : la source n'a pas nos écritures, elles se rejouent à la main.
+
+Puis `export DATABASE_URL="$SOURCE"` : tout le tableau se joue sur la source, où le gel est encore ouvert. `degel` y agit, et la commande sous le tableau n'y change rien.
 
 | Étape | Qui | Durée | Si ça échoue |
 |---|---|---|---|
@@ -139,8 +147,6 @@ select format('grant execute on routine %s to %s', objet, beneficiaire) from wm_
 where nature = 'routine' and beneficiaire <> 'service_role' \gexec
 SQL
 ```
-
-**En B**, `retour` ne ferme pas notre app, qui écrit dans la base neuve : y poser d'abord `wm.config.maintenance` (« Rejouer les migrations »), puis `export DATABASE_URL="$SOURCE"`. Tout le tableau se joue sur la source, où le gel est encore ouvert : `degel` y agit, et la commande ci-dessus n'y change rien. La source n'a pas nos écritures : les exporter du grand livre (`wm.wb_ledger`) de la base neuve et les rejouer à la main.
 
 ### 9. Après
 
