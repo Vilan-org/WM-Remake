@@ -19,7 +19,7 @@ export function VerifyEmail() {
   if (!email) {
     return (
       <>
-        <p className={TEXT}>On ne retrouve pas l&apos;adresse à vérifier. Connecte-toi pour recevoir un nouveau code, ou crée ton compte.</p>
+        <p className={TEXT}>On ne retrouve pas l&apos;adresse à vérifier. Connecte-toi pour reprendre la vérification, ou crée ton compte.</p>
         <div className="grid gap-2.5 md:grid-cols-2">
           <Link href="/login" className={line}>
             <LogIn aria-hidden="true" className="size-[18px]" />
@@ -36,7 +36,7 @@ export function VerifyEmail() {
   return (
     <>
       <AddressChip email={email} />
-      <p className={TEXT}>{'Saisis le code du courriel qu\'on vient de t\'envoyer. Il n\'est pas arrivé\u202f? Regarde dans les indésirables, ou demandes-en un autre.'}</p>
+      <p className={TEXT}>{'Saisis le code du courriel reçu à ton inscription. Il n\'est pas arrivé\u202f? Regarde dans les indésirables, ou demandes-en un autre.'}</p>
       {/* Une autre adresse (page réaffichée par Activity) : formulaire neuf, sans le code, l'erreur ni le « Nouveau code envoyé » de l'ancienne. */}
       <OtpForm
         key={email}

@@ -13,7 +13,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { line, link, linkAccent, playBlock } from '@/components/ui/button'
 import { Notice } from '@/components/ui/Notice'
 import { api, unsure, userMessage } from '@/lib/api'
-import { CHOOSE_PASSWORD, TERMS_VERSION, authErrorMessage, releaseKey, usernameNote, usernameProblem } from '@/lib/auth'
+import { CHOOSE_PASSWORD, TERMS_VERSION, authErrorMessage, confirmRedirect, releaseKey, usernameNote, usernameProblem } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // supabase-js envoie X-Supabase-Api-Version : GoTrue masque alors le refus du trigger sous ce message (500, sans code côté client).
@@ -127,8 +127,7 @@ export function SignupForm() {
       options: {
         data: { username, age_confirmed: true, terms_version: TERMS_VERSION, ...(release && { release_hash: release.hash }) },
         captchaToken: captcha.take(),
-        // Notre courriel ne porte que le code ; un modèle à lien (celui de GoTrue, s'il ne lit pas le nôtre) confirme aussi, mot de passe vidé.
-        emailRedirectTo: `${location.origin}/callback?next=${encodeURIComponent(CHOOSE_PASSWORD)}`,
+        emailRedirectTo: confirmRedirect(),
       },
     })
     if (!error) {

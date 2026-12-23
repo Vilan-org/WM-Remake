@@ -3,7 +3,7 @@ import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
   befriend, expect, expectTargets, FAILS, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, noSideScroll,
-  routeOnce, seenAgo, settle, sql, test, titleOf, toasts,
+  routeOnce, seenAgo, settle, sql, test, titleOf, toasts, UNSURE,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -284,8 +284,12 @@ test('demande reçue d\'un joueur au profil privé : aucun onglet ; « Accepter 
   ask(other, me)
   await open(page, other.username)
   await expect(page.getByRole('tablist')).toHaveCount(0)
+  // Compteur Amis de la barre latérale : la demande, puis plus rien une fois acceptée, sans navigation.
+  const badge = page.locator('nav.hidden a[href="/friends"] + span[aria-hidden="true"]')
+  await expect(badge).toHaveText('1')
   await page.getByRole('button', { name: 'Accepter sa demande' }).click()
   await expect(toasts(page)).toContainText(`${other.username} fait maintenant partie de tes amis.`)
+  await expect(badge).toHaveCount(0)
   await expect(tabs(page)).toBeVisible()
   await expect(page.getByRole('list', { name: 'Cartes par rareté' }).getByRole('listitem')).toHaveCount(6)
   await expect(page.getByRole('link', { name: 'Message', exact: true })).toBeFocused()
@@ -765,7 +769,6 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
 
 // /profile : la vue de son profil (E11, J16, Task 16b du M6c) : héros (avatar, pseudo, PRO, rang), vitrine sur l'aura, statistiques de
 // la collection, succès récents ; la vitrine s'édite dans la modale « Ma vitrine ». Avatar, bio et visibilité : /settings (Task 16a).
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 // data-ready : toutes les lectures de la page faites, ou en échec.
 async function edit(page: Page) {
   await page.goto('/profile')
@@ -975,6 +978,33 @@ test('« Ma vitrine » : enregistrement refusé → l\'alerte, la modale et son 
   await save(page).click()
   await expect(dialog).toHaveCount(0)
   expect(slots(me)).toBe(`0:${copy}`)
+})
+
+test('« Ma vitrine » : la croix et Échap ne la ferment pas pendant l\'enregistrement ; page quittée, son refus se dit en toast', async ({ page, login }) => {
+  const me = await viewer(login)
+  const copy = imageCopy(me)
+  await page.goto('/collection')
+  const nav = page.locator('nav a[href="/profile"]').first()
+  await hydrated(nav)
+  await nav.click()
+  await page.locator('main [data-ready]').filter({ visible: true }).waitFor()
+  const dialog = await openShowcase(page)
+  await pick(page, copy).click()
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await routeOnce(page, '**/api/showcase', async (r) => {
+    await held
+    await r.fulfill({ status: 500 })
+  }, (r) => r.request().method() === 'POST')
+  await save(page).click()
+  await dialog.getByRole('button', { name: 'Fermer la vitrine' }).click({ force: true })
+  await page.keyboard.press('Escape')
+  await settle(page)
+  await expect(dialog).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL('/collection')
+  release()
+  await expect(toasts(page)).toContainText(`Ta vitrine : ${UNSURE}`)
 })
 
 // L'enregistrement remplace la vitrine entière : la modale part de la vitrine relue à l'ouverture, jamais de celle de l'affichage.

@@ -38,6 +38,9 @@ export const VERIFY_EMAIL_KEY = 'wm.verifyEmail'
 // Choix du mot de passe juste après la confirmation d'une adresse (2520 : elle vide celui posé avant elle), quand le formulaire ne le tient
 // pas (/verify-email) ou que son enregistrement n'a pas abouti. Le mot de passe, lui, n'est jamais dans l'adresse.
 export const CHOOSE_PASSWORD = '/reset-password?confirmed'
+// Retour du lien de confirmation (inscription, renvoi) : notre courriel ne porte que le code, mais un modèle à lien (celui de GoTrue, s'il ne
+// lit pas le nôtre) confirme aussi, mot de passe vidé.
+export const confirmRedirect = (): string => `${location.origin}/callback?next=${encodeURIComponent(CHOOSE_PASSWORD)}`
 
 export function authErrorMessage(err: { message?: string; code?: string } | null): string {
   if (err?.message && KNOWN.has(err.message)) return err.message

@@ -15,10 +15,11 @@ import { AnchorLink, useHash } from '@/components/ui/AnchorLink'
 import { Badge } from '@/components/ui/Badge'
 import { line, lineIcon, linkAccent } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
+import { Notice } from '@/components/ui/Notice'
 import { subTitle } from '@/components/ui/panel'
 import { ReadError, Section } from '@/components/ui/Section'
 import { ACTIVE, IDLE, ROW, TAB } from '@/components/ui/Tabs'
-import { api, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, unsure, writeError } from '@/lib/api'
 import { authErrorMessage } from '@/lib/auth'
 import { setPrefs } from '@/lib/prefs'
 import { useRevealAlert } from '@/lib/reveal'
@@ -75,16 +76,38 @@ export function SettingsClient() {
   }
   const loadPrefs = () => {
     const g = prefsGen.current
-    api<Prefs>('/api/settings/preferences').then(
-      (p) => {
-        if (g !== prefsGen.current) return
-        confirmed.current = p
-        setPrefs({ sounds: p.sounds, hideSensitive: p.hide_sensitive, reduceMotion: p.reduce_motion })
-        setPrefsView(p)
-      },
-      () => { if (g === prefsGen.current) setPrefsView(false) },
-    )
+    api<Prefs | null>('/api/settings/preferences').catch(() => null).then((p) => {
+      if (g !== prefsGen.current) return
+      // Un 2xx illisible est une lecture en échec (règle 12).
+      if (typeof p?.sounds !== 'boolean') return setPrefsView(false)
+      confirmed.current = p
+      setPrefs({ sounds: p.sounds, hideSensitive: p.hide_sensitive, reduceMotion: p.reduce_motion })
+      setPrefsView(p)
+    })
   }
+
+  // Ancre de l'adresse (lien de /profile, adresse directe) : les sections du dessus grandissent à leur lecture, après le défilement vers
+  // elle. Sa section est ramenée à chaque changement de hauteur, jusqu'au premier geste du joueur (settled : l'ancre déjà laissée).
+  const hash = useHash()
+  const column = useRef<HTMLDivElement>(null)
+  const settled = useRef('')
+  useEffect(() => {
+    const target = document.getElementById(hash.slice(1))
+    if (!target || !column.current || settled.current === hash) return
+    const grown = new ResizeObserver(() => target.scrollIntoView())
+    grown.observe(column.current)
+    const gestures = new AbortController()
+    const stop = () => {
+      settled.current = hash
+      grown.disconnect()
+      gestures.abort()
+    }
+    for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, stop, { passive: true, signal: gestures.signal })
+    return () => {
+      grown.disconnect()
+      gestures.abort()
+    }
+  }, [hash])
 
   // À chaque affichage (Activity compris) : relu, sans repasser par le chargement.
   const onShow = useEffectEvent(() => {
@@ -122,7 +145,7 @@ export function SettingsClient() {
         const p = await api<Prefs | null>('/api/settings/preferences').catch(() => null)
         if (typeof p?.[k] === 'boolean') settle(k, p[k])
       }
-      setPrefError(userMessage(e, unsure(e) ? UNSURE : PREF_FAILED))
+      setPrefError(writeError(e, PREF_FAILED))
     }
     const now = confirmed.current[k]
     setPrefsView((p) => p && { ...p, [k]: now })
@@ -134,7 +157,13 @@ export function SettingsClient() {
   return (
     <div className="grid items-start gap-6 max-lg:gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
       <Sommaire />
-      <div className="grid max-w-[892px] gap-5 max-md:gap-4 [&>*]:min-w-0">
+      <div ref={column} className="grid max-w-[892px] gap-5 max-md:gap-4 [&>*]:min-w-0">
+        {/* Lien de changement d'adresse refusé par GoTrue (expiré, ou déjà ouvert) : il ramène ici avec #error=… */}
+        {new URLSearchParams(hash.slice(1)).has('error') && (
+          <Notice kind="sale">
+            <b>Lien invalide ou expiré.</b>{' Ton adresse actuelle est dans «\u00a0Compte\u00a0»\u00a0: si elle n\'a pas changé, demande un nouveau lien avec «\u00a0Modifier\u00a0».'}
+          </Notice>
+        )}
         <ProfileSection onName={setName} />
 
         <Section {...SECTIONS.account} ready={account !== undefined}>
@@ -241,10 +270,17 @@ export function SettingsClient() {
 function Sommaire() {
   const hash = useHash()
   const here = LIST.find((s) => `#${s.id}` === hash)?.id ?? LIST[0].id
+  // Au téléphone, la rangée défile seule : l'onglet courant au milieu, jamais coupé au bord.
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const view = row.current!.getBoundingClientRect()
+    const cur = row.current!.querySelector('[aria-current]')!.getBoundingClientRect()
+    row.current!.scrollLeft += cur.left + cur.width / 2 - (view.left + view.width / 2)
+  }, [here])
   return (
     <nav aria-label="Sections des paramètres" className="min-w-0 lg:sticky lg:top-6">
       <p className={`${subTitle} mb-2 px-3 text-[var(--color-foreground)]/60 max-lg:hidden`}>Général</p>
-      <div className={`${ROW} lg:grid lg:gap-0.5 lg:overflow-visible lg:border-b-0`}>
+      <div ref={row} className={`${ROW} lg:grid lg:gap-0.5 lg:overflow-visible lg:border-b-0`}>
         {LIST.map(({ id, title, icon: Icon }) => (
           <AnchorLink
             key={id}
@@ -286,7 +322,7 @@ function EmailForm({ onSent }: { onSent: () => void }) {
       setDone(`Lien envoyé à ${email}\u00a0: ouvre-le, ainsi que celui reçu à ton adresse actuelle, pour confirmer le changement.`)
       onSent()
     } catch (err) {
-      setError(userMessage(err, unsure(err) ? UNSURE : EMAIL_FAILED))
+      setError(writeError(err, EMAIL_FAILED))
     }
     setPending(false)
   }

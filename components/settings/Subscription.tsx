@@ -12,6 +12,7 @@ import { Loading } from '@/components/ui/Loading'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { api } from '@/lib/api'
+import { formatLongDate } from '@/lib/format'
 import { liveSubscription, type ShopState } from '@/lib/shop'
 
 type Me = ShopState['me']
@@ -25,8 +26,7 @@ const readMe = (r: ShopState | null): Me | null => {
   return me && typeof me.has_customer === 'boolean' && typeof me.is_vip === 'boolean' && (sub == null || typeof sub.status === 'string') ? me : null
 }
 const dateFr = (iso: string | null | undefined): string | null => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : null
+  return iso && !Number.isNaN(Date.parse(iso)) ? formatLongDate(iso) : null
 }
 
 // « Pro depuis le … » (O10, M parametres.html?etat=pro) : la date de l'abonnement en cours, rien sans abonnement vivant ni date connue.

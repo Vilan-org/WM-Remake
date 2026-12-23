@@ -4,7 +4,7 @@ import { expect, hydrated, test } from './fixtures'
 const PAGES = [
   ['/terms', 'Conditions d\'utilisation', '2 novembre 2026'],
   ['/rules', 'Règles de la communauté', '31 octobre 2026'],
-  ['/privacy', 'Politique de confidentialité', '2 novembre 2026'],
+  ['/privacy', 'Politique de confidentialité', '23 décembre 2026'],
 ] as const
 
 for (const [path, h1, updated] of PAGES) {
@@ -59,8 +59,12 @@ test('/terms : mentions légales à compléter, marque et version', async ({ pag
   await expect(page.getByText('Version du 2026-11-02')).toBeVisible()
 })
 
-test('/privacy : responsable à compléter, CNIL, conservation et droits', async ({ page }) => {
+test('/privacy : responsable à compléter, CNIL, conservation et droits ; présence : relevée, montrée à qui, masquée où, effacée', async ({ page }) => {
   await page.goto('/privacy')
+  await expect(page.locator('#donnees')).toContainText('la date de ton dernier passage')
+  await expect(page.locator('#destinataires')).toContainText('montrée par défaut à tes amis et, si ton profil est public, aux membres de ta guilde')
+  await expect(page.locator('#destinataires')).toContainText('« Masquer ma présence »')
+  await expect(page.locator('#conservation')).toContainText('les dates de ton dernier passage et de tes visites de ta collection')
   const resp = page.locator('section', { has: page.getByRole('heading', { name: 'Responsable du traitement' }) })
   await expect(resp.getByText('à compléter').first()).toBeVisible()
   await expect(page.getByText('CNIL').first()).toBeVisible()

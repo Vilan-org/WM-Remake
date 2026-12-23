@@ -12,6 +12,7 @@ import { type CopyFace, type ProfileView as View, type ShowcaseItem } from '@/co
 import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
+import { useShop } from '@/components/shop/ShopProvider'
 import { Badge, chip } from '@/components/ui/Badge'
 import { line, lineIcon, playSm, playSmIdle, quiet, softTone } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
@@ -25,10 +26,11 @@ import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { toastWrite } from '@/components/ui/toast'
-import { api, ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, ApiError, writeError } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatAgoIn, formatInt, ordinal, plural } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, RELATION_STATUS, sentSince } from '@/lib/friends'
+import { useOnScreen } from '@/lib/on-screen'
 import { seenText } from '@/lib/presence'
 import { profileStatsOf, rarityCountsOf, type RarityCounts } from '@/lib/reads'
 
@@ -60,6 +62,7 @@ export function ProfileView() {
   const [username] = useState(u)
   const id = useId()
   const router = useRouter()
+  const { reload } = useShop()
   const [view, setView] = useState<View | null>(null)
   const [extra, setExtra] = useState<Extra | null>(null)
   const [missing, setMissing] = useState(false)
@@ -83,8 +86,7 @@ export function ProfileView() {
   const actions = useRef<HTMLDivElement>(null)
   // Cible du focus après la lecture que l'on attend, s'il est tombé sur body : le contrôle d'amitié (action) ou le h1 (« Réessayer »).
   const refocus = useRef<'act' | 'retry' | null>(null)
-  // Page affichée : Activity la cache sans la démonter ; une réponse tardive d'un défi n'emmène pas ailleurs un joueur parti entre-temps.
-  const onScreen = useRef(false)
+  const onScreen = useOnScreen()
 
   const readExtra = (g: number) => Promise.all([
     follow<{ showcase: ShowcaseItem[] }>(`/api/profile/${username}/showcase`),
@@ -123,11 +125,7 @@ export function ProfileView() {
     })
   }
   const onShow = useEffectEvent(() => void read())
-  useEffect(() => {
-    onScreen.current = true
-    onShow()
-    return () => { onScreen.current = false }
-  }, [])
+  useEffect(() => onShow(), [])
 
   // Le contrôle focalisé a disparu (action faite, « Réessayer » sous le clic) : le focus tombé sur body va au contrôle d'amitié revenu, au
   // h1, à « Joueur introuvable » ou au « Réessayer » revenu. Rien si le joueur l'a mis ailleurs.
@@ -148,6 +146,8 @@ export function ProfileView() {
     inflight.current = true
     setBusy(true)
     await toastWrite(keys.current, intent, path, init, done)
+    // Demande acceptée ou refusée : le compteur Amis de la coquille retombe, comme depuis /friends.
+    void reload()
     refocus.current = 'act'
     await read()
     inflight.current = false
@@ -163,11 +163,10 @@ export function ProfileView() {
     setBusy(true)
     setError(null)
     try {
-      // onScreen lu après la réponse : une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
       const r = await challengeFriend(keys.current, to.id)
       afterChallenge(router, r, to.username, onScreen.current)
     } catch (e) {
-      setError(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
+      setError(writeError(e))
     }
     inflight.current = false
     setBusy(false)

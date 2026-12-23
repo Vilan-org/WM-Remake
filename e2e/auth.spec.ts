@@ -447,6 +447,14 @@ test('mot de passe oublié → lien → nouveau mot de passe → connexion', asy
   await expect(h1).toBeFocused()
   await expect(page.getByRole('main')).toContainText(email)
   await expect(page.getByLabel('Adresse courriel').filter({ visible: true })).toHaveCount(0)
+  // Adresse fautive : « Changer d'adresse » rend le formulaire, l'adresse dedans et focalisée (la vue est gardée par Activity).
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  await expect(page.getByLabel('Adresse courriel')).toBeFocused()
+  await expect(page.getByLabel('Adresse courriel')).toHaveValue(email)
+  await page.waitForTimeout(1_100)
+  await page.getByRole('button', { name: 'Envoyer le lien' }).click()
+  await expect(h1).toHaveText('Lien envoyé')
+  await expect(h1).toBeFocused()
   // « Renvoyer le lien » : même envoi, jeton de vérification neuf ; GOTRUE_SMTP_MAX_FREQUENCY = 1 s.
   const first = await latestLink(email)
   await page.waitForTimeout(1_100)
@@ -521,7 +529,10 @@ test('compte non confirmé → /verify-email (adresse hors de l\'URL), renvoi du
   await expect(page.getByRole('main')).toContainText(a.email)
   const second = code
   await page.waitForTimeout(1_100)
+  const resent = page.waitForRequest((r) => new URL(r.url()).pathname === '/auth/v1/resend' && r.method() === 'POST')
   await page.getByRole('button', { name: 'Renvoyer le courriel' }).click()
+  // Même retour que l'inscription, si le courriel porte un lien : le choix du mot de passe, jamais l'accueil sans avis.
+  expect(new URL(new URL((await resent).url()).searchParams.get('redirect_to')!).searchParams.get('next')).toBe(CHOOSE)
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Nouveau code envoyé.')
   await expect.poll(async () => (code = await latestOtp(a.email))).not.toBe(second)
   await enterCode(page, code, CHOOSE)

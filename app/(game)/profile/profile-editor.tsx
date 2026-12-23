@@ -26,6 +26,7 @@ import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { formatInt, ordinal, profileHref } from '@/lib/format'
+import { useOnScreen } from '@/lib/on-screen'
 import { ownRarityCounts, ownRow, profileApi, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
 import { isPro } from '@/lib/shop'
 
@@ -66,6 +67,7 @@ export function ProfileEditor() {
   const [draft, setDraft] = useState<ShowcaseItem[] | null>(null)
   const [sel, setSel] = useState(0)
   const w = useSectionWrites<'showcase'>()
+  const onScreen = useOnScreen()
   const root = useRef<HTMLDivElement>(null)
   // Titres : les cibles du focus de leur « Réessayer ».
   const h1 = useRef<HTMLHeadingElement>(null)
@@ -161,9 +163,12 @@ export function ProfileEditor() {
       const gone = now ? d.filter((x) => has(slots || [], x) && !has(now, x)) : []
       const rest = d.filter((x) => !gone.includes(x))
       setDraft((open) => open && rest)
-      w.fail('showcase', gone.length
+      const text = gone.length
         ? `Plus dans ta vitrine\u00a0: ${gone.map((x) => x.user_card.card.wikipedia_title).join(', ')}. Vérifie, puis enregistre à nouveau.`
-        : (e as Error).message, keyOf(rest))
+        : (e as Error).message
+      w.fail('showcase', text, keyOf(rest))
+      // Page quittée entre-temps : la modale s'est fermée avec son alerte.
+      if (!onScreen.current) toast(`Ta vitrine\u00a0: ${text}`)
     }
   })
   // Étiquette d'une copie posée dans la grille de la modale (M .vit-grid .tag) ; pleine sur l'emplacement choisi.
@@ -336,7 +341,7 @@ export function ProfileEditor() {
         <CardPicker
           mode="showcase"
           onPick={(_, c) => place(c)}
-          onClose={() => setDraft(null)}
+          onClose={() => { if (!busy) setDraft(null) }}
           off={busy}
           mark={mark}
           footer={

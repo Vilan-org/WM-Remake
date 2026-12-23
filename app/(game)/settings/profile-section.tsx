@@ -9,6 +9,7 @@ import { CardPicker } from '@/components/profile/CardPicker'
 import type { ProfileView } from '@/components/profile/types'
 import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
+import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { line, lineIcon, link, quiet } from '@/components/ui/button'
 import { control, fieldHint, fieldLabel } from '@/components/ui/field'
@@ -17,7 +18,7 @@ import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, userMessage } from '@/lib/api'
 import { usernameProblem } from '@/lib/auth'
-import { formatInt, profileHref } from '@/lib/format'
+import { formatInt, formatLongDate, profileHref } from '@/lib/format'
 import { ownRow, profileApi } from '@/lib/reads'
 import { ok, save } from './form'
 
@@ -26,8 +27,7 @@ type Row = { id: string; username: string; bio: string | null; avatar_url: strin
 type Part = 'avatar' | 'bio'
 const FIELD = { avatar: 'avatar_url', bio: 'bio' } as const satisfies Record<Part, keyof Row>
 
-const dateFr = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' })
-const nextChange = (iso: unknown) => (typeof iso === 'string' ? ` Prochain changement possible le ${dateFr.format(new Date(iso))}.` : '')
+const nextChange = (iso: unknown) => (typeof iso === 'string' ? ` Prochain changement possible le ${formatLongDate(iso)}.` : '')
 
 // « Profil » de /settings (E11, M parametres.html) : avatar (sélecteur de carte), pseudo et bio, ces deux-là venus de /profile (M4b-24) avec
 // leurs écritures par section (useSectionWrites). La ligne est relue à chaque affichage (Activity compris) ; onName : le pseudo lu ou
@@ -40,6 +40,8 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
   const [draft, setDraft] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
   const [picking, setPicking] = useState(false)
+  // Pseudo et avatar de la coquille (pied de la barre latérale, menu d'avatar) : relus après chaque changement.
+  const { reload } = useShop()
   const w = useSectionWrites<Part>()
   const changeAvatar = useRef<HTMLButtonElement>(null)
 
@@ -76,12 +78,14 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
     w.fail('avatar', null)
     apply('avatar', await patch('avatar', `avatar:${userCardId}`, { avatar_user_card_id: userCardId }))
     toast('Avatar changé.')
+    void reload()
     // Démonté, le sélecteur rend le focus à « Changer l'avatar ».
     setPicking(false)
   })
   const removeAvatar = () => w.act('avatar', shown('avatar'), async () => {
     apply('avatar', await patch('avatar', 'avatar:null', { avatar_user_card_id: null }))
     toast('Avatar retiré.')
+    void reload()
     w.refocusTo(() => changeAvatar.current)
   })
 
@@ -148,6 +152,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
           <UsernameForm current={row.username} onSaved={(u) => {
             setRow((old) => old && { ...old, username: u })
             onName(u)
+            void reload()
           }} />
 
           <form onSubmit={saveBio} className="flex flex-col gap-3">

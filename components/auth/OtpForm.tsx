@@ -3,7 +3,7 @@
 import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import { Pencil, RotateCcw, Send } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { authErrorMessage } from '@/lib/auth'
+import { authErrorMessage, confirmRedirect } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import { line, quiet } from '@/components/ui/button'
 import { controlFrame } from '@/components/ui/field'
@@ -49,7 +49,9 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
     setPending(true)
     setError(null)
     setSent(false)
-    const { error } = await createBrowserSupabase().auth.resend({ type: 'signup', email, options: { captchaToken: captcha.take() } })
+    const { error } = await createBrowserSupabase().auth.resend({
+      type: 'signup', email, options: { captchaToken: captcha.take(), emailRedirectTo: confirmRedirect() },
+    })
     setPending(false)
     if (error) setError(authErrorMessage(error))
     else setSent(true)

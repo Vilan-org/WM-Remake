@@ -1,13 +1,13 @@
 'use client'
 
-import { ArrowLeft, Lock, RotateCcw, Send } from 'lucide-react'
+import { ArrowLeft, Lock, Pencil, RotateCcw, Send } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AddressChip, AuthAlt, AuthHead } from '@/components/auth/AuthLayout'
 import { Field, FormError } from '@/components/auth/Field'
 import { Submit } from '@/components/auth/Submit'
 import { useCaptcha } from '@/components/auth/Turnstile'
-import { link, line } from '@/components/ui/button'
+import { line, link, quiet } from '@/components/ui/button'
 import { authErrorMessage } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -28,15 +28,19 @@ export function ForgotForm() {
   const [error, setError] = useState<string | null>(null)
   // Adresse du dernier envoi réussi et nombre d'envois : la vue « Lien envoyé » (M mot-de-passe--envoye) remplace le formulaire.
   const [sent, setSent] = useState<{ email: string; n: number } | null>(null)
+  // Adresse rendue au formulaire par « Changer d'adresse ».
+  const [changed, setChanged] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const h1 = useRef<HTMLHeadingElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const off = !captcha.token || pending
 
-  // Le bouton « Envoyer le lien » disparaît avec le formulaire : le focus va au titre « Lien envoyé » (règle 11).
+  // Le bouton pressé disparaît avec sa vue : le focus va au titre « Lien envoyé », ou au champ de l'adresse à changer (règle 11).
   const first = sent?.n === 1
   useEffect(() => {
     if (first) h1.current?.focus()
-  }, [first])
+    else if (changed !== null) field.current?.focus()
+  }, [first, changed])
 
   async function send(email: string) {
     if (off) return
@@ -50,6 +54,14 @@ export function ForgotForm() {
     setPending(false)
     if (error) setError(authErrorMessage(error))
     else setSent((s) => ({ email, n: (s?.n ?? 0) + 1 }))
+  }
+
+  // Une adresse fautive se corrige : la vue « Lien envoyé » est gardée par Activity, quitter la page ne la rouvrirait pas.
+  function change() {
+    if (pending || !sent) return
+    setChanged(sent.email)
+    setSent(null)
+    setError(null)
   }
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -82,10 +94,14 @@ export function ForgotForm() {
             <RotateCcw aria-hidden="true" className="size-[18px]" />
             Renvoyer le lien
           </button>
+          <button type="button" onClick={change} aria-disabled={pending || undefined} className={`${quiet} justify-self-center`}>
+            <Pencil aria-hidden="true" className="size-[18px]" />
+            Changer d&apos;adresse
+          </button>
         </>
       ) : (
         <form method="post" onSubmit={submit} className="grid gap-3.5">
-          <Field id="email" label="Adresse courriel" type="email" autoComplete="email" />
+          <Field id="email" ref={field} label="Adresse courriel" type="email" autoComplete="email" defaultValue={changed ?? undefined} />
           {captcha.widget}
           {error && <FormError>{error}</FormError>}
           <Submit off={off} busy={pending}>Envoyer le lien</Submit>

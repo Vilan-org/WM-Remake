@@ -7,7 +7,7 @@ import { dangerLine, lineIcon, quiet } from '@/components/ui/button'
 import { control } from '@/components/ui/field'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, writeError } from '@/lib/api'
 import { pushState, unsubscribePush } from '@/lib/push-browser'
 import { liveSubscription, type ShopState } from '@/lib/shop'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -84,7 +84,7 @@ function ConfirmModal({ username, onClose }: { username: string; onClose: () => 
       // La clé suit la saisie : une issue incertaine rejoue la même demande.
       done = await apiOnce<{ stripe_pending?: unknown } | null>(keys.current, 'delete-account', '/api/settings/delete-account', { method: 'POST', body: JSON.stringify({ username: typed.trim() }) })
     } catch (err) {
-      setError(unsure(err) ? UNSURE : userMessage(err, 'Le compte n\'a pas pu être supprimé.'))
+      setError(writeError(err, 'Le compte n\'a pas pu être supprimé.'))
       inflight.current = false
       setBusy(false)
       input.current?.focus()
@@ -109,6 +109,7 @@ function ConfirmModal({ username, onClose }: { username: string; onClose: () => 
       icon={Trash2}
       title={'Supprimer ton compte\u202f?'}
       closeLabel="Fermer sans supprimer"
+      closeOff={busy}
       narrow
       body="space-y-4"
       footer={(

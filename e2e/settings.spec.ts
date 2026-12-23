@@ -3,10 +3,9 @@ import { readFileSync } from 'node:fs'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
-  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hex, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll,
-  routeOnce, settle, sql, test, titleOf, toasts,
+  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hex, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce,
+  settle, sql, test, titleOf, toasts, UNSURE,
 } from './fixtures'
-import { UNSURE as UNSURE_TEXT } from '../lib/api.ts'
 import { latestLink } from '../contract/mail.ts'
 import { stubPush } from './push-stub'
 
@@ -22,6 +21,8 @@ const SECTIONS = [
   ['Abonnement', 'settings-subscription'], ['Contact', 'settings-contact'], ['Déconnexion et compte', 'settings-session'],
 ] as const
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+// Pied de la barre latérale : pseudo et avatar lus de la boutique.
+const foot = (page: Page) => page.locator('nav.hidden .side-foot')
 const prefsSaved = (page: Page) =>
   page.waitForResponse((r) => new URL(r.url()).pathname === '/api/settings/preferences' && r.request().method() === 'POST')
 
@@ -44,6 +45,8 @@ test('pseudo : un changement vers un pseudo libre réussit, le second est refus�
   await expect(page.getByRole('status').filter({ hasText: 'Pseudo modifié.' })).toBeVisible()
   expect(sql(`select username from public.profiles where id = :'uid'`, { uid })).toBe(next)
   await expect(savePseudo(page)).toBeFocused()
+  // Le pied de la barre latérale suit, sans navigation.
+  await expect(foot(page)).toContainText(next)
 
   await pseudo(page).fill(fresh('m'))
   await savePseudo(page).click()
@@ -177,6 +180,44 @@ test('mot de passe : le nouveau permet de se reconnecter ; « Se déconnecter »
   await expect(page).toHaveURL('/pulls')
 })
 
+test('« Se déconnecter — De cet appareil. » : la session d\'un autre appareil reste ouverte', async ({ page, browser, baseURL }) => {
+  const { uid } = makePlayer()
+  trash.push(uid)
+  const password = 'mot-de-passe-e2e'
+  sql(`update auth.users set encrypted_password = extensions.crypt(:'p', extensions.gen_salt('bf')) where id = :'u'`, { u: uid, p: password })
+  const sessions = () => sql(`select count(*) from auth.sessions where user_id = :'u'`, { u: uid })
+  const ctx = await browser.newContext({ baseURL })
+  try {
+    for (const p of [await ctx.newPage(), page]) {
+      await p.goto('/login')
+      await logIn(p, `${uid}@test.local`, password)
+      await p.waitForURL('**/pulls')
+    }
+    expect(sessions()).toBe('2')
+    await page.goto('/settings')
+    await page.locator('main').getByRole('button', { name: 'Se déconnecter' }).click()
+    await expect(page).toHaveURL('/login')
+    expect(sessions()).toBe('1')
+  } finally {
+    await ctx.close()
+  }
+})
+
+for (const [label, reply] of FAILS) {
+  test(`préférences : lecture en échec (${label}) → l'alerte et « Réessayer » dans la section`, async ({ page, login }) => {
+    trash.push((await login()).uid)
+    // La coquille lit aussi les préférences (lib/prefs.ts) : toutes les lectures échouent jusqu'à « Réessayer ».
+    let fails = true
+    await page.route('**/api/settings/preferences', (r) => (fails ? r.fulfill(reply) : r.fallback()))
+    await page.goto('/settings')
+    const section = region(page, 'Préférences')
+    await expect(section.getByRole('alert')).toHaveText('Tes préférences n\'ont pas pu être chargées.')
+    fails = false
+    await section.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(section.getByRole('checkbox', { name: 'Sons', exact: true })).toBeChecked()
+  })
+}
+
 test('préférences : une relecture partie pendant un enregistrement ne l\'écrase pas en revenant après lui', async ({ page, login }) => {
   await login()
   await page.goto('/settings')
@@ -231,7 +272,6 @@ const PREFS = '/api/settings/notifications'
 const SUBSCRIBE = '/api/push/subscribe'
 // Batailles, Succès et Guilde : 2490 (O10).
 const FAMILIES = ['Messages', 'Échanges', 'Amis', 'Marché', 'Batailles', 'Succès', 'Guilde']
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const ACTIVE = 'Notifications activées sur cet appareil.'
 const FAILED = 'L\'activation a échoué, réessaie.'
 const push = (page: Page) => page.locator('section[aria-labelledby="settings-notifications"]')
@@ -526,7 +566,7 @@ test('suppression : confirmation par le pseudo, modale annulée sans effet, 500 
     await expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
     await routeOnce(page, `**${DELETE}`, async (r) => { await r.fetch(); await r.fulfill({ status: 500 }) })
     await confirm.click()
-    await expect(dialog.getByRole('alert')).toHaveText(UNSURE_TEXT)
+    await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
     await expect(dialog.getByLabel('Tape ton pseudo pour confirmer')).toBeFocused()
     await expect(page).toHaveURL(/\/settings$/)
   } finally {
@@ -790,6 +830,39 @@ test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse du compt
   await expect(region(page, 'Contact').locator('[action^="mailto:"]')).toHaveCount(0)
 })
 
+// Revue finale du M6c : le défilement vers l'ancre a lieu avant que « Notifications », au-dessus, ne grandisse d'environ 600 px.
+for (const [width, height] of [[360, 760], [1280, 800]] as const) {
+  test(`/profile, « Profil public » → « Préférences » en haut de l'écran une fois les sections lues, puis la page suit le joueur (${width} px)`, async ({ page, login }) => {
+    trash.push((await login()).uid)
+    await page.setViewportSize({ width, height })
+    await page.goto('/profile')
+    await page.locator('main [data-ready]').waitFor()
+    // « Notifications » lue après l'arrivée : sa hauteur ne change qu'ensuite.
+    await routeOnce(page, '**/api/settings/notifications', async (r) => {
+      await new Promise((done) => setTimeout(done, 600))
+      await r.continue()
+    })
+    await page.getByRole('link', { name: 'Profil public', exact: true }).click()
+    await page.locator(READY).waitFor()
+    const heading = page.getByRole('heading', { name: 'Préférences', exact: true })
+    const top = () => heading.evaluate((h) => h.getBoundingClientRect().top - h.closest('main')!.getBoundingClientRect().top)
+    await expect.poll(top).toBeLessThan(120)
+    expect(await top()).toBeGreaterThanOrEqual(0)
+    // L'onglet courant du sommaire, jamais coupé au bord de sa rangée.
+    const tab = (await sommaire(page).getByRole('link', { name: 'Préférences', exact: true }).boundingBox())!
+    expect(tab.x).toBeGreaterThanOrEqual(0)
+    expect(tab.x + tab.width).toBeLessThanOrEqual(width)
+    // Un geste du joueur rend la main : une section qui change ensuite de hauteur ne ramène plus la page à l'ancre.
+    await heading.hover()
+    await page.mouse.wheel(0, -400)
+    await expect.poll(top).toBeGreaterThan(200)
+    const kept = await top()
+    await region(page, 'Contact').evaluate((e) => { (e as HTMLElement).style.minHeight = '1200px' })
+    await settle(page)
+    expect(await top()).toBeCloseTo(kept, 0)
+  })
+}
+
 // Revue 0 de la Task 16a : une ancre native pose une entrée d'historique sans état, que le routeur de Next ignore au Retour (l'adresse
 // revenait, la page quittée restait ; un second Retour ramenait /settings).
 test('sommaire : « Contact », « Collection », puis un seul Retour → /settings à « Contact » ; Retour d\'ancre en ancre ; « Modifier le profil » de /profile (navigation du client) → « Profil » courant, à l\'écran', async ({ page, login }) => {
@@ -956,6 +1029,7 @@ test('avatar au clavier : la copie à image et une copie du catalogue d\'essai �
   await expect(dialog).toHaveCount(0)
   await expect(profile(page).locator('img')).toHaveAttribute('src', B10)
   await expect(profile(page).locator('img')).toHaveAttribute('alt', '')
+  await expect(foot(page).locator('img')).toHaveAttribute('src', B10)
   await expect(change).toBeFocused()
   expect(column(me.uid, 'avatar_url')).toBe(B10)
 
@@ -963,6 +1037,7 @@ test('avatar au clavier : la copie à image et une copie du catalogue d\'essai �
   await page.keyboard.press('Enter')
   await expect(toasts(page)).toContainText('Avatar retiré.')
   await expect(profile(page).locator('img')).toHaveCount(0)
+  await expect(foot(page).locator('img')).toHaveCount(0)
   await expect(remove).toHaveCount(0)
   await expect(change).toBeFocused()
   expect(column(me.uid, 'avatar_url')).toBe('<null>')
@@ -1208,6 +1283,12 @@ test('adresse courriel : « Modifier » → lien demandé (POST /api/account/ema
   await expect(page).toHaveURL((u) => u.pathname === '/settings')
   expect(sql(`select email from auth.users where id = :'u'`, { u: me.uid })).toBe(to)
   await expect(account.getByText(to, { exact: true })).toBeVisible()
+  await expect(page.getByText('Lien invalide ou expiré.')).toHaveCount(0)
+  // Le même lien rouvert : GoTrue le refuse et ramène sur /settings#error=…, qui le dit en haut de la page.
+  await page.goto(await latestLink(old))
+  await expect(page).toHaveURL((u) => u.pathname === '/settings' && u.hash.includes('error='))
+  await expect(page.locator('main').getByRole('alert')).toContainText('Lien invalide ou expiré.')
+  await expect(page.locator('main').getByRole('alert')).toBeInViewport()
 
   const ctx = await browser.newContext({ baseURL })
   try {

@@ -18,7 +18,8 @@ export async function signOut(): Promise<void> {
     await apiOnce(keys, `unsubscribe:${sub.endpoint}`, '/api/push/subscribe', { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) })
       .catch(() => {})
   }
-  const { error } = await createBrowserSupabase().auth.signOut()
+  // 'local' : cet appareil seulement (« De cet appareil. ») ; par défaut, auth-js ferme toutes les sessions du compte.
+  const { error } = await createBrowserSupabase().auth.signOut({ scope: 'local' })
   if (error) throw error
   // Chargement complet : les pages gardées en mémoire (Activity) ne survivent pas à la session.
   window.location.replace('/login')

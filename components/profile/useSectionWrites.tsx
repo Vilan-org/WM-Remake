@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { apiOnce, writeError } from '@/lib/api'
 
 // Échec d'une écriture (role=alert) et l'état affiché de sa section à son départ : l'alerte tombe dès que cet état change.
 type Fail = { text: string; at: string }
@@ -56,7 +56,7 @@ export function useSectionWrites<P extends string>() {
       if (!r || !valid(r)) throw new Error('Réponse illisible')
       return r
     } catch (e) {
-      throw new Error(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), { cause: e })
+      throw new Error(writeError(e), { cause: e })
     } finally {
       writing.current.delete(p)
       bump(p)
@@ -82,7 +82,7 @@ export function useSectionWrites<P extends string>() {
   // L'alerte de la section, tant que son état affiché (shown) est celui du départ de l'écriture.
   const alert = (p: P, shown: string) => {
     const f = fails[p]
-    return f && f.at === shown && <p role="alert" className="text-sm font-medium text-red-400">{f.text}</p>
+    return f && f.at === shown && <p role="alert" className="text-sm font-medium text-red-400 wrap-anywhere">{f.text}</p>
   }
   const refocusTo = (target: () => HTMLElement | null | undefined) => {
     refocus.current = target
