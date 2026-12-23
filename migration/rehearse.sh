@@ -441,7 +441,8 @@ egal "degel : refus après un NO-GO" "cutover : refus, rattrapage sans GO : reto
 rm "$tmp/wm_perdue"
 bascule 1 wm_perdue empreinte avant
 egal "B : une seconde référence, refusée même avec un autre OUT" \
-  "cutover : refus, ce gel a déjà sa référence, $tmp/wm_b/avant.json : une autre cacherait ce qui s'est perdu depuis" cat "$trace/sortie"
+  "cutover : refus, ce gel a déjà sa référence, $tmp/wm_b/avant.json : une autre cacherait ce qui s'est perdu depuis. Fichier perdu : retour, \
+degel, jobs, puis nouvel essai" cat "$trace/sortie"
 
 # La chaîne, sur les quatre couples, puis rejouée. Départ : la base saine, plus une colonne inconnue de nous sur les copies, un meneur qui ne
 # paierait pas deux fois ses mises, un de ses succès au titre d'une de nos règles inférées, de quoi corriger, et deux triggers à lui sur les comptes.
@@ -841,7 +842,10 @@ egal "retour : refus sans le schéma wm d'un rattrapage" \
   "cutover : refus, schéma wm supprimé avant le retour : copies en vente et mises à reprendre d'une sauvegarde" cat "$trace/sortie"
 egal "retour refusé : pas marqué fait" t q "$(url wm_altere)" -c "select retour is null from wm_migration.gel"
 
-# Un dégel avant le premier rattrapage, ou après un retour : le navigateur écrit de nouveau, plus rien ne passe sans un gel.
+# Un dégel avant le premier rattrapage, ou après un retour : le navigateur écrit de nouveau, plus rien ne passe sans un gel, ni sans une référence
+# prise sous ce gel : après un NO-GO, une nouvelle cacherait la perte.
+perimee="cutover : refus, référence d'avant ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"
+entamee="cutover : refus, migrations sans rattrapage : retour d'abord"
 for cas in "migrations prete" "migrations joue" "rattrapage migree"; do
   etape="${cas% *}"
   reprise wm_altere "${cas#* }_marquee_blocage"
@@ -851,9 +855,18 @@ for cas in "migrations prete" "migrations joue" "rattrapage migree"; do
   bascule 1 wm_altere "$etape"
   egal "$etape : refus, gel clos trop tôt (${cas#* })" "cutover : refus, gel clos avant le premier rattrapage" cat "$trace/sortie"
   egal "$etape : refus, gel clos trop tôt (${cas#* }), rien d'écrit" "" change wm_altere "$trace/etat.txt"
+  bascule 0 wm_altere gel
+  bascule 1 wm_altere "$etape"
+  attendu="$perimee"
+  [[ $etape == migrations ]] || attendu="$entamee"
+  egal "$etape : refus, référence d'avant ce gel (${cas#* })" "$attendu" cat "$trace/sortie"
 done
+rm "$tmp/wm_altere/avant.json"
+bascule 1 wm_altere empreinte avant
+egal "empreinte avant : refus entre migrations et rattrapage" "$entamee" cat "$trace/sortie"
+bascule 0 wm_altere degel
 bascule 1 wm_altere jobs
-egal "jobs : refus entre migrations et rattrapage" "cutover : refus, migrations sans rattrapage : retour d'abord" cat "$trace/sortie"
+egal "jobs : refus entre migrations et rattrapage" "$entamee" cat "$trace/sortie"
 
 # Les choix du premier rattrapage tiennent jusqu'au retour.
 reprise wm_altere suite_marquee_blocage
@@ -932,7 +945,8 @@ for nom in bataille_ouverte solde_negatif; do
 done
 rm "$tmp/wm_altere/avant.json"
 bascule 1 wm_altere migrations
-egal "migrations : refus sans empreinte" "cutover : refus, $tmp/wm_altere/avant.json manque : pas de référence" cat "$trace/sortie"
+manque="avant.json manque : reprendre l'OUT de ce gel, ou empreinte avant s'il n'en a pas"
+egal "migrations : refus sans empreinte" "cutover : refus, $tmp/wm_altere/$manque" cat "$trace/sortie"
 egal "migrations refusées : wm absent" t q "$(url wm_altere)" -c "select to_regnamespace('wm') is null"
 recule retour_sans_wm "$base" suite_marquee_blocage
 reprise wm_tot "$base"
@@ -943,6 +957,11 @@ MARQUE=starred recule retour_autre_marque migree_marquee_blocage suite_marquee_b
 reprise wm_altere wm_marquee_blocage
 bascule 1 wm_altere migrations
 egal "migrations : refus sans gel" "cutover : refus, gel absent, attendu : ouvert ou clos" cat "$trace/sortie"
+bascule 0 wm_altere gel
+bascule 1 wm_altere migrations
+egal "migrations : refus, référence prise sans gel" "$perimee" cat "$trace/sortie"
+rm "$tmp/wm_altere/avant.json"
+for etape in "empreinte avant" migrations; do bascule 0 wm_altere $etape; done
 
 # rattrapage refuse, et n'écrit rien.
 refuse() {  # <libellé> <forme de la base> <SQL, qui rend la fin du message>
@@ -1049,7 +1068,7 @@ egal "durées : une ligne par étape faite, aucune pour un refus" $'controle\nge
 bascule 1 wm_absente corrections  # psql sort en 2 quand la connexion échoue
 egal "empreinte interrompue : aucune référence laissée" "" find "$tmp/wm_rls" -name avant.json
 bascule 1 wm_absente empreinte apres
-egal "empreinte sans référence" "cutover : refus, $tmp/wm_absente/avant.json manque : pas de référence" cat "$trace/sortie"
+egal "empreinte sans référence" "cutover : refus, $tmp/wm_absente/$manque" cat "$trace/sortie"
 usage() {  # <OUT> <étape…> : le message et la sortie d'un mauvais appel
   local code=0
   DATABASE_URL="$essai" OUT="$1" bash "$root/migration/cutover.sh" "${@:2}" 2>&1 || code=$?

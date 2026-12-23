@@ -11,10 +11,10 @@
 #   bash migration/cutover.sh corrections   corrections.sql, journalisé dans la base ; refus hors d'un gel ouvert, ou après un rattrapage
 #   bash migration/cutover.sh empreinte <nom>   reconcile.sql dans $OUT/<nom>.json. « avant » est la référence : elle fige les colonnes et ne
 #                                           se prend qu'une fois par gel, quel que soit OUT, base restaurée comprise ; refus sur un gel inachevé
-#                                           ou clos. Tout autre nom lui est comparé, refus au moindre écart
-#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, ou si « controle »
-#                                           trouve à redire. Après un premier « rattrapage », se rejoue aussi gel clos, sans ce contrôle : ce
-#                                           serait notre activité qu'il jugerait
+#                                           ou clos, ou entre migrations et rattrapage. Tout autre nom lui est comparé, refus au moindre écart
+#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, si la référence date
+#                                           d'avant ce gel, ou si « controle » trouve à redire. Après un premier « rattrapage », se rejoue aussi
+#                                           gel clos, sans ce contrôle : ce serait notre activité qu'il jugerait
 #   bash migration/cutover.sh rattrapage    backfill.sql, avec le séquestre de escrow/$FORME.sql ; refus si « migrations » n'a pas fini, et hors
 #                                           d'un gel ouvert comme elle
 #   bash migration/cutover.sh verdict       même refus, puis nouvelle empreinte comparée à « avant » et verdict.sql : GO, ou écarts, violations et
@@ -72,14 +72,21 @@ controle() {  # <gravités refusées>
   if grep -E "\|($1)\|" "$OUT/controle.txt" >&2; then refus "lignes ci-dessus à traiter ($OUT/controle.txt)"; fi
 }
 tout_gel='inachevé|inachevé après retour|ouvert|ouvert après retour|clos|clos après retour'
-# <états admis> : lit celui du gel dans $gel, et refuse les autres. « après retour » : rollback-escrow.sql est passé. $faits : les choix du premier
-# rattrapage, vide s'il n'a pas eu lieu, ou si retour l'a défait.
+# <états admis> : lit celui du gel dans $gel, et refuse les autres. « après retour » : rollback-escrow.sql est passé. $prise : la référence prise
+# sous ce gel. $faits : les choix du premier rattrapage, vide s'il n'a pas eu lieu, ou si retour l'a défait.
 exige_gel() {
   gel="$(lis_table wm_migration.gel "select concat(case when fin is not null then 'clos' when complet is null then 'inachevé' else 'ouvert' end,
     case when retour is not null then ' après retour' end) from wm_migration.gel")"
   : "${gel:=absent}"
   [[ "|$1|" == *"|$gel|"* ]] || refus "gel $gel, attendu : ${1//|/ ou }"
+  prise="$(lis_table wm_migration.gel "select reference from wm_migration.gel")"
   faits="$(lis_table wm_migration.choix "select concat_ws(' ', forme, reserve, marque) from wm_migration.choix")"
+}
+# Nos succès se mêlent aux siens de « migrations » au premier rattrapage.
+non_migree() {
+  local entamees
+  entamees="$(lis_table wm_migration.succes "select 'oui'")"
+  [[ -z $entamees ]] || refus "migrations sans rattrapage : retour d'abord"
 }
 # migrations, rattrapage : sous un gel ouvert, ou en rejeu. Celui-ci mêle nos succès aux siens et fait attendre les paiements : site fermé.
 passage() {
@@ -90,6 +97,8 @@ passage() {
     [[ $maintenance == true ]] || refus "rejeu sur un site ouvert : wm.config.maintenance d'abord à vrai, jusqu'à la fin de rattrapage"
   else
     [[ $gel == ouvert ]] || refus "gel clos avant le premier rattrapage"
+    # Sinon une seconde, prise après une perte, la cacherait au verdict.
+    [[ -n $prise ]] || { non_migree; refus "référence d'avant ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"; }
   fi
 }
 choix_sequestre() {  # RESERVE, FORME et, en marquee, MARQUE, dans $voulus
@@ -104,7 +113,7 @@ finies() {
   trace="$(lis_table wm_migration.finies "select 'oui'")"
   [[ -n $trace ]] || refus "la dernière « migrations » n'est pas allée au bout"
 }
-reference() { [[ -e "$avant" ]] || refus "$avant manque : pas de référence"; }
+reference() { [[ -e "$avant" ]] || refus "$avant manque : reprendre l'OUT de ce gel, ou empreinte avant s'il n'en a pas"; }
 # <nom> : $OUT/<nom>.json, sur les colonnes d'« avant » pour toute autre. Nom provisoire : interrompue, elle ne passe pas pour la référence. Le gel
 # retient la sienne, que pg_dump emporte avec lui.
 empreinte() {
@@ -165,8 +174,9 @@ SQL
     if [[ $2 == avant ]]; then
       exige_gel 'absent|ouvert'
       [[ ! -e "$avant" ]] || refus "$avant existe déjà : la référence ne se refait pas"
-      prise="$(lis_table wm_migration.gel "select reference from wm_migration.gel")"
-      [[ -z $prise ]] || refus "ce gel a déjà sa référence, $prise : une autre cacherait ce qui s'est perdu depuis"
+      [[ -z $prise ]] || refus "ce gel a déjà sa référence, $prise : une autre cacherait ce qui s'est perdu depuis. Fichier perdu : retour, degel, \
+jobs, puis nouvel essai"
+      [[ -n $faits ]] || non_migree
       empreinte avant
     else
       reference
@@ -229,8 +239,7 @@ SQL
   jobs)
     exige_gel 'clos|clos après retour'
     if [[ -z $faits ]]; then
-      entamees="$(lis_table wm_migration.succes "select 'oui'")"
-      [[ -z $entamees ]] || refus "migrations sans rattrapage : retour d'abord"
+      non_migree
       retires="$(lis_table wm_migration.declencheurs "select string_agg(objet || '.' || nom, ', ' order by objet, nom) from wm_migration.declencheurs
         where not exists (select from pg_trigger where tgrelid = objet::regclass and tgname = nom and tgenabled <> 'D')")"
       [[ -z $retires ]] || refus "ses triggers retirés n'ont pas été remis ($retires) : retour d'abord"
