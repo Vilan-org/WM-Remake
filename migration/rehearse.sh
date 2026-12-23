@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 # Répète la bascule sur une base de l'original simulée (synth.sql), par les commandes mêmes de cutover.sh : npm run test:migration.
+# D'abord ses deux chaînes entières, A (sur place) et B (dump, puis base neuve), ensuite chaque cas à part ; finit par la durée de leurs étapes.
+#   bash migration/rehearse.sh [--joueurs n] [--cartes n] [--copies n]   à ce volume, les deux chaînes seules, pour ces durées (PG_FSYNC=on)
 # Cluster du banc (sous son verrou s'il est partagé), ou serveur de $DATABASE_URL. S'arrête au premier « FAIL ».
-set -euo pipefail
+# PG_DUMP, PG_RESTORE : les commandes à lancer si celles d'ici sont plus anciennes que le serveur, qu'elles refuseraient.
+set -Eeuo pipefail
 shopt -s inherit_errexit  # une commande en échec dans $(…) arrête aussi le script
+trap 'echo "rehearse.sh:$LINENO : sortie $? de « $BASH_COMMAND »" >&2' ERR
+joueurs=200 cartes=1000 copies=4000 volume=$#
+while (($#)); do
+  [[ "$1" =~ ^--(joueurs|cartes|copies)$ && "${2:-}" =~ ^[0-9]+$ ]] || { echo "rehearse : [--joueurs n] [--cartes n] [--copies n]" >&2; exit 2; }
+  declare "${1#--}=$2"
+  shift 2
+done
+: "${PG_DUMP:=pg_dump}" "${PG_RESTORE:=pg_restore}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 export LC_ALL=C.UTF-8  # comm : même ordre que le « collate "C" » des inventaires
@@ -38,20 +49,95 @@ bascule() {
   [[ $code == "$1" ]] || echec "cutover.sh ${*:3} sur $2 : sortie $code, attendue $1"$'\n'"$(cat "$trace/sortie")"
 }
 
+synth() {  # <base neuve> : l'original simulé, au volume et aux choix courants
+  copie "$1" wm_miroir
+  q "$(url "$1")" -v joueurs="$joueurs" -v cartes="$cartes" -v copies="$copies" -v forme="$FORME" -v reserve="$RESERVE" -v marque="$MARQUE" \
+    -f "$root/migration/synth.sql"
+}
+# Des objets que le miroir n'a pas : une fonction dont dépend une politique, une autre que service_role ne tient que de PUBLIC, une table inconnue,
+# un droit de colonne, et deux triggers à lui qui nomment leur table sans schéma.
+decor() {  # <base>
+  q "$(url "$1")" -f - <<'SQL'
+create function public.visible(uuid) returns boolean language sql stable as 'select true';
+create policy visibles on public.user_cards for select to authenticated using (public.visible(user_id));
+create function public.reservee() returns int language sql as 'select 1';
+create table public.archives (id int);
+grant select, insert on public.archives to public;
+grant delete on public.archives to anon, service_role;
+grant update (id) on public.archives to authenticated with grant option;
+grant update (bio) on public.profiles to authenticated;
+create sequence public.numeros;
+grant usage, update on sequence public.numeros to anon;
+create table public.suivi (quand timestamptz);
+create function public.suivre() returns trigger language plpgsql as 'begin insert into suivi values (now()); return null; end';
+create trigger suivre after update on public.auctions for each row when (old.end_at <> new.end_at) execute function public.suivre();
+create trigger suivre after update of status on public.battles for each row execute function public.suivre();
+SQL
+}
 reprise() {  # <base neuve> <modèle> : la base et sa référence
   copie "$1" "$2"
   mkdir -p "$tmp/$1"
   cp "$tmp/$2/avant.json" "$tmp/$1/"
 }
 
-# Montage du miroir seul, puis schéma public d'un dump à la place de 0*.sql : un index ôté du dump est le seul écart de la base complète.
+# Montage du miroir seul.
 wm_test="$(banc --mirror-only)"
 egal "--mirror-only : public, sans wm ni helpers" "t|t|t" \
   q "$wm_test" -c "select to_regclass('public.profiles') is not null, to_regnamespace('wm') is null, to_regnamespace('tests') is null"
 copie wm_miroir wm_test
-pg_dump --schema-only -n public "$wm_test" | sed '/user_cards_user_id_idx/d' >"$tmp/miroir.sql"
 DATABASE_URL="$(url postgres)"
-export DATABASE_URL
+export DATABASE_URL MARQUE=en_vente FORME RESERVE
+
+# Les deux chaînes, sur le couple de choix qui déplace le plus : copies marquées à retirer avec leurs liens, mises à débiter.
+FORME=marquee RESERVE=blocage
+synth wm_a
+decor wm_a
+copie wm_b wm_a
+# A, sur place.
+for etape in inventaire controle index gel corrections "empreinte avant" migrations rattrapage "empreinte apres" verdict degel jobs; do
+  bascule 0 wm_a $etape
+done
+# B, dans l'ordre de la fenêtre : gel et référence sur la source, dump, puis tout le reste sur une base neuve, au même OUT. Une référence reprise
+# là-bas tairait ce que la restauration a perdu.
+chrono() {  # <étape> <commande…> : sa durée, au journal de B
+  local debut="${EPOCHREALTIME/[.,]/}"
+  "${@:2}"
+  printf '%s\t%.3f\n' "$1" "$((${EPOCHREALTIME/[.,]/} - debut))e-6" >>"$tmp/wm_b/durees.tsv"
+}
+restaure() {  # <base neuve>
+  copie "$1" template0
+  ln -s wm_b "$tmp/$1"
+  $PG_RESTORE --exit-on-error -d "$(url "$1")" <"$tmp/b.dump"
+}
+for etape in gel corrections "empreinte avant"; do bascule 0 wm_b $etape; done
+chrono pg_dump $PG_DUMP -Fc "$(url wm_b)" >"$tmp/b.dump"
+chrono pg_restore restaure wm_cible
+for etape in "empreinte restauree" index migrations rattrapage "empreinte apres" verdict degel jobs; do bascule 0 wm_cible $etape; done
+ab() { node "$root/migration/reconcile-diff.ts" "$tmp/wm_a/apres.json" "$tmp/wm_b/apres.json" || [[ $? -eq 1 ]]; }
+egal "A et B : même empreinte au bout" "" ab
+schema wm_a >"$tmp/schema.txt"
+egal "A et B : même schéma, droits compris" "" depuis "$tmp/schema.txt" schema wm_cible
+egal "B : sessions et empreintes de mot de passe d'auth restaurées" "$(((joueurs + 3) / 4))|$((joueurs + 1))" q "$(url wm_cible)" -c "select
+  (select count(*) from auth.sessions), (select count(*) from auth.users where encrypted_password like '\$2a\$10\$%')"
+tableau() {  # durées en secondes ; dernière ligne : la fenêtre, telle que chaque chaîne l'a jouée
+  awk -F'\t' 'BEGIN { print "étape | A | B\n--- | --- | ---" }
+    FNR == 1 { chaine++ }
+    !vues[$1]++ { etapes[++n] = $1 }
+    $1 == "gel" { ouvert = 1 }
+    { d[chaine, $1] = $2 }
+    ouvert { d[chaine, "gel à degel"] += $2 }
+    $1 == "degel" { ouvert = 0 }
+    function duree(c, e) { return (c, e) in d ? d[c, e] : "-" }
+    END { etapes[++n] = "gel à degel"; for (i = 1; i <= n; i++) print etapes[i] " | " duree(1, etapes[i]) " | " duree(2, etapes[i]) }' \
+    "$tmp/wm_a/durees.tsv" "$tmp/wm_b/durees.tsv"
+}
+if ((volume)); then
+  tableau
+  exit
+fi
+
+# Schéma public d'un dump à la place de 0*.sql : un index ôté du dump est le seul écart de la base complète.
+$PG_DUMP --schema-only -n public "$(url wm_miroir)" | sed '/user_cards_user_id_idx/d' >"$tmp/miroir.sql"
 banc --setup-only >/dev/null
 schema wm_test >"$tmp/ordinaire.txt"
 MIRROR_SQL="$tmp/miroir.sql" banc --setup-only >/dev/null
@@ -61,12 +147,10 @@ egal "MIRROR_SQL : base complète sur le schéma du dump" "$index" comm -3 "$tmp
 egal "contrôle d'une base déjà migrée : nos triggers ne comptent pas" "" q "$(url wm_test)" -v reserve=debit -f "$root/migration/preflight.sql"
 
 # Quatre bases saines, une par couple de choix encore inconnus ; chaque scénario part d'une copie.
-export MARQUE=en_vente FORME RESERVE
 for FORME in supprimee marquee; do
   for RESERVE in debit blocage; do
     base="wm_${FORME}_$RESERVE"
-    copie "$base" wm_miroir
-    q "$(url "$base")" -v joueurs=200 -v cartes=1000 -v copies=4000 -v forme="$FORME" -v reserve="$RESERVE" -v marque="$MARQUE" -f "$root/migration/synth.sql"
+    synth "$base"
     egal "$base : aucune table de public vide" "" \
       q "$(url "$base")" -c "select oid::regclass from pg_class where relkind = 'r' and relnamespace = 'public'::regnamespace and reltuples <= 0"
     bascule 0 "$base" inventaire
@@ -144,26 +228,7 @@ indexes >"$tmp/index.txt"
 bascule 0 wm_avance index
 egal "index : relancée, rien ne change" "" refaits
 
-# Gel : droits, enchères échues, jobs, puis dégel. Des objets que le miroir n'a pas : une fonction dont dépend une politique, une autre que
-# service_role ne tient que de PUBLIC, une table inconnue, un droit de colonne, et deux triggers à lui qui nomment leur table sans schéma.
-decor() {  # <base>
-  q "$(url "$1")" -f - <<'SQL'
-create function public.visible(uuid) returns boolean language sql stable as 'select true';
-create policy visibles on public.user_cards for select to authenticated using (public.visible(user_id));
-create function public.reservee() returns int language sql as 'select 1';
-create table public.archives (id int);
-grant select, insert on public.archives to public;
-grant delete on public.archives to anon, service_role;
-grant update (id) on public.archives to authenticated with grant option;
-grant update (bio) on public.profiles to authenticated;
-create sequence public.numeros;
-grant usage, update on sequence public.numeros to anon;
-create table public.suivi (quand timestamptz);
-create function public.suivre() returns trigger language plpgsql as 'begin insert into suivi values (now()); return null; end';
-create trigger suivre after update on public.auctions for each row when (old.end_at <> new.end_at) execute function public.suivre();
-create trigger suivre after update of status on public.battles for each row execute function public.suivre();
-SQL
-}
+# Gel : droits, enchères échues, jobs, puis dégel.
 gestes() {  # <base> : le joueur 3 (étoile, étiquette, souhait, sync_profile_packs, lecture), puis service_role (écrit, appelle), code par code
   q "$(url "$1")" -f - 2>/dev/null <<'SQL' | paste -sd' '
 \set ON_ERROR_STOP off
@@ -329,6 +394,16 @@ egal "empreinte avant ne se refait pas : refus" "cutover : refus, $tmp/wm_altere
   cat "$trace/sortie"
 egal "empreinte avant ne se refait pas : fichier intact" "$(md5sum <"$tmp/$base/avant.json")" md5sum <"$tmp/wm_altere/avant.json"
 
+# Une ligne perdue par la restauration : vue aussitôt, et encore au verdict si on passe outre.
+restaure wm_perdue
+defaut wm_perdue "with m as (delete from public.chat_messages where id = (select id from public.chat_messages limit 1) returning id)
+  select unnest(array['public.chat_messages', pg_temp.seau('public.chat_messages', id)]) from m"
+bascule 1 wm_altere empreinte restauree
+egal "B : une ligne perdue par la restauration" "$attendu" sed -n 's/ : .* → .*//p' "$trace/sortie"
+for etape in migrations rattrapage; do bascule 0 wm_altere $etape; done
+bascule 1 wm_altere verdict
+egal "B : une ligne perdue par la restauration, au verdict" "$attendu"$'\nNO-GO' sed 's/ : .* → .*//' "$trace/sortie"
+
 # La chaîne, sur les quatre couples, puis rejouée. Départ : la base saine, plus une colonne inconnue de nous sur les copies, un meneur qui ne
 # paierait pas deux fois ses mises, un de ses succès au titre d'une de nos règles inférées, et de quoi corriger. Le gel dure depuis 45 minutes ; une
 # enchère sans mise y a fini.
@@ -360,7 +435,7 @@ SQL
 }
 # <base> : schéma et données, sans l'ordre des lignes, ni les compteurs d'identité, ni ceux de rareté à zéro, que le recomptage de 1300 ôte.
 etat() {
-  pg_dump -n public -n wm -n wm_index -n wm_migration "$(url "$1")" |
+  $PG_DUMP -n public -n wm -n wm_index -n wm_migration "$(url "$1")" |
     sed -E '/^\\/d; /pg_catalog\.setval/d; /^[-0-9a-f]{36}\t[A-Z]+\t[tf]\t0\t0$/d' | sort
 }
 change() { depuis "$2" etat "$1" | cut -c1-200; }  # <base> <état d'avant>
@@ -895,3 +970,4 @@ egal "empreinte hors de OUT" $'cutover : empreinte <nom>, en minuscules\nsortie 
 egal "étape inconnue" $'cutover : étape inconnue : gele\nsortie 2' usage "$tmp/usage" gele
 egal "OUT obligatoire" $'cutover : variable OUT manquante\nsortie 2' usage '' corrections
 egal "OUT hors du dépôt" $'cutover : OUT doit être hors du dépôt\nsortie 2' usage "$root/.cache/bascule" corrections
+tableau
