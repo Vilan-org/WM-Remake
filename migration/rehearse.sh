@@ -83,15 +83,18 @@ ecarts() {  # <piège> <reserve> : « nombre > contrôle|gravité » par contrô
 }
 liste="$(grep '^-- piège ' "$pieges")"
 while read -r _ _ nom _ controle gravite n; do
-  egal "piège $nom → $controle ($gravite)" "$n > $controle|$gravite" ecarts "$nom" blocage
+  attendu="$n > $controle|$gravite"
+  [[ $controle != rien ]] || attendu=""
+  egal "piège $nom → $controle${gravite:+ ($gravite)}" "$attendu" ecarts "$nom" blocage
 done <<<"$liste"
 egal "piège solde_insuffisant sans effet quand la mise est déjà débitée" "" ecarts solde_insuffisant debit
 egal "contrôle sans pseudo ni courriel" "" sed -n '/joueur_/Ip; /@/p' "$tmp/pieges.txt"
 
-# Corrections : les lignes « a_corriger » disparaissent, le journal garde de quoi revenir, une relance ne fait rien.
+# Corrections : les lignes « a_corriger » disparaissent, le journal garde de quoi revenir, une relance ne fait rien. Les points des semaines
+# passées, illisibles eux aussi, n'y entrent pas.
 copie wm_essai "$base"
 essai="$(url wm_essai)"
-for nom in bataille_ouverte batailles_doubles points_decimaux; do
+for nom in bataille_ouverte batailles_doubles points_decimaux points_anciens; do
   bloc "$nom" >"$tmp/piege.sql"
   q "$essai" -f "$tmp/piege.sql"
 done

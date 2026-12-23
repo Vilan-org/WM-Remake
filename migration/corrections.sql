@@ -20,11 +20,13 @@ with c as (
   returning b.id, o.status as avant, b.status as apres)
 insert into wm_migration.corrections (quoi, ref, avant, apres) select 'bataille_ouverte', id, avant, apres from c;
 
--- Points de guilde arrondis à l'entier ; une valeur qui n'est pas un nombre annule tout. « avant » garde le jsonb d'origine, guillemets compris.
+-- Points de guilde de la semaine en cours arrondis à l'entier ; une valeur qui n'est pas un nombre annule tout. Plus vieille, une bataille n'est
+-- lue par aucune migration, et y écrire pourrait la dater d'aujourd'hui. « avant » garde le jsonb d'origine, guillemets compris.
 with c as (
   update public.battles b set game_state = jsonb_set(b.game_state, '{guildPoints}', to_jsonb(round((b.game_state ->> 'guildPoints')::numeric)::int))
   from public.battles o
-  where o.id = b.id and b.status = 'completed' and not pg_input_is_valid(b.game_state ->> 'guildPoints', 'integer')
+  where o.id = b.id and b.status = 'completed' and b.updated_at >= date_trunc('week', now() at time zone 'UTC') at time zone 'UTC'
+    and not pg_input_is_valid(b.game_state ->> 'guildPoints', 'integer')
   returning b.id, o.game_state -> 'guildPoints' as avant, b.game_state -> 'guildPoints' as apres)
 insert into wm_migration.corrections (quoi, ref, avant, apres) select 'points_illisibles', id, avant, apres from c;
 commit;

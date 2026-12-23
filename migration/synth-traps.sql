@@ -1,5 +1,5 @@
 -- Pièges du contrôle préalable. rehearse.sh joue chaque bloc à part sur la base simulée saine (marquee, blocage), puis preflight.sql, et annule tout.
--- En-tête : -- piège <nom> → <contrôle attendu> <gravité> <lignes de plus>
+-- En-tête : -- piège <nom> → <contrôle attendu> <gravité> <lignes de plus>, ou « → rien » quand le contrôle doit se taire.
 
 -- piège types_renommes → type_absent bloquant 5
 alter type public.rarity rename to rarete;
@@ -51,9 +51,15 @@ select a, b, 'active' from (select challenger_id, opponent_id from public.battle
 update public.battles set game_state = jsonb_set(game_state, '{guildPoints}', '500.0') where game_state ? 'guildPoints';
 
 -- piège points_hors_nombre → points_illisibles bloquant 2
-update public.battles b set game_state = v.etat::jsonb
+update public.battles b set game_state = v.etat::jsonb, updated_at = now()
 from (select id, row_number() over (order by id) as rang from public.battles where status = 'completed') r
 join (values (1, '{"guildPoints": "beaucoup"}'), (2, '{"guildPoints": 1e12}')) v (rang, etat) using (rang) where b.id = r.id;
+
+-- piège points_anciens → rien
+-- Finies dans la dernière seconde de la semaine passée : aucune migration ne lit ces points.
+update public.battles b set game_state = v.etat::jsonb, updated_at = date_trunc('week', now() at time zone 'UTC') at time zone 'UTC' - interval '1 second'
+from (select id, row_number() over (order by id) as rang from public.battles where status = 'completed' and not game_state ? 'guildPoints') r
+join (values (1, '{"guildPoints": "beaucoup"}'), (2, '{"guildPoints": 500.0}')) v (rang, etat) using (rang) where b.id = r.id;
 
 -- piège deux_guildes → guilde_double bloquant 1
 insert into public.guild_members (guild_id, user_id)

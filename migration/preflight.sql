@@ -46,10 +46,12 @@ with defauts (controle, gravite, detail) as (
   -- Toute bataille ouverte : nos fonctions ne lisent pas son game_state, et deux pour une paire font échouer l'index unique de 1900.
   select 'bataille_ouverte', 'a_corriger', id::text from public.battles where status in ('pending', 'deck_selection', 'generating_quizzes', 'active')
   union all
-  -- Points de guilde que 2480 ne peut pas lire en entier ; ce qui n'est pas un nombre ne s'arrondit pas.
+  -- Points de guilde que 2480 ne peut pas lire en entier : il ne lit que la semaine en cours. Ce qui n'est pas un nombre ne s'arrondit pas.
   select 'points_illisibles', case when not pg_input_is_valid(points, 'numeric') then 'bloquant'
       when pg_input_is_valid(round(points::numeric)::text, 'integer') then 'a_corriger' else 'bloquant' end, id::text
-    from (select id, game_state ->> 'guildPoints' as points from public.battles where status = 'completed') b where not pg_input_is_valid(points, 'integer')
+    from (select id, game_state ->> 'guildPoints' as points from public.battles
+      where status = 'completed' and updated_at >= date_trunc('week', now() at time zone 'UTC') at time zone 'UTC') b
+    where not pg_input_is_valid(points, 'integer')
   union all
   -- Index uniques de 2000.
   select 'guilde_double', 'bloquant', user_id::text from public.guild_members group by user_id having count(*) > 1
