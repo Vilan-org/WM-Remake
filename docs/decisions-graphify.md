@@ -1314,6 +1314,41 @@ Format : ce qui a été tranché — pourquoi — coût si c'est faux. Les rulin
 
 ## Décisions du M6c
 
+### M6c — interface « jeu » (2026-12-06 au 2026-12-23)
+
+Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajouts, un par ligne avec leurs tests : `docs/suivi.md`, « Écarts permis » (E1 à E19, V11) et « Ajouts du M6c ».
+
+**Décisions de l'utilisateur, validées le 2026-12-06 avec les maquettes**
+
+- **V1, V2, V3. Navigation.** Barre latérale en quatre familles, pied avec le joueur, les paramètres et le solde ; au téléphone, cinq onglets et un menu ouvert par l'avatar ; compteurs partout, Paquets et Collection compris (E1 à E6, E9).
+- **V4.** « Paquet PRO du jour » gardé, « Objectifs du jour » ajouté (E8), « Série de 5 jours » retirée.
+- **V5. Révélation** : carte de dos, retournement 3D, aura « brume » graduée du palier, mouvement réduit respecté, meilleure carte en dernier (E7).
+- **V6.** Bandeau bilan de la Collection et barre latérale repris tels quels.
+- **V7. Tout ajout des maquettes est accepté**, consigné comme développement en plus. Il revient sur **G16 du M5b** (entrée ci-dessous).
+- **V8. Économie : pas maintenant.** Ni recharge de paquets, ni « meilleures chances » (E18) ; G1 et G7 du M6b tiennent.
+- **V9. Présence en ligne** : montrée aux amis et à la guilde seulement, jamais à un inconnu ni sur un profil privé, « Masquer ma présence » dans `/settings`.
+- **V10.** Là où la maquette change le fonctionnement : profil de soi en vue et édition dans `/settings` (E11), ouverture de paquet menée comme la maquette (E19) ; quiz et guilde gardés.
+- **V11. Typographie française de tous les textes visibles.** Règle du contrôleur, seule exception : les chaînes lues par les sélecteurs des extensions gardent leur forme exacte (liste blanche dans `docs/suivi.md`) — pourquoi : casser une extension retirerait une fonction aux joueurs — coût si faux : quelques chaînes à convertir.
+
+**Choix par défaut du plan, que l'utilisateur peut rouvrir** (« pourquoi » et détail dans le plan)
+
+- J1 une seule cloche et un seul logo, un seul solde visible par largeur ; J2 pas de menu d'avatar au bureau ; J3 carte `lg` inchangée, tailles `mini` et `vedette` ajoutées ; J4 textes de l'app gardés quand la maquette ne fait que les reformuler ; J5 remplacé par V10 ; J6 champs `type=number` gardés ; J7 « Auction not found » gardé ; J8 onglets ARIA, « Chat », invitation en dialogue et radios du quiz gardés ; J9 devenu V8.
+- J10 deux textures dans `public/textures/`, bruit procédural sans image source ; J11 `--color-rarity-l-dark` inchangé ; J12 compteurs dans la clé `nav` de `wm.shop_state`, rien sur une lecture en échec ; J13 liens de 44 px, 40 en fenêtre basse ; J14 « Se déconnecter » aussi dans le menu d'avatar ; J15 aura hors des grilles et du chrome ; J16 devenu V10 ; J17 pagination du haut en texte.
+- Coût si l'un est faux : une tâche d'interface, sans donnée à reprendre.
+
+**Écarts E1 à E19** : E1 familles, E2 pied, E3 cinq onglets, E4 menu d'avatar, E5 place du solde, E6 compteurs, E7 révélation, E8 objectifs du jour, E9 cloche et logo, E10 habillage, E11 profil en vue, E12 « Pas encore atteint », E13 « Revanche », E14 « Contre {pseudo} », E15 `Pagination` de la composition d'un échange, E16 menu « … » d'un ami, E17 « Message à {pseudo} » dans la liste des échanges, E18 économie, E19 commandes de la révélation et « Ton paquet ».
+
+**Règle R-num** : une tâche qui redéfinit une fonction `wm` repart du corps entier de sa dernière définition et prend le numéro de migration libre suivant ; ses tests rejouent les définitions d'avant, dans l'ordre — pourquoi : l'ordre lexical (base neuve, CI) et l'ordre chronologique (production) donnent alors les mêmes corps — coût si faux : une fonction écrasée sans erreur visible ; la répétition de `deploy-m6c.sql` compare les empreintes.
+
+**Ajouts au plan, décidés en route**
+
+- **Mot de passe et adresse confirmée** (Task 27b, `2520`) : le mot de passe d'un compte est celui de la personne qui confirme son adresse ; il est enregistré après la confirmation — pourquoi : l'adresse n'appartient à personne avant elle — coût si faux : une étape en moins à l'inscription.
+- **Succès récents d'un autre joueur datés au jour** (`2530`) — pourquoi : l'esprit de V9, une heure dit une présence — coût si faux : une clé et un libellé à remettre à la minute.
+- **« Ma vitrine » enregistrée en une écriture** (`POST /api/showcase`) ; les deux routes d'origine restent servies.
+- **Maquettes réduites à des planches** (2026-12-22) : les pages d'origine et leurs captures sont perdues ; la comparaison finale porte sur la mise en page, les états et les textes — coût si faux : des écarts de détail, à reprendre si elles reviennent.
+
+**Restent à l'utilisateur** : trois raretés par rangée au téléphone ou une rangée qui défile (catalogue et Collection) ; Q8 (fuseau et réserve pleine des objectifs du jour) et Q22 (course sur le pseudo), construites avec le défaut du plan.
+
 - **G16 du M5b revu (V7, Task 23, O7).** Les barres de progression des succès et la notification de déblocage, sautées au M5b (« aucune donnée lisible par le client », D-C16), sont construites : les maquettes validées les montrent et V7 accepte tout ajout des maquettes. Progression : `wm.achievements_progress` (2470), valeur de la métrique bornée au seuil, comme `wm.collection_progress` (2410), lue par `GET /api/achievements/progress`. Déblocage : `wm.achievements_check` (2470) écrit une notification `achievement_unlocked` par succès débloqué ; cloche seulement (hors de `push_types`, « pas au push sauf décision ») — coût si faux : une notification de plus par succès dans la cloche, rien d'autre (aucune règle du jeu ne change).
 
 ## Résultats des vérifications du M0
