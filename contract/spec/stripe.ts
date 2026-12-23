@@ -10,7 +10,7 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { SHOP } from '../../lib/shop.ts'
 import { resetStripeRequests, STRIPE, stripeRequests } from '../harness.ts'
 import { benchHex, checkoutCompleted, disputeEvent, event, invoiceEvent, postRaw, sign, signedPost, subscriptionEvent } from '../stripe-events.ts'
-import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, failed, giveCards, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 
 // Boutique, Checkout et Portail contre le faux Stripe de la passerelle (G36) : chaque appel du SDK est journalisé, remis à zéro par cas.
 // Joueurs supprimés dans le finally de chaque cas ; tout abonnement actif posé à la main l'est sur un joueur Pro (hygiène des invariants).
@@ -83,9 +83,7 @@ function sanction(env: ContractEnv, uid: string, kind: 'restriction' | 'suspensi
 returning to_jsonb(ends_at) #>> '{}'`, { u: uid, k: kind })
 }
 async function blocked(res: Response, until: string): Promise<void> {
-  const text = await res.text()
-  assert.equal(res.status, 403, text)
-  assert.deepEqual(JSON.parse(text), { error: BLOCKED, message: BLOCKED, activity_blocked_until: until })
+  assert.deepEqual(await failed(res, 403), { error: BLOCKED, message: BLOCKED, activity_blocked_until: until })
 }
 
 export const shop: RouteSpec = {
@@ -235,10 +233,8 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
         await resetStripeRequests(env)
         const res = await checkout(env, uid, 'wb_2500')
         const after = Number(res.headers.get('retry-after'))
+        assert.deepEqual(await failed(res, 429), { error: 'Le site demande de ralentir', message: 'Le site demande de ralentir', retry_after: after })
         assert.ok(after > 3500 && after <= 3600, `Retry-After: ${after}`)
-        const text = await res.text()
-        assert.equal(res.status, 429, text)
-        assert.deepEqual(JSON.parse(text), { error: 'Le site demande de ralentir', message: 'Le site demande de ralentir', retry_after: after })
         assert.deepEqual(await stripeRequests(env), [])
         await ok(await checkout(env, player(), 'wb_2500'), UrlReply)
       }),

@@ -96,6 +96,7 @@ export function MarketClient() {
   // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17 ; « Mes
   // enchères » garde les terminées, que son compteur ignore : une page pleine). Gagnées : l'état « Gagnée » de « Mes enchères », que la
   // liste ne porte pas.
+  // shortcut: à 50, 100… enchères misées tout juste, la suite est une page vide ; un « biddingHasMore » du serveur si cela gêne.
   const loadMine = (t: MineTab) => async (page: number): Promise<Page> => {
     const r = await readMine(page)
     if (page === 1) setMine(r)

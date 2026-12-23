@@ -58,6 +58,7 @@ end $$;
 
 -- Redéfinie de 2300 : même signature, même corps et même réponse qu'en 2300 (déployée, non retouchée), plus le débit par joueur
 -- (rate_limits.stripe_checkout), compté sous son verrou après les refus, qui n'en prennent aucun.
+-- shortcut: demande comptée avant l'appel à Stripe, qu'elle aboutisse ou non ; la rendre après un échec si les joueurs s'en plaignent.
 -- Avant la création d'une session Checkout (G9, G17, G41) : rend le Customer à réutiliser et l'e-mail.
 -- shortcut: garde de G9 sans verrou ; deux onglets peuvent créer deux abonnements, le second se résilie au Portail. Garde relue sous
 -- wm.lock_user si observé.
@@ -107,6 +108,7 @@ end $$;
 
 -- Redéfinie de 2010 : même signature, même corps et même réponse qu'en 2010 (déployée, non retouchée), sauf la répétition : l'invitation
 -- que son inviteur renvoie dans l'heure garde son instant et ne notifie pas.
+-- shortcut: une seule ligne par guilde et joueur, donc l'heure ne compte que pour le dernier inviteur ; un instant par inviteur si besoin.
 -- Invitation d'un ami (M5b-8) : réécrit une invitation existante (inviteur, instant) et notifie (M5b-11).
 -- Instant clock_timestamp() à l'insertion comme à la réécriture : deux invitations d'une même transaction restent ordonnées (C1).
 create or replace function wm.guild_invite(p_uid uuid, p_user_id uuid, p_idem text default null)
@@ -206,6 +208,7 @@ returns jsonb language sql security definer set search_path = '' as $$
     from wm.wb_ledger where reason = 'trade' group by ref having sum(delta) <> 0
     union all
     -- Ligne trade hors d'un échange accepté ; jointure sur le texte : une ref mal formée est une violation, pas un 22P02.
+    -- shortcut: même limite que la somme ci-dessus : un delete manuel de auth.users emporte l'échange et laisse la ligne de l'autre joueur.
     select jsonb_build_object('check', 'trade_money', 'ref', l.ref, 'user_id', l.user_id)
     from wm.wb_ledger l
     where l.reason = 'trade'
