@@ -464,6 +464,23 @@ test.describe('Review Focus, navigateur partagé', () => {
     expect(subs.map((r) => r.headers()['idempotency-key'])).toEqual(Array(2).fill(subs[0].headers()['idempotency-key']))
   })
 
+  test('abonnement lié à une ancienne clé VAPID : rien n\'est renvoyé, « Désactivées » ; « Activer » en fait un neuf, « activées »', async ({ page, login }) => {
+    const { uid } = await login()
+    trash.push(uid)
+    const endpoint = shared()
+    await stubPush(page, { endpoint, key: 'BAEC' })
+    const subs = record(page, 'POST', SUBSCRIBE)
+    await openPush(page)
+    await expect(push(page)).toContainText('Désactivées')
+    await expect(push(page).getByRole('status')).toHaveText('')
+    await toggle(page, 'Messages', true)
+    expect(subs).toHaveLength(0)
+    await activate(page).click()
+    await expect(push(page).getByRole('status')).toHaveText(ACTIVE)
+    expect(subs.map((r) => r.postDataJSON().endpoint)).toEqual([endpoint])
+    expect(rows(endpoint)).toBe(uid)
+  })
+
   test('« Se déconnecter » désabonne l\'appareil : DELETE de E avant /login, plus de ligne pour E', async ({ page, login }) => {
     trash.push((await login()).uid)
     const endpoint = shared()

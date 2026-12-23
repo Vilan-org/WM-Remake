@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
 import {
-  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test,
-  toasts,
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, settle, sql,
+  test, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, messages et notifications suivent).
@@ -641,6 +641,34 @@ test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le
   await expect(bubble(page, a, 'Second')).toBeVisible()
   // Texte du fil dans l'ordre : le repère entre les deux messages.
   await expect.poll(() => l.innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
+})
+
+test('fil quitté pendant sa lecture : réponse arrivée fil caché, « Nouveau message » passe devant le message arrivé ensuite', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content, read) values (:'f', :'me', 'Premier', true)`, { f: friend.uid, me: me.uid })
+  const { release, held } = hold()
+  await routeOnce(page, '**/api/chat/*', async (r) => {
+    await held
+    await r.fallback()
+  }, (r) => r.request().method() === 'GET')
+  const asked = page.waitForRequest((r) => isThread(r, friend))
+  await page.goto(`/dms?with=${friend.uid}`)
+  await asked
+  const away = page.locator('nav a[href="/collection"]').first()
+  await hydrated(away)
+  await away.click()
+  await expect(page).toHaveURL(/\/collection/)
+  await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Collection')
+  const answered = threadRead(page, friend)
+  release()
+  await answered
+  await settle(page)
+  say(friend, me, 'Second')
+  await page.goBack()
+  await expect(bubble(page, friend, 'Second')).toBeVisible()
+  await expect.poll(() => log(page, friend).innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
 })
 
 test('en-tête d\'un ami : « Échanger » vers la composition, « Défier » → l\'arène, le toast et la bataille en base', async ({ page, login }) => {

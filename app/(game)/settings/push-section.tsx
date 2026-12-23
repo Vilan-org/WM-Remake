@@ -97,7 +97,7 @@ export function PushSection() {
     if (!prefs) return setView(false)
     // État relu : une relance est une nouvelle intention, qu'une clé gardée rejouerait avec une réponse ancienne.
     Object.values(keys.current).forEach((k) => k.clear())
-    const { state, sub } = await pushState().catch(() => ({ state: 'unsupported' as const, sub: null }))
+    const { state, sub } = await pushState(prefs.vapid_public ?? undefined).catch(() => ({ state: 'unsupported' as const, sub: null }))
     const failed = prefs.vapid_public && sub ? await send(sub).then(() => false, () => true) : false
     show({ ...prefs, device: failed ? 'off' : state }, failed ? FAILED : null)
   })

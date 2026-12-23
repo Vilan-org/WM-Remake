@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { SUPABASE_URL } from '../contract/harness.ts'
 import { latestLink, latestOtp } from '../contract/mail.ts'
 import { pageTitle } from '../lib/brand.ts'
 import {
@@ -17,6 +18,17 @@ async function reLogIn(page: Page, email: string, password: string, accepted: bo
   if (accepted) await expect(page).toHaveURL('/pulls')
   else await expect(page.getByRole('main').getByRole('alert')).toHaveText('Adresse courriel ou mot de passe incorrect.')
 }
+
+// Lien « Mot de passe oublié ? » demandé dans cette page pour un joueur de makePlayer, tel que le courriel le porte.
+async function askLink(page: Page, u: { uid: string }): Promise<string> {
+  const email = `${u.uid}@test.local`
+  await page.goto('/forgot-password')
+  await page.getByLabel('Adresse courriel').fill(email)
+  await page.getByRole('button', { name: 'Envoyer le lien' }).click()
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lien envoyé')
+  return latestLink(email)
+}
+const EXPIRED = '/reset-password?error=invalid'
 
 const UNSURE_NAME = 'Le pseudo que tu as saisi n\'est peut-être pas celui de ton compte\u00a0: vérifie-le dans les paramètres.'
 const CHOOSE = '/reset-password?confirmed'
@@ -462,8 +474,10 @@ test('mot de passe oublié → lien → nouveau mot de passe → connexion', asy
   await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Nouveau lien envoyé\./)
   await expect.poll(() => latestLink(email)).not.toBe(first)
 
-  // Lien PKCE : /auth/v1/verify → /callback?next=/reset-password&code=… → /reset-password.
-  await page.goto(await latestLink(email))
+  // Lien du courriel : /callback?token_hash=…&type=recovery → /reset-password, sans passer par /auth/v1/verify.
+  const link = new URL(await latestLink(email))
+  expect([link.origin + link.pathname, link.searchParams.get('type')]).toEqual([new URL('/callback', page.url()).href, 'recovery'])
+  await page.goto(link.href)
   await expect(page).toHaveURL('/reset-password')
   await expect(page).toHaveTitle(pageTitle('Nouveau mot de passe'))
   await expect(page.getByRole('main').getByRole('link', { name: 'Retour à la connexion' })).toHaveAttribute('href', '/login')
@@ -484,6 +498,100 @@ test('mot de passe oublié → lien → nouveau mot de passe → connexion', asy
   await page.goto('/login')
   await logIn(page, email, 'nouveau-mot-de-passe')
   await expect(page).toHaveURL('/pulls')
+})
+
+test('mot de passe oublié : le lien s\'ouvre dans un autre navigateur', async ({ page, browser }) => {
+  const u = makePlayer()
+  const link = await askLink(page, u)
+  const other = await browser.newContext()
+  try {
+    const elsewhere = await other.newPage()
+    await elsewhere.goto(link)
+    await expect(elsewhere).toHaveURL('/reset-password')
+    await expect(elsewhere.getByRole('main')).toContainText(`Ton pseudo est ${u.username}`)
+    await elsewhere.getByLabel('Nouveau mot de passe').fill('choisi-ailleurs-e2e')
+    await elsewhere.getByRole('button', { name: 'Enregistrer le mot de passe' }).click()
+    await expect(elsewhere).toHaveURL('/pulls')
+    await reLogIn(elsewhere, `${u.uid}@test.local`, 'choisi-ailleurs-e2e', true)
+  } finally {
+    await other.close()
+  }
+})
+
+test('mot de passe oublié : lien déjà utilisé → « Lien invalide ou expiré »', async ({ page, browser }) => {
+  const link = await askLink(page, makePlayer())
+  await page.goto(link)
+  await expect(page).toHaveURL('/reset-password')
+  const other = await browser.newContext()
+  try {
+    const elsewhere = await other.newPage()
+    await elsewhere.goto(link)
+    await expect(elsewhere).toHaveURL(EXPIRED)
+    await expect(elsewhere.getByRole('main').getByRole('alert')).toHaveText('Lien invalide ou expiré')
+    expect(await other.cookies()).toEqual([])
+  } finally {
+    await other.close()
+  }
+})
+
+// Jetons valides : seul leur type les fait refuser (GoTrue, lui, les accepterait), et le refus ne les consomme pas.
+test('/callback : jeton d\'un autre type refusé, sans session', async ({ page, browser }) => {
+  const pending = await signUp(page)
+  const confirmation = sql(`select confirmation_token from auth.users where email = :'e'`, { e: pending.email })
+  const link = await askLink(page, makePlayer())
+  const recovery = new URL(link).searchParams.get('token_hash')!
+  const other = await browser.newContext()
+  try {
+    const elsewhere = await other.newPage()
+    for (const query of [`token_hash=${confirmation}&type=signup`, `token_hash=${recovery}&type=email`, `token_hash=${recovery}`]) {
+      await elsewhere.goto(`/callback?${query}`)
+      await expect(elsewhere, query).toHaveURL(EXPIRED)
+      await expect(elsewhere.getByRole('main').getByRole('alert')).toHaveText('Lien invalide ou expiré')
+      expect(await other.cookies(), query).toEqual([])
+    }
+    expect(sql(`select email_confirmed_at is null from auth.users where email = :'e'`, { e: pending.email })).toBe('t')
+    await elsewhere.goto(link)
+    await expect(elsewhere).toHaveURL('/reset-password')
+  } finally {
+    await other.close()
+  }
+})
+
+test('mot de passe oublié : destination fixe, `next` ignoré', async ({ page }) => {
+  const link = await askLink(page, makePlayer())
+  await page.goto(`${link}&next=/collection`)
+  await expect(page).toHaveURL('/reset-password')
+  await expect(page.getByLabel('Nouveau mot de passe')).toBeVisible()
+})
+
+// Gabarit d'origine ({{ .ConfirmationURL }}), gardé par un projet dont la configuration Auth ne change pas (D:954) : lien PKCE, dans le même
+// navigateur.
+test('mot de passe oublié : lien PKCE par /auth/v1/verify → /callback?code=… → /reset-password', async ({ page }) => {
+  const u = makePlayer()
+  const token = new URL(await askLink(page, u)).searchParams.get('token_hash')!
+  const back = new URL('/callback?next=/reset-password', page.url()).href
+  const exchanged = page.waitForRequest((r) => new URL(r.url()).pathname === '/callback')
+  await page.goto(`${SUPABASE_URL}/auth/v1/verify?${new URLSearchParams({ token, type: 'recovery', redirect_to: back })}`)
+  expect(new URL((await exchanged).url()).searchParams.get('code')).toBeTruthy()
+  await expect(page).toHaveURL('/reset-password')
+  await expect(page.getByRole('main')).toContainText(`Ton pseudo est ${u.username}`)
+})
+
+// Adresse sans compte : GoTrue répond de même, sans courriel ni délai entre deux envois.
+test('mot de passe oublié : « Renvoyer le lien » puis « Changer d\'adresse », deux fois de suite → le champ a le focus les deux fois', async ({ page }) => {
+  const { email } = fresh()
+  await page.goto('/forgot-password')
+  const field = page.getByLabel('Adresse courriel')
+  await field.fill(email)
+  for (const turn of ['première fois', 'seconde fois']) {
+    await page.getByRole('button', { name: 'Envoyer le lien' }).click()
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused()
+    await page.getByRole('button', { name: 'Renvoyer le lien' }).click()
+    await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Nouveau lien envoyé\./)
+    await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+    await expect(field, turn).toBeFocused()
+    await expect(field).toHaveValue(email)
+  }
 })
 
 test('lien de réinitialisation invalide → « Lien invalide ou expiré »', async ({ page }) => {
