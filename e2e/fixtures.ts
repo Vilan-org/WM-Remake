@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { type BrowserContext, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Backend } from '../contract/harness.ts'
+import { latestLink } from '../contract/mail.ts'
 import { authCookie, giveCards, hidePresence as hide, makePrivate as privateOf, makeUser, psql, seenAgo as seen } from '../contract/users.ts'
 
 type User = ReturnType<typeof makeUser>
@@ -254,6 +255,16 @@ export async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Adresse courriel').fill(email)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
+}
+
+// Lien « Mot de passe oublié ? » demandé dans cette page pour un joueur de makePlayer, tel que le courriel le porte.
+export async function askLink(page: Page, u: { uid: string }): Promise<string> {
+  const email = `${u.uid}@test.local`
+  await page.goto('/forgot-password')
+  await page.getByLabel('Adresse courriel').fill(email)
+  await page.getByRole('button', { name: 'Envoyer le lien' }).click()
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lien envoyé')
+  return latestLink(email)
 }
 
 export { expect }

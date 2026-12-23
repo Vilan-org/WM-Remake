@@ -219,6 +219,22 @@ test.describe('commandes au téléphone', () => {
   })
 })
 
+test('flèche frappée dès que la première carte est là : prise en compte', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await hydrated(openButton(page))
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('section.ceremony')) return
+      seen.disconnect()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    seen.observe(document.body, { childList: true, subtree: true })
+  })
+  await openButton(page).click()
+  await expect(counter(page, 2)).toBeVisible()
+})
+
 test('parcours au clavier : ouvrir, révéler, récapitulatif, retour sur « Ouvrir »', async ({ page, login }) => {
   const { uid } = await login({ humanVerified: true })
   sql(`update public.profiles set packs_remaining = 2 where id = :'uid'`, { uid })

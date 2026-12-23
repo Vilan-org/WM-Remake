@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
   balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
-  makePrivate, makeStaff, noSideScroll, searchAuctions, signUp, sql, test,
+  makePrivate, makeStaff, noSideScroll, say, searchAuctions, signUp, sql, test,
 } from './fixtures'
 import { stubPush } from './push-stub'
 
@@ -164,7 +164,7 @@ test('axe /admin/reports (staff) : files Joueurs et Images, DmThreadModal ouvert
   try {
     card = sql(`select tests.image_card(:'t')`, { t: title })
     sql(`select wm.report_upsert(:'c', :'a', 'spam', 'détails')`, { c: c.uid, a: a.uid })
-    sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'c', 'bonjour')`, { a: a.uid, c: c.uid })
+    say(a, c, 'bonjour')
     sql(`insert into wm.card_image_reports (card_id, user_id) values (:'k', :'c')`, { k: card, c: c.uid })
     await context.addCookies([{ ...cookieFor(u), url: baseURL! }])
     await page.goto('/admin/reports')

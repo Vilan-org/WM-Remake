@@ -158,7 +158,8 @@ function Reveal(props: Props) {
     else return
     e.preventDefault()
   })
-  useEffect(() => {
+  // Avant l'affichage : une touche frappée dès que la première carte est là compte.
+  useLayoutEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e)
     document.addEventListener('keydown', listener)
     return () => document.removeEventListener('keydown', listener)

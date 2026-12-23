@@ -29,6 +29,8 @@ const FICHES: Record<string, [liste: string, segment: (ligne: { id: string; peer
 }
 // Lecture seule : tout ce qu'une page connectée écrirait d'elle-même (succès, cartes vues, fil lu) est coupé, sauf le renouvellement de la
 // session, les deux rpc par lesquels le navigateur lit son profil et ses paquets (R§3.1) et les contrôles de Cloudflare.
+// shortcut: les requêtes d'un SharedWorker, et une écriture lancée à l'instant où la page est quittée, échappent à Playwright 1.64.1 ; le recap
+// n'en relève aucune. À couper autrement si l'original en montre.
 const COUPEES = /^https?:\/\/(?![^/]*\bcloudflare\.com\/)[^/]+\/(?!cdn-cgi\/|auth\/v1\/token\b|rest\/v1\/rpc\/(?:sync_profile_packs|get_my_profile)\b)/
 
 type Cote = { base: string; chemins: string[]; session?: string; accord: boolean }

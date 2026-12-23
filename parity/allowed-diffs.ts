@@ -1,6 +1,6 @@
 // Écarts admis avec l'original (D§8.4) : un par écart observable. Lu aussi par `node` (matrice, comparateur) : aucun import.
 // Une clé JSON de plus a une entrée par route ; un comportement vu à plusieurs endroits, une seule, sur la route la plus parlante.
-// S = docs/suivi.md et D = la spec, lignes au commit 9a4d676 : `git show 9a4d676:docs/suivi.md` rend le texte d'origine, tests compris.
+// S = docs/suivi.md, D = la spec et R = docs/rea-recap.md, lignes au commit 9a4d676 : `git show 9a4d676:docs/suivi.md` rend le texte d'origine, tests compris.
 // « 2540:9 » = supabase/migrations/2540_*.sql, ligne 9.
 export type EcartAdmis = {
   id: string // stable : 'E9', 'R20', 'D-1'…
@@ -248,9 +248,9 @@ export const allowedDiffs: readonly EcartAdmis[] = [
   },
   {
     id: 'S-128', route: '/terms',
-    ecart: 'Les pages légales (aussi `/privacy`) disent « tu », et non « vous ».',
+    ecart: 'Les pages légales (aussi `/privacy`), `/forgot-password` et `/verify-email` disent « tu », et non « vous ».',
     raison: 'Une seule voix dans toute l\'app (A11 du M6a).',
-    source: 'S:128',
+    source: 'S:128, S:200',
   },
   {
     id: 'S-129-pseudo', route: '*',
@@ -621,5 +621,41 @@ export const allowedDiffs: readonly EcartAdmis[] = [
     ecart: 'Le h1, le pseudo, est en `font-extrabold` et non `font-bold`, sans `inline-flex items-center gap-2` ni icône.',
     raison: JEU,
     source: 'S:187',
+  },
+  {
+    id: 'R-106-guilde', route: '/',
+    ecart: 'La guilde d\'exemple de l\'accueil s\'appelle « Les Bibliophiles », et non « Les Encyclopédistes ».',
+    raison: JEU,
+    source: 'R:106',
+  },
+  {
+    id: 'R-106-concours', route: '/',
+    ecart: 'L\'accueil n\'a pas de section sur les concours.',
+    raison: 'Les concours sont hors du périmètre : rien n\'en est connu.',
+    source: 'R:106, D:43',
+  },
+  {
+    id: 'S-369', route: '/trades',
+    ecart: 'Une offre récente porte une date relative (« il y a 3 h », « hier »), et non la date courte (« 20 sept. »), qui vient ensuite ; `time[datetime]` ne change pas.',
+    raison: JEU,
+    source: 'S:369',
+  },
+  {
+    id: 'R-128', route: '/marketplace',
+    ecart: 'Les compteurs des onglets sont en pastille : « Mes ventes n / 5 », « Mes enchères n » et « Historique n », au lieu de « Mes ventes (n/5) », « Mes enchères (n) » et « Historique (n) ».',
+    raison: JEU,
+    source: 'R:128',
+  },
+  {
+    id: 'R-123', route: '/pulls',
+    ecart: 'Le paquet est redessiné : sa pièce de puzzle sombre ne porte aucune lettre et la marque est écrite en entier dessous, au lieu du logo « WM » en forme de pièce de puzzle.',
+    raison: 'Aucun visuel d\'origine copié : le paquet est recréé.',
+    source: 'R:123, D:99',
+  },
+  {
+    id: 'R-126', route: '/global-collection',
+    ecart: 'Les pages du catalogue ne sont pas gardées dans `sessionStorage` : aucune clé `gc_v11_/api/cards?<query>`, et une page déjà vue est redemandée au serveur.',
+    raison: 'Le catalogue est en cache au serveur, le même pour tous ; les amis et les souhaits du joueur sont relus à chaque page.',
+    source: 'R:126',
   },
 ]

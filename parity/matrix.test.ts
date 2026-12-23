@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { ORIGINAL, normalizeBrand } from '@/lib/brand'
+import { recapCells } from '@/lib/contract'
 import { allowedDiffs } from './allowed-diffs'
 import { erreurs, lire, recapRows, render, routeRows } from './matrix'
 import { type Ligne, proofs } from './proofs'
@@ -21,6 +22,42 @@ describe('clés du recap', () => {
     expect(de('§6.8')).toContain('§6.8 `#signup-otp-code`')
     expect(de('§6.8')).toContain('§6.8 `button[aria-label="Ajouter aux favoris"]` / `"Retirer des favoris"`')
     expect(de('§6.8').at(-1)).toBe('§6.8 `.wm-belt-card` (landing)')
+  })
+})
+
+// Relevés de R§2 absents tels quels de notre code sans que l'écran diffère : textes écrits par morceaux, ou mots du recap lui-même.
+const PAREILS = [
+  'J\'accepte les Conditions d\'utilisation et les Règles de la communauté.', 'Prochain dans 8:27', 'Carte 1 / 5', 'Encore 4 cartes',
+  'Nouvelle/New', '221', '← Précédent / Page 1 / 47 / Suivant →', '2 773 461 cartes au total', 'ami possède', 'De <pseudo>', '· Refusé',
+  '· Accepté', '<pseudo> offre', 'SR · <titre tronqué ~20 car.>…', '3m 18s', 'Vendu par X',
+]
+
+describe('textes relevés', () => {
+  // Notre code sans commentaires, ses espaces insécables lues comme des espaces.
+  const code = ['app', 'components', 'lib'].flatMap((d) => readdirSync(d, { recursive: true }).map((f) => `${d}/${f}`))
+    .filter((f) => /(?<!\.test)\.tsx?$/.test(f)).map(lire).join('\n')
+    .replace(/\/\*[^]*?\*\/|(?<!:)\/\/.*/g, '').replaceAll('&apos;', '\'').replace(/\\u(00a0|202f)/g, ' ')
+  const lignes = recap.split('\n').filter((l) => l.startsWith('| ')).map(recapCells)
+  const pages = de('§2').map((cle) => lignes.find((c) => c[1] === cle.slice(5))!).filter((c) => c.at(-2) === 'conf.')
+    .map((cells) => ({ page: cells[1].split('`')[1], releve: cells.join(' ').replace(/[*`]/g, '') }))
+  const ecarts = (page: string) => allowedDiffs.filter((d) => d.route === page || d.ecart.includes(`\`${page}\``)).map((d) => d.ecart)
+
+  // Cherché dans tout le code et non dans sa page : un texte changé sur sa page mais écrit ailleurs passe sans bruit.
+  it('page « conf. » (R§2) : un texte relevé que nous avons changé est cité par un écart de cette page ; pour un « vous », ce mot suffit (D:696)', () => {
+    expect(pages.length).toBe(15)
+    const muets = pages.flatMap(({ page, releve }) => {
+      const cite = (texte: string) => ecarts(page).some((e) => e.includes(/\bv(ous|otre)\b/i.test(texte) ? '« vous »' : `« ${texte} »`))
+      // « Titre — marque » : le titre seul.
+      return [...releve.matchAll(/« (.+?)(?: — \S+)? »/g)].map((m) => m[1])
+        .filter((texte) => !code.includes(texte) && !PAREILS.includes(texte) && !cite(texte)).map((texte) => `${page} : « ${texte} »`)
+    })
+    expect(muets).toEqual([])
+  })
+
+  it.each([['/', 'concours'], ['/global-collection', 'gc_v11_']])('page %s : « %s », relevé et absent chez nous, est nommé par un écart', (page, mot) => {
+    expect(pages.find((p) => p.page === page)?.releve).toContain(mot)
+    expect(code).not.toContain(mot)
+    expect(ecarts(page).join('\n')).toContain(mot)
   })
 })
 

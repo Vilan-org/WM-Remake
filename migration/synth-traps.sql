@@ -38,9 +38,10 @@ alter table public.profiles disable trigger coupe;
 -- piège triggers_sans_chemin → trigger_sans_chemin avertissement 1
 create function public.piege() returns trigger language plpgsql as 'begin return null; end';
 create trigger suit_enchere after update on public.auctions for each row execute function public.piege();
--- Chemin fixé, ou déjà coupé : ne compte pas.
+-- Chemin fixé, fonction livrée avec PostgreSQL ou déjà coupé : ne compte pas.
 create function public.fixe() returns trigger language plpgsql set search_path = public as 'begin return null; end';
 create trigger suit_mise after insert on public.auction_bids for each row execute function public.fixe();
+create trigger a_vide before update on public.auctions for each row execute function suppress_redundant_updates_trigger();
 create trigger coupe after update on public.auctions for each row execute function public.piege();
 alter table public.auctions disable trigger coupe;
 

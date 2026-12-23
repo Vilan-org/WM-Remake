@@ -113,8 +113,12 @@ for etape in gel corrections "empreinte avant"; do bascule 0 wm_b $etape; done
 chrono pg_dump $PG_DUMP -Fc "$(url wm_b)" >"$tmp/b.dump"
 chrono pg_restore restaure wm_cible
 for etape in "empreinte restauree" index migrations rattrapage "empreinte apres" verdict degel jobs; do bascule 0 wm_cible $etape; done
-ab() { node "$root/migration/reconcile-diff.ts" "$tmp/wm_a/apres.json" "$tmp/wm_b/apres.json" || [[ $? -eq 1 ]]; }
-egal "A et B : même empreinte au bout" "" ab
+ab() {
+  local code=0
+  node "$root/migration/reconcile-diff.ts" "$tmp/wm_a/apres.json" "$tmp/wm_b/apres.json" || code=$?
+  echo "sortie $code"
+}
+egal "A et B : même empreinte au bout" "sortie 0" ab
 schema wm_a >"$tmp/schema.txt"
 egal "A et B : même schéma, droits compris" "" depuis "$tmp/schema.txt" schema wm_cible
 egal "B : sessions et empreintes de mot de passe d'auth restaurées" "$(((joueurs + 3) / 4))|$((joueurs + 1))" q "$(url wm_cible)" -c "select
@@ -837,6 +841,8 @@ recule retour_sans_wm "$base" suite_marquee_blocage
 reprise wm_tot "$base"
 for fichier in "$root"/supabase/migrations/1[0-2]*.sql; do q "$(url wm_tot)" -1 -f "$fichier" >/dev/null; done
 recule retour_sans_sequestre wm_tot suite_marquee_blocage
+# Avant le premier rattrapage, rien n'a relevé la marque : une autre, donnée par erreur, n'efface aucune étoile.
+MARQUE=starred recule retour_autre_marque migree_marquee_blocage suite_marquee_blocage
 reprise wm_altere wm_marquee_blocage
 bascule 1 wm_altere migrations
 egal "migrations : refus sans gel" "cutover : refus, gel absent, attendu : ouvert ou clos" cat "$trace/sortie"
