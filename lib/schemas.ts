@@ -54,6 +54,8 @@ export const CollectionFilters = z.object({
   owned_by: z.uuid().optional(),
 })
 export const CollectionQuery = CollectionFilters.extend({ page: pageParam, limit: intParam.optional(), sort: CollectionSort.optional() })
+// GET /api/my-collection/new : pages seules (« Nouvelles », M6c).
+export const CollectionPage = CollectionQuery.pick({ page: true, limit: true })
 
 export const filterArgs = (i: z.infer<typeof CollectionFilters>) => ({
   // || et non ?? : un q= vide ne masque pas search.
@@ -65,6 +67,8 @@ export const filterArgs = (i: z.infer<typeof CollectionFilters>) => ({
 export const ProfilePatch = z.object({ bio: pgText.optional(), is_public: z.boolean().optional(), avatar_user_card_id: z.uuid().nullable().optional() })
 // Vitrine : l'emplacement 0 à 3 est une règle SQL (« Emplacement de vitrine inconnu (0 à 3) ») ; int32 pour éviter un 22003.
 export const ShowcaseBody = z.object({ position: z.int32(), user_card_id: z.uuid() })
+// La vitrine entière (wm.showcase_set_all, O10) : bornes et doublons en SQL.
+export const ShowcaseAll = z.object({ slots: z.array(ShowcaseBody).max(4) })
 export const ShowcasePosition = z.object({ position: z.int32() })
 // Motif et longueur des détails validés en SQL.
 export const ReportBody = z.object({ reportedUserId: z.uuid(), reason: pgText, details: pgText.optional() })
@@ -82,6 +86,8 @@ export const GuildMembersQuery = z.object({ limit: intParam.optional(), offset: 
 // Succès (R§3.8) et classements (D:613) : board et period validés ici, avant la clé du cache (G11).
 export const AchievementCheck = z.object({ event: z.literal('achievements_sync', { error: 'Événement inconnu' }) })
 export const AchievementClaim = z.object({ achievement_id: z.guid({ error: 'UUID invalide' }) }) // guid : les ids du catalogue sont des md5 sans nibble de version, z.uuid() les refuserait
+// Objectif du jour (M6c, Task 20) : une clé de wm.config.daily_quests (open, sr, win), inconnue → 404 en SQL.
+export const QuestClaim = z.object({ quest: pgText.min(1).max(32) })
 export const LeaderboardQuery = z.object({
   board: z.enum(['battles', 'collection', 'legendary'], { error: 'Classement inconnu' }).default('battles'),
   period: z.enum(['week', 'all'], { error: 'Période inconnue' }).default('week'),
@@ -100,8 +106,14 @@ export const PushSubscriptionBody = PushEndpoint.extend({
     auth: z.string({ error: INVALID_PUSH }).regex(/^[A-Za-z0-9_-]{21}[AQgw]$/, INVALID_PUSH),
   }, { error: INVALID_PUSH }),
 })
-// Types validés en SQL (« Type de notification inconnu ») ; 13 aujourd'hui.
-export const PushTypes = z.object({ push_types: z.array(pgText).max(20) })
+// Types validés en SQL (« Type de notification inconnu ») ; 24 depuis 2490 (O10).
+export const PushTypes = z.object({ push_types: z.array(pgText).max(50) })
+
+// Formulaire de contact de /settings (wm.contact_send, O10) : sujets de la table, texte borné en SQL (1 à 2 000 caractères).
+export const ContactSubject = z.enum(['game', 'bug', 'billing', 'data'], { error: 'Sujet inconnu' })
+export const ContactBody = z.object({ subject: ContactSubject, body: pgText })
+// Nouvelle adresse courriel (POST /api/account/email, O10) : la règle des champs type=email des navigateurs ; GoTrue la revérifie.
+export const EmailChange = z.object({ email: z.email({ pattern: z.regexes.html5Email, error: 'Adresse courriel invalide' }).max(254) })
 
 // Espace staff (D§7.12) : longueurs du motif et bornes en SQL.
 export const AdminReason = z.object({ reason: pgText })
@@ -134,6 +146,8 @@ export const ImageReportParams = z.object({ id: z.uuid() })
 
 // Suppression du compte : confirmée par la saisie du pseudo, comparé en SQL (wm.account_delete).
 export const AccountDelete = z.object({ username: pgText })
+// « Changer d'adresse » de l'inscription : l'id du compte en attente et la clé du formulaire (32 octets aléatoires en hex, Task 27).
+export const SignupRelease = z.object({ user_id: z.uuid(), key: z.string().regex(/^[0-9a-f]{64}$/, { error: 'Clé invalide' }) })
 
 // Boutique (M6b, G31) : article du Checkout ; session de retour, les ids du banc ont des `_`.
 export const CheckoutInput = z.object({ item: z.enum(['pro_monthly', 'wb_2500'], { error: 'Article inconnu' }) })

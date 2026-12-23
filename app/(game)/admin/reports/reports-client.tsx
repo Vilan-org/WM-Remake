@@ -28,9 +28,9 @@ const EMPTY: Record<Tab, Record<Status, string>> = {
   images: { open: 'Aucune image signalée.', reviewed: '' },
 }
 const FLAGS = {
-  hide: { title: 'Masquer cette image ?', action: 'Masquer l\'image' },
-  nsfw: { title: 'Marquer cette image comme sensible ?', action: 'Marquer sensible' },
-  keep: { title: 'Garder cette image ?', action: 'Garder l\'image' },
+  hide: { title: 'Masquer cette image\u202f?', action: 'Masquer l\'image' },
+  nsfw: { title: 'Marquer cette image comme sensible\u202f?', action: 'Marquer sensible' },
+  keep: { title: 'Garder cette image\u202f?', action: 'Garder l\'image' },
 } as const
 type Mode = keyof typeof FLAGS
 // Drapeaux envoyés pour une décision de la file des images (keep : l'image redevient visible, sensible inchangé).
@@ -153,7 +153,7 @@ export function ReportsClient({ role }: { role: StaffRole }) {
                     <p className="text-sm wrap-anywhere">{`${who(r.reporter)} a signalé ${who(r.reported)}`}</p>
                     <p className="text-sm text-[var(--color-foreground)]/70">
                       <time dateTime={r.created_at}>{formatDateTime(r.created_at)}</time>
-                      {` · Sanctions actives de la cible : ${formatInt(r.active_sanctions)}`}
+                      {` · Sanctions actives de la cible\u00a0: ${formatInt(r.active_sanctions)}`}
                     </p>
                     {r.review && (
                       <p className="text-sm wrap-anywhere">
@@ -211,7 +211,7 @@ export function ReportsClient({ role }: { role: StaffRole }) {
       )}
       {open?.k === 'review' && (
         <ActionModal
-          title={open.status === 'resolved' ? 'Marquer ce signalement comme traité ?' : 'Classer ce signalement sans suite ?'}
+          title={open.status === 'resolved' ? 'Marquer ce signalement comme traité\u202f?' : 'Classer ce signalement sans suite\u202f?'}
           consequence={open.status === 'resolved' ? 'Le signalement passe dans les traités, avec ton nom.' : 'Le signalement passe dans les traités, sans suite donnée.'}
           action={open.status === 'resolved' ? 'Marquer traité' : 'Classer sans suite'}
           tone="primary"

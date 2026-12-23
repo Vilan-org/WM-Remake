@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { toast } from '@/components/ui/toast'
+import { toast, toastFailure } from '@/components/ui/toast'
 import { ApiError, unsure } from './api'
-import { afterChallenge, challengeFriend } from './challenge'
+import { afterChallenge, challengeFriend, challengeToast } from './challenge'
 
 // toast écrit dans le DOM : remplacé par un espion (aucun DOM ici).
-vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }))
+vi.mock('@/components/ui/toast', () => ({ toast: vi.fn(), toastFailure: vi.fn() }))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -83,4 +83,19 @@ test('afterChallenge, bataille déjà ouverte, page quittée : aucun router.push
   afterChallenge(router, { id: 'b0', existing: true }, 'Alice', false)
   expect(router.push).not.toHaveBeenCalled()
   expect(vi.mocked(toast).mock.calls).toEqual([['Une bataille est déjà en cours avec Alice.']])
+})
+
+test('challengeToast : page quittée pendant la réponse → aucun router.push, le toast ; refus 429 → toastFailure avec son repli', async () => {
+  const router = { push: vi.fn() }
+  const onScreen = { current: true }
+  stubFetch(async () => {
+    onScreen.current = false
+    return Response.json({ battle: { id: 'b1' }, id: 'b1' }, { status: 201 })
+  })
+  await challengeToast(router, new Map(), { id: 'u2', username: 'Alice' }, onScreen)
+  expect(router.push).not.toHaveBeenCalled()
+  expect(vi.mocked(toast).mock.calls).toEqual([['Défi envoyé à Alice.']])
+  stubFetch(async () => Response.json({ error: 'x', message: 'x' }, { status: 429 }))
+  await challengeToast(router, new Map(), { id: 'u2', username: 'Alice' }, { current: true })
+  expect(vi.mocked(toastFailure).mock.calls).toEqual([[expect.objectContaining({ status: 429 }), 'Le défi n\'a pas abouti.']])
 })

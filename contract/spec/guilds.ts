@@ -2,19 +2,35 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, created, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, created, failed, giveCards, hidePresence, idem, Iso, lastSeen, makePrivate, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 import { befriend } from './friends.ts'
 
 // Formes strictes (comme battles.ts) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
 const Who = z.strictObject({ id: z.uuid(), username: z.string() })
 const Guild = z.strictObject({ id: z.uuid(), name: z.string(), description: z.string().nullable(), leader_id: z.uuid().nullable(), created_at: Iso })
 const Membership = z.strictObject({ guild_id: z.uuid(), user_id: z.uuid(), role: z.enum(['leader', 'member']), joined_at: Iso })
-const Invite = z.strictObject({ guild_id: z.uuid(), guild_name: z.string(), inviter_username: z.string(), created_at: Iso })
-const State = z.strictObject({ guild: Guild.nullable(), membership: Membership.nullable(), member_count: z.int().min(0), invites: z.array(Invite) })
+// Invitation : avatar de l'invitant, membres et rang de la semaine de la guilde (nul sans point) en plus (2480, O9).
+const Invite = z.strictObject({
+  guild_id: z.uuid(), guild_name: z.string(), inviter_username: z.string(), created_at: Iso, inviter_avatar_url: z.string().nullable(),
+  member_count: z.int().min(1), rank: z.int().min(1).nullable(),
+})
+// Statistiques de la semaine d'un membre (2480, O9) : rang dans sa guilde, victoires, W des ventes, points.
+const Week = { rank: z.int().min(1), wins: z.int().min(0), wb: z.int().min(0), points: z.int().min(0) }
+// Meilleurs membres de la semaine et soi (2480, O9).
+const WeekMember = z.strictObject({
+  user_id: z.uuid(), username: z.string(), avatar_url: z.string().nullable(), role: z.enum(['leader', 'member']), ...Week, ...Tags,
+})
+// online_count : membres de sa guilde en ligne qui ne masquent pas leur présence (2500, O8).
+const State = z.strictObject({
+  guild: Guild.nullable(), membership: Membership.nullable(), member_count: z.int().min(0), invites: z.array(Invite), week_members: z.array(WeekMember),
+  online_count: z.int().min(0),
+})
 const Ok = z.strictObject({ ok: z.literal(true) })
+// Avatar, pro, guild, statistiques de la semaine et karma en plus (2480, O9) ; présence (2500, O8).
 const Member = z.strictObject({
   user_id: z.uuid(), id: z.uuid(), username: z.string(), profile: z.strictObject({ username: z.string() }),
-  user: z.strictObject({ username: z.string() }), role: z.enum(['leader', 'member']), joined_at: Iso,
+  user: z.strictObject({ username: z.string() }), role: z.enum(['leader', 'member']), joined_at: Iso, avatar_url: z.string().nullable(),
+  ...Tags, ...Week, karma: z.int().min(0), ...Seen,
 })
 const Members = z.strictObject({ members: z.array(Member), hasMore: z.boolean() })
 const Message = z.strictObject({
@@ -74,10 +90,10 @@ const spec = (method: RouteSpec['method'], path: string, cases: RouteSpec['cases
 export const guilds: RouteSpec[] = [
   spec('GET', '/', [
     {
-      name: 'sans guilde → State à guild nul, member_count 0, invites []',
+      name: 'sans guilde → State à guild nul, member_count 0, invites [], online_count 0',
       run: async (env) => {
         const s = await ok(await get(env, '', player(env).uid), State)
-        assert.deepEqual(s, { guild: null, membership: null, member_count: 0, invites: [] })
+        assert.deepEqual(s, { guild: null, membership: null, member_count: 0, invites: [], week_members: [], online_count: 0 })
       },
     },
     {
@@ -90,6 +106,24 @@ export const guilds: RouteSpec[] = [
         const s = await ok(await get(env, '', me.uid), State)
         assert.equal(s.guild, null)
         assert.deepEqual(s.invites.map((i) => [i.guild_id, i.inviter_username]), [[guild, leader.username]])
+      },
+    },
+    {
+      name: 'invitation d\'une guilde de 2 membres classée cette semaine → member_count 2, rank = guild_week_values, avatar de l\'invitant (2480, O9) ; '
+        + 'membre → week_members = guild_get en psql, le meilleur d\'abord, soi compris à 0 point',
+      run: async (env) => {
+        const { leader, rest: [a], guild } = guildOf(env)
+        sql(env, `update public.profiles set avatar_url = 'https://upload.wikimedia.org/o9.jpg' where id = :'u'`, { u: leader.uid })
+        sql(env, `select wm.guild_score_add(:'u', 'wb', 40, now())`, { u: leader.uid })
+        const me = player(env)
+        befriend(env, leader.uid, me.uid)
+        sql(env, `select wm.guild_invite(:'l', :'m')`, { l: leader.uid, m: me.uid })
+        const [invite] = (await ok(await get(env, '', me.uid), State)).invites
+        assert.deepEqual([invite.member_count, invite.inviter_avatar_url], [2, 'https://upload.wikimedia.org/o9.jpg'])
+        assert.equal(invite.rank, Number(sql(env, `select rnk from wm.guild_week_values() where guild_id = :'g'`, { g: guild })))
+        const s = await ok(await get(env, '', a.uid), State)
+        assert.deepEqual(s.week_members, JSON.parse(sql(env, `select wm.guild_get(:'u') -> 'week_members'`, { u: a.uid })))
+        assert.deepEqual(s.week_members.map((w) => [w.user_id, w.rank, w.points]), [[leader.uid, 1, 40], [a.uid, 2, 0]])
       },
     },
   ]),
@@ -240,6 +274,47 @@ export const guilds: RouteSpec[] = [
         assert.deepEqual([one.members.length, one.hasMore], [1, true])
         await failed(await get(env, '/members?limit=-1', a.uid), 400, 'invalid_request')
         await refused(await get(env, '/members', player(env).uid), 404, NO_GUILD)
+      },
+    },
+    {
+      name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque, un membre privé non ami → aucune clé ; '
+        + 'GET / → online_count = membres en ligne dont la présence est montrée ; ami, le membre privé → présence et compté (V9)',
+      run: async (env) => {
+        const { leader, rest: [a, b, c] } = guildOf(env, 3)
+        seenAgo(db(env), leader.uid, '2 hours')
+        for (const u of [b, c]) seenAgo(db(env), u.uid, '0 seconds')
+        hidePresence(db(env), b.uid)
+        makePrivate(db(env), c.uid)
+        const members = async () => (await ok(await get(env, '/members', a.uid), Members)).members
+        const none = (m: object) => assert.ok(!('online' in m) && !('last_seen_at' in m), JSON.stringify(m))
+        const by = (list: z.infer<typeof Member>[], uid: string) => list.find((m) => m.user_id === uid)!
+        const seen = (uid: string) => lastSeen(db(env), uid)
+        let list = await members()
+        assert.deepEqual([by(list, leader.uid).online, by(list, leader.uid).last_seen_at, by(list, a.uid).online, by(list, a.uid).last_seen_at],
+          [false, seen(leader.uid), true, seen(a.uid)])
+        none(by(list, b.uid))
+        none(by(list, c.uid))
+        assert.equal((await ok(await get(env, '', a.uid), State)).online_count, 1)
+        befriend(env, a.uid, c.uid)
+        list = await members()
+        assert.deepEqual([by(list, c.uid).online, by(list, c.uid).last_seen_at], [true, seen(c.uid)])
+        assert.equal((await ok(await get(env, '', a.uid), State)).online_count, 2)
+      },
+    },
+    {
+      name: 'statistiques de la semaine (2480, O9) : une vente de 70 du membre (guild_score_add) → rang 1, wb 70, points 70 ; le chef PRO à 0, rang 2 ; '
+        + 'avatar, pro, guild et karma ; = guild_members en psql',
+      run: async (env) => {
+        const { leader, rest: [a], guild } = guildOf(env)
+        sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: leader.uid })
+        sql(env, `select wm.guild_score_add(:'u', 'wb', 70, now())`, { u: a.uid })
+        const { members } = await ok(await get(env, '/members', a.uid), Members)
+        assert.deepEqual(members, JSON.parse(sql(env, `select wm.guild_members(:'u') -> 'members'`, { u: a.uid })))
+        const name = sql(env, `select name from public.guilds where id = :'g'`, { g: guild })
+        assert.deepEqual(members.map((m) => [m.user_id, m.rank, m.wins, m.wb, m.points, m.karma, m.pro, m.guild, m.avatar_url]), [
+          [leader.uid, 2, 0, 0, 0, 0, true, { id: guild, name }, null],
+          [a.uid, 1, 0, 70, 70, 0, false, { id: guild, name }, null],
+        ])
       },
     },
   ]),

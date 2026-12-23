@@ -2,7 +2,7 @@ import { createPoller } from '@/lib/poll'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // Module pur, lu aussi par lib/push.ts côté serveur (B4).
-export { notificationView, type Notification } from '@/lib/notification-view'
+export { notificationCard, notificationView, type Notification } from '@/lib/notification-view'
 
 type Doc = Parameters<typeof createPoller>[0]['doc']
 

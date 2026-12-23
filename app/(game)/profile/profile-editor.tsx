@@ -1,367 +1,415 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { ArrowRight, Check, Eye, Globe, Lock, Medal, Pencil, Plus, Sparkles, TrendingUp, Trophy, X } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
-import { Card, SIZES } from '@/components/card/Card'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { AchievementRow, useAchievements } from '@/components/achievements/achievements'
+import { Card, copyFace } from '@/components/card/Card'
+import type { OwnedItem } from '@/components/card/CardModal'
+import { SIZES } from '@/components/card/sizes'
+import { isGuildState, type Guild } from '@/components/guild/types'
 import { CardPicker } from '@/components/profile/CardPicker'
-import { copyFace, type ProfileView, type ShowcaseItem } from '@/components/profile/types'
+import { GuildMeta, Hero, metaIcon, metaLink, RarityStats, SHOWCASE_PANEL, ShowcaseStage, StatTiles } from '@/components/profile/parts'
+import type { ShowcaseItem } from '@/components/profile/types'
+import { useSectionWrites } from '@/components/profile/useSectionWrites'
+import { SECTIONS } from '@/components/settings/sections'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
-import { Avatar } from '@/components/ui/Avatar'
-import { ghost, primary } from '@/components/ui/button'
+import { useShop } from '@/components/shop/ShopProvider'
+import { Badge } from '@/components/ui/Badge'
+import { line, lineIcon, lineSm, link, playSm, quiet } from '@/components/ui/button'
+import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { split } from '@/components/ui/panel'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { formatInt } from '@/lib/format'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { api } from '@/lib/api'
+import { formatInt, ordinal, profileHref } from '@/lib/format'
+import { useOnScreen } from '@/lib/on-screen'
+import { ownRarityCounts, ownRow, profileApi, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
+import { isPro } from '@/lib/shop'
 
 const entry = navEntry('/profile')
-// Sa ligne profiles, lue en direct sous RLS (modèle /settings) ; id en plus (PF16).
-type Row = { id: string; username: string; bio: string | null; is_public: boolean; avatar_url: string | null; created_at: string }
-type Part = 'avatar' | 'bio' | 'public' | 'showcase'
-type RowPart = Exclude<Part, 'showcase'>
-const FIELD = { avatar: 'avatar_url', bio: 'bio', public: 'is_public' } as const satisfies Record<RowPart, keyof Row>
 type Mine = { showcase: ShowcaseItem[] }
-// Échec d'une écriture (role=alert) et l'état affiché de sa section à son départ : l'alerte tombe dès que cet état change.
-type Fail = { text: string; at: string }
-const ROW_FAILED = 'Ton profil n\'a pas pu être chargé.'
-const hint = 'text-sm text-[var(--color-foreground)]/70'
+// Sa ligne profiles (ownRow) : le héros.
+type Row = { username: string; bio: string | null; avatar_url: string | null; is_public: boolean; created_at: string }
+type Stats = { stats: ProfileStats; counts: RarityCounts }
+// Chaque lecture : null en cours, false en échec ; relue en échec avec une valeur affichée, la valeur reste.
+type Read<T> = T | null | false
+const keep = <T,>(set: (f: (old: Read<T>) => Read<T>) => void) => (v: T | null) => set((old) => v ?? (old || false))
 
-// /profile (M4b-24) : avatar, bio, visibilité et vitrine de son profil. Quatre sections, chacune avec son chargement, son échec, sa génération
-// et sa garde. Aucun id fixe (useId) ; relu à chaque affichage (Activity compris).
+// Compteurs du profil (wm.profile_get, O10) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
+const readStats = (username: string): Promise<Stats | null> => Promise.all([
+  api<{ stats?: unknown } | null>(profileApi(username)).then((r) => profileStatsOf(r?.stats), () => null),
+  ownRarityCounts(username),
+]).then(([stats, counts]) => (stats && counts ? { stats, counts } : null))
+
+// /profile : la vue de son profil (M profil.html, E11, J16) : héros (avatar, pseudo, PRO, ligne de méta, bio, rang et « Voir le
+// classement »), vitrine sur l'aura « vedette » (J15), statistiques de la collection, succès récents avec « Réclamer ». L'édition :
+// /settings (« Modifier le profil ») et la modale « Ma vitrine » (CardPicker), un brouillon enregistré en une écriture. h1
+// « Profil » gardé (titre de navEntry). Chaque lecture a son échec et son « Réessayer » ; data-ready une fois toutes faites ; relu à
+// chaque affichage (Activity compris). Aucun id fixe (useId).
 export function ProfileEditor() {
   const id = useId()
-  // null : en lecture ; false : lecture en échec.
-  const [row, setRow] = useState<Row | null | false>(null)
-  const [slots, setSlots] = useState<ShowcaseItem[] | null | false>(null)
-  // Bio en cours de saisie ; null : celle de la ligne.
-  const [draft, setDraft] = useState<string | null>(null)
-  const [saved, setSaved] = useState('')
-  // Case « Profil public » pendant son envoi ; null : la valeur de la ligne.
-  const [sending, setSending] = useState<boolean | null>(null)
-  const [fails, setFails] = useState<Partial<Record<Part, Fail>>>({})
-  const [picker, setPicker] = useState<{ mode: 'avatar' } | { mode: 'showcase'; position: number } | null>(null)
-  // Une écriture par section à la fois : aria-disabled et garde, jamais disabled.
-  const [busy, setBusy] = useState<Partial<Record<Part, boolean>>>({})
-  const inflight = useRef(new Set<Part>())
-  // Clés apiOnce par section, et les sections dont une requête est en vol (sa clé reste tant que son issue est inconnue).
-  const keys = useRef<Record<Part, Map<string, string>>>({ avatar: new Map(), bio: new Map(), public: new Map(), showcase: new Map() })
-  const writing = useRef(new Set<Part>())
-  // Générations par section : une lecture les avance toutes, une écriture la sienne à son départ et à son arrivée ; une lecture n'applique
-  // que les sections dont la génération n'a pas bougé depuis son départ.
-  const gens = useRef<Record<Part, number>>({ avatar: 0, bio: 0, public: 0, showcase: 0 })
-  // Titres des sections : la cible du focus de leur « Réessayer ».
-  const avatarHead = useRef<HTMLHeadingElement>(null)
-  const bioHead = useRef<HTMLHeadingElement>(null)
-  const publicHead = useRef<HTMLHeadingElement>(null)
-  const showcaseHead = useRef<HTMLHeadingElement>(null)
+  // Pseudo de la coquille (wm.nav_state), relu à chaque navigation : le lien vers sa page publique ; PRO de wm.shop_state.
+  const { state, failed } = useShop()
+  const name = !failed && state?.nav ? state.nav.username : null
+  const pro = !failed && !!state && isPro(state.me)
+  const [row, setRow] = useState<Read<Row>>(null)
+  const [rank, setRank] = useState<Read<PlayerBoard>>(null)
+  const [stats, setStats] = useState<Read<Stats>>(null)
+  const [statsTry, setStatsTry] = useState(0)
+  const [slots, setSlots] = useState<Read<ShowcaseItem[]>>(null)
+  // Sa guilde (GET /api/guilds) : son nom dans la ligne de méta, « Sans guilde » sinon ; en échec, rien (aucune donnée inventée).
+  const [guild, setGuild] = useState<Read<{ guild: Guild | null }>>(null)
+  // Modale « Ma vitrine » : son brouillon (null : fermée) et l'emplacement choisi.
+  const [draft, setDraft] = useState<ShowcaseItem[] | null>(null)
+  const [sel, setSel] = useState(0)
+  const w = useSectionWrites<'showcase'>()
+  const onScreen = useOnScreen()
   const root = useRef<HTMLDivElement>(null)
-  const changeAvatar = useRef<HTMLButtonElement>(null)
-  // Cible du focus quand le contrôle focalisé disparaît (« Retirer », emplacement rempli) : prise après le rendu, si le focus est sur body.
-  const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null)
+  // Titres : les cibles du focus de leur « Réessayer ».
+  const h1 = useRef<HTMLHeadingElement>(null)
+  const head = useRef<HTMLHeadingElement>(null)
+  const statsHead = useRef<HTMLHeadingElement>(null)
+  const achHead = useRef<HTMLHeadingElement>(null)
+  const slotList = useRef<HTMLOListElement>(null)
+  const ach = useAchievements({ root, head: achHead })
 
-  // Section relue : une relance est une nouvelle intention, qu'une clé gardée rejouerait avec une réponse ancienne (modifiée ailleurs entre-temps).
-  // Jamais pendant une requête de la section, dont l'issue n'est pas encore connue.
-  const forget = (part: Part) => {
-    if (!writing.current.has(part)) keys.current[part].clear()
-  }
-
-  // Ligne absente ou en erreur : une lecture en échec. Relue avec une ligne affichée, l'échec la laisse telle quelle. Rend la ligne lue.
-  const readRow = (): Promise<Row | null> => {
-    const g = { avatar: ++gens.current.avatar, bio: ++gens.current.bio, public: ++gens.current.public }
-    const sb = createBrowserSupabase()
-    return sb.auth.getSession()
-      .then(({ data: auth }) => sb.from('profiles').select('id, username, bio, is_public, avatar_url, created_at').eq('id', auth.session?.user.id ?? '').maybeSingle())
-      .then(({ data, error }) => (error || !data ? null : (data as Row)), () => null)
-      .then((r) => {
-        const fresh = { avatar: g.avatar === gens.current.avatar, bio: g.bio === gens.current.bio, public: g.public === gens.current.public }
-        if (!fresh.avatar && !fresh.bio && !fresh.public) return null
-        if (r) (['avatar', 'bio', 'public'] as const).forEach((p) => { if (fresh[p]) forget(p) })
-        setRow((old) => (!r ? old || false : !old ? r : {
-          ...r,
-          avatar_url: fresh.avatar ? r.avatar_url : old.avatar_url,
-          bio: fresh.bio ? r.bio : old.bio,
-          is_public: fresh.public ? r.is_public : old.is_public,
-        }))
-        return r
-      })
-  }
-  // 2xx sans `showcase` lisible (api() rend null) : une lecture en échec.
+  const readRow = () => ownRow<Row>('username, bio, avatar_url, is_public, created_at').then(keep(setRow))
+  // Le classement que « Voir le classement » ouvre par défaut : victoires de la semaine.
+  const readRank = () => readBoard('battles', 'week').then(keep(setRank))
+  const readGuild = () => api<unknown>('/api/guilds').then((r) => (isGuildState(r) ? { guild: r.guild } : null), () => null).then(keep(setGuild))
+  // 2xx sans `showcase` lisible (api() rend null) : une lecture en échec. Rend la vitrine lue, null en échec, undefined si une lecture plus
+  // récente (ou la page quittée) l'a remplacée.
   const readSlots = () => {
-    const g = ++gens.current.showcase
+    const g = w.bump('showcase')
     return api<Mine | null>('/api/showcase').then((r) => (Array.isArray(r?.showcase) ? r.showcase : null), () => null).then((s) => {
-      if (g !== gens.current.showcase) return
-      if (s) forget('showcase')
-      setSlots((old) => s ?? (old || false))
+      if (g !== w.gen('showcase')) return
+      if (s) w.forget('showcase')
+      keep(setSlots)(s)
+      return s
     })
   }
   const onShow = useEffectEvent(() => {
     void readRow()
+    void readRank()
     void readSlots()
+    void readGuild()
   })
   useEffect(() => onShow(), [])
-
+  // Page quittée (Activity la garde) : « Ma vitrine » se ferme, et une ouverture qui attend sa relecture ne s'ouvre pas dans la page cachée.
+  const onHide = useEffectEvent(() => {
+    w.bump('showcase')
+    setDraft(null)
+  })
+  useLayoutEffect(() => () => onHide(), [])
+  // Les statistiques suivent le pseudo lu (cartes par rareté de wm.profile_collection) ; relues à chaque affichage et sur « Réessayer ».
+  const username = row ? row.username : null
   useEffect(() => {
-    const el = refocus.current?.()
-    if (!el) return
-    refocus.current = null
-    if (document.activeElement === document.body) el.focus()
-  })
+    if (!username) return
+    let live = true
+    void readStats(username).then((s) => { if (live) keep(setStats)(s) })
+    return () => { live = false }
+  }, [username, statsTry])
 
-  // Écriture d'une section par apiOnce. Lève le texte de l'échec, avec l'erreur en cause : refus du serveur, ou issue incertaine (5xx, réseau,
-  // 2xx au corps illisible ou sans sa clé, `valid`) dont apiOnce garde la clé.
-  async function send<T>(part: Part, intent: string, path: string, init: RequestInit, valid: (r: T) => boolean): Promise<T> {
-    // Seule la clé de cette intention vaut encore : une autre, gardée, rejouerait sa réponse stockée (X incertain, puis Y, puis X : le X
-    // stocké, la base à Y). Chaque écriture pose une valeur : la refaire sous une clé neuve est sans danger.
-    for (const k of keys.current[part].keys()) if (k !== intent) keys.current[part].delete(k)
-    gens.current[part]++
-    writing.current.add(part)
+  // « Réessayer » disparaît pendant la relecture : le focus attend sur le titre de son bloc (le h1 pour le héros), jamais sur body.
+  const retry = (title: { current: HTMLElement | null }, clear: () => void, read: () => unknown) => {
+    title.current?.focus()
+    clear()
+    void read()
+  }
+
+  // Le brouillon en clair : l'intention de l'enregistrement et l'état auquel s'attache son échec (il tombe au premier changement).
+  const keyOf = (d: ShowcaseItem[]) => d.map((s) => `${s.position}:${s.user_card_id}`).join()
+  const shown = keyOf(draft || [])
+  const at = (position: number) => (draft || []).find((x) => x.position === position)
+  const busy = !!w.busy.showcase
+  // Ouverte sur le premier emplacement libre (M : « Choisis un emplacement, puis la carte »), une fois la vitrine relue : l'enregistrement
+  // la remplace entière, un brouillon parti d'une lecture ancienne effacerait une carte posée ailleurs ou garderait une carte partie.
+  const openPicker = () => w.guard('showcase', async () => {
+    const s = await readSlots()
+    if (s === null) toast('Ta vitrine n\'a pas pu être lue. Réessaie.')
+    if (!s) return
+    // L'échec d'un enregistrement de la modale fermée ne la suit pas à la réouverture.
+    w.fail('showcase', null)
+    setSel([0, 1, 2, 3].find((p) => !s.some((x) => x.position === p)) ?? 0)
+    setDraft(s)
+  })
+  // Une copie déjà posée ailleurs change d'emplacement (une copie, un emplacement : wm.showcase_set_all).
+  const place = (c: OwnedItem) => setDraft((d) => d && [
+    ...d.filter((x) => x.position !== sel && x.user_card_id !== c.id),
+    { position: sel, user_card_id: c.id, user_card: { id: c.id, card: c.card, count: c.count ?? 1, is_shiny: c.is_shiny, snapshot_rarity: c.snapshot_rarity ?? c.card.rarity } },
+  ])
+  // La croix disparaît avec la carte : le focus passe au bouton de son emplacement.
+  const removeSlot = (position: number) => {
+    setDraft((d) => d && d.filter((x) => x.position !== position))
+    w.refocusTo(() => slotList.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`))
+  }
+  // La vitrine entière en une écriture (POST) ; en échec, la modale reste avec son brouillon, sans les cartes que la vitrine relue a
+  // perdues entre-temps (échangées, vendues) : l'alerte les nomme, l'essai suivant passe.
+  const save = (d: ShowcaseItem[]) => w.guard('showcase', async () => {
+    w.fail('showcase', null)
     try {
-      const r = await apiOnce<T | null>(keys.current[part], intent, path, init)
-      if (!r || !valid(r)) throw new Error('Réponse illisible')
-      return r
-    } catch (e) {
-      throw new Error(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), { cause: e })
-    } finally {
-      writing.current.delete(part)
-      gens.current[part]++
-    }
-  }
-  async function guard(part: Part, fn: () => Promise<void>) {
-    if (inflight.current.has(part)) return
-    inflight.current.add(part)
-    setBusy((b) => ({ ...b, [part]: true }))
-    try {
-      await fn()
-    } finally {
-      inflight.current.delete(part)
-      setBusy((b) => ({ ...b, [part]: false }))
-    }
-  }
-  const fail = (part: Part, text: string | null, at = '') => setFails((f) => ({ ...f, [part]: text === null ? undefined : { text, at } }))
-  // État affiché d'une section, auquel s'attache son alerte.
-  const shown = (part: Part) => (part === 'showcase' ? (slots || []).map((s) => `${s.position}:${s.user_card_id}`).join() : row ? String(row[FIELD[part]]) : '')
-  const alert = (part: Part) => {
-    const f = fails[part]
-    return f && f.at === shown(part) && <p role="alert" className="text-sm font-medium text-red-400">{f.text}</p>
-  }
-
-  // username lu en clair dans sa ligne : encodé dans l'URL de l'API (pseudo hérité).
-  const patch = (part: RowPart, intent: string, body: object) =>
-    send<ProfileView>(part, intent, `/api/profile/${encodeURIComponent((row as Row).username)}`, { method: 'PATCH', body: JSON.stringify(body) },
-      (r) => !!r.profile)
-  const apply = (field: (typeof FIELD)[RowPart], r: ProfileView) => setRow((old) => old && { ...old, [field]: r.profile[field] ?? null })
-
-  // Section seule : son échec en alerte, attaché à son état au départ.
-  const act = (part: Part, fn: () => Promise<void>) => {
-    const at = shown(part)
-    return guard(part, () => {
-      fail(part, null)
-      return fn().catch((e: Error) => fail(part, e.message, at))
-    })
-  }
-
-  // Depuis le sélecteur : son échec y reste affiché (onPick lève).
-  const pickAvatar = (userCardId: string) => guard('avatar', async () => {
-    fail('avatar', null)
-    apply('avatar_url', await patch('avatar', `avatar:${userCardId}`, { avatar_user_card_id: userCardId }))
-    toast('Avatar changé.')
-    // Démonté, le sélecteur rend le focus à « Changer l'avatar ».
-    setPicker(null)
-  })
-  const removeAvatar = () => act('avatar', async () => {
-    apply('avatar_url', await patch('avatar', 'avatar:null', { avatar_user_card_id: null }))
-    toast('Avatar retiré.')
-    refocus.current = () => changeAvatar.current
-  })
-
-  const bio = row ? draft ?? row.bio ?? '' : ''
-  const bioOff = !!busy.bio || !row || bio === (row.bio ?? '')
-  function saveBio(e: FormEvent) {
-    e.preventDefault()
-    if (bioOff) return
-    // Toujours une chaîne, jamais null (ruling Task 8 → 12) : vidée, le SQL la range en null.
-    void act('bio', async () => {
-      const r = await patch('bio', `bio:${bio}`, { bio })
-      apply('bio', r)
+      const r = await w.send<Mine>('showcase', `showcase:${shown}`, '/api/showcase',
+        { method: 'POST', body: JSON.stringify({ slots: d.map(({ position, user_card_id }) => ({ position, user_card_id })) }) }, (x) => Array.isArray(x.showcase))
+      setSlots(r.showcase)
       setDraft(null)
-      setSaved('Profil enregistré.')
-    })
-  }
-
-  // Enregistrée tout de suite. Refus : la case revient comme avant. Issue incertaine : la ligne relue, la case prend sa valeur, et l'alerte
-  // s'attache à cette valeur.
-  const togglePublic = () => guard('public', async () => {
-    if (!row) return
-    const next = !row.is_public
-    setSending(next)
-    fail('public', null)
-    try {
-      apply('is_public', await patch('public', `public:${next}`, { is_public: next }))
+      toast('Vitrine mise à jour.')
     } catch (e) {
-      const read = unsure((e as Error).cause) ? await readRow() : null
-      fail('public', (e as Error).message, String(read ? read.is_public : row.is_public))
+      const now = await readSlots()
+      const has = (list: ShowcaseItem[], x: ShowcaseItem) => list.some((y) => y.user_card_id === x.user_card_id)
+      const gone = now ? d.filter((x) => has(slots || [], x) && !has(now, x)) : []
+      const rest = d.filter((x) => !gone.includes(x))
+      setDraft((open) => open && rest)
+      const text = gone.length
+        ? `Plus dans ta vitrine\u00a0: ${gone.map((x) => x.user_card.card.wikipedia_title).join(', ')}. Vérifie, puis enregistre à nouveau.`
+        : (e as Error).message
+      w.fail('showcase', text, keyOf(rest))
+      // Page quittée entre-temps : la modale s'est fermée avec son alerte.
+      if (!onScreen.current) toast(`Ta vitrine\u00a0: ${text}`)
     }
-    setSending(null)
   })
-
-  const showcaseWrite = (intent: string, init: RequestInit) => send<Mine>('showcase', intent, '/api/showcase', init, (r) => Array.isArray(r.showcase))
-  const putSlot = (position: number, userCardId: string) => guard('showcase', async () => {
-    const r = await showcaseWrite(`showcase:${position}:${userCardId}`, { method: 'PUT', body: JSON.stringify({ position, user_card_id: userCardId }) })
-    setSlots(r.showcase)
-    toast('Vitrine mise à jour.')
-    // L'ajout disparaît avec le sélecteur : le focus va à « Changer » du même emplacement (son premier bouton).
-    refocus.current = () => root.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`)
-    setPicker(null)
-  })
-  const removeSlot = (position: number) => act('showcase', async () => {
-    const r = await showcaseWrite(`unshowcase:${position}`, { method: 'DELETE', body: JSON.stringify({ position }) })
-    setSlots(r.showcase)
-    toast('Carte retirée de la vitrine.')
-    refocus.current = () => root.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`)
-  })
-
-  // « Réessayer » disparaît pendant la relecture : le focus attend sur le titre de sa section.
-  const retry = (part: Part) => {
-    const head = { avatar: avatarHead, bio: bioHead, public: publicHead, showcase: showcaseHead }[part]
-    head.current?.focus()
-    if (part === 'showcase') {
-      setSlots(null)
-      void readSlots()
-    } else {
-      setRow(null)
-      void readRow()
-    }
+  // Étiquette d'une copie posée dans la grille de la modale (M .vit-grid .tag) ; pleine sur l'emplacement choisi.
+  const mark = (c: OwnedItem) => {
+    const s = (draft || []).find((x) => x.user_card_id === c.id)
+    return s && (
+      <span className="absolute -top-2.5 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-[0_0_0_3px_var(--color-surface)]">
+        <Badge tone={s.position === sel ? 'solid' : 'neutral'}>
+          {s.position === sel && <Check aria-hidden="true" />}
+          <span className="max-md:sr-only">Emplacement </span>
+          {s.position + 1}
+        </Badge>
+      </span>
+    )
   }
-  const rowState = (part: RowPart) => (row === null ? <Loading label="Chargement du profil" /> : <ReadError onRetry={() => retry(part)}>{ROW_FAILED}</ReadError>)
+
+  const achReady = (ach.list && ach.mine) || ach.failed
+  const ready = row !== null && rank !== null && slots !== null && guild !== null && !!achReady && (row === false || stats !== null)
+  // Succès récents (M .p-succes) : ceux à réclamer, puis les réclamés du plus récent, quatre au plus.
+  const mine = ach.mine
+  const claimed = ach.list && mine ? ach.list.filter((a) => mine.get(a.id)) : []
+  const recent = ach.list && mine ? [
+    ...ach.list.filter((a) => mine.get(a.id) === null),
+    ...claimed.toSorted((a, b) => Date.parse(mine.get(b.id)!) - Date.parse(mine.get(a.id)!)),
+  ].slice(0, 4) : []
 
   return (
-    <div ref={root} data-ready={row !== null && slots !== null ? '' : undefined} className="space-y-6">
-      <PageHeader title={entry.title} icon={entry.icon}>
-        {row && <Link href={`/profile/${encodeURIComponent(row.username)}`} className={ghost}>Voir comme les autres</Link>}
+    <div ref={root} data-ready={ready ? '' : undefined} className="space-y-6 max-md:space-y-4">
+      <PageHeader ref={h1} title={entry.title} icon={entry.icon}>
+        <div className="flex flex-wrap gap-3">
+          {name && (
+            // Icône seule au téléphone : « Modifier le profil » tient sur la même ligne (M n'a que lui).
+            <Link href={profileHref(name)} className={lineSm}>
+              <Eye aria-hidden="true" className={lineIcon} />
+              <span className="max-md:sr-only">Voir comme les autres</span>
+            </Link>
+          )}
+          <Link href={`/settings#${SECTIONS.profile.id}`} className={line}>
+            <Pencil aria-hidden="true" className={lineIcon} />
+            Modifier le profil
+          </Link>
+        </div>
       </PageHeader>
-      <div className="max-w-3xl space-y-6">
-        <Section id={`${id}-avatar`} title="Avatar" ref={avatarHead}>
-          {!row ? rowState('avatar') : (
+
+      {row === null ? (
+        <Loading label="Chargement du profil" />
+      ) : row === false ? (
+        <div className="card-frame panel">
+          <ReadError onRetry={() => retry(h1, () => setRow(null), readRow)}>{LOAD_FAILED}</ReadError>
+        </div>
+      ) : (
+        <Hero
+          id={`${id}-name`}
+          name={row.username}
+          avatar={row.avatar_url}
+          badges={pro && <ProBadge />}
+          since={row.created_at}
+          meta={
             <>
-              <div className="flex flex-wrap items-center gap-4">
-                <Avatar url={row.avatar_url} name={row.username} size="lg" />
-                <div className="flex flex-wrap gap-3">
-                  <button ref={changeAvatar} type="button" aria-disabled={busy.avatar || undefined} onClick={() => { if (!busy.avatar) setPicker({ mode: 'avatar' }) }} className={ghost}>
-                    Changer l&apos;avatar
-                  </button>
-                  {row.avatar_url && (
-                    <button type="button" aria-disabled={busy.avatar || undefined} onClick={() => void removeAvatar()} className={ghost}>Retirer l&apos;avatar</button>
-                  )}
-                </div>
-              </div>
-              {alert('avatar')}
+              {/* Sa guilde, vers /guild ; puis la visibilité, vers les préférences de /settings. */}
+              <GuildMeta guild={guild ? guild.guild : undefined} own />
+              <Link href={`/settings#${SECTIONS.prefs.id}`} className={metaLink}>
+                {row.is_public ? <Globe aria-hidden="true" className={metaIcon} /> : <Lock aria-hidden="true" className={metaIcon} />}
+                {row.is_public ? 'Profil public' : 'Réservé à tes amis'}
+              </Link>
             </>
-          )}
-        </Section>
+          }
+          bio={row.bio}
+        >
+          {/* Rang (M .p-rang) : sous le héros au téléphone, le lien à droite du chiffre. */}
+          <div className="grid gap-2 rounded-2xl bg-[var(--color-surface-light)] p-3.5 max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-0.5 max-md:py-2.5 max-md:pr-2.5">
+            {rank === null ? (
+              <Loading label="Chargement du classement" />
+            ) : rank === false ? (
+              <ReadError onRetry={() => retry(h1, () => setRank(null), readRank)}>{LOAD_FAILED}</ReadError>
+            ) : rank.me ? (
+              <>
+                <p className="inline-flex items-center gap-2.5 font-[family-name:var(--font-heading)] text-[22px] leading-tight font-extrabold tabular-nums md:text-[28px]">
+                  <Medal aria-hidden="true" className="size-5 shrink-0 text-[var(--color-accent-light)] md:size-6" />
+                  {ordinal(rank.me.rank)}
+                </p>
+                <small className="text-[12.5px] text-[var(--color-foreground)]/70">au classement des joueurs</small>
+              </>
+            ) : (
+              <p className="text-[13px] text-[var(--color-foreground)]/70">Tu n&apos;es pas encore classé.</p>
+            )}
+            <Link href="/leaderboard" className={`${line} bg-[var(--color-surface)] max-md:col-start-2 max-md:row-span-2 max-md:row-start-1`}>
+              Voir le classement
+            </Link>
+          </div>
+        </Hero>
+      )}
 
-        <Section id={`${id}-bio`} title="À propos" ref={bioHead}>
-          {!row ? rowState('bio') : (
-            <form onSubmit={saveBio} className="flex flex-col gap-3">
-              <div className="space-y-1">
-                <textarea
-                  aria-labelledby={`${id}-bio`}
-                  aria-describedby={`${id}-bio-count`}
-                  value={bio}
-                  maxLength={280}
-                  rows={4}
-                  readOnly={busy.bio}
-                  onChange={(e) => {
-                    setDraft(e.target.value)
-                    setSaved('')
-                    fail('bio', null)
-                  }}
-                  className="block w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm"
-                />
-                {/* value.length : unités UTF-16, plus strict que les caractères comptés par le serveur, jamais plus large. */}
-                <p id={`${id}-bio-count`} className="text-right text-xs tabular-nums text-[var(--color-foreground)]/70">{`${formatInt(bio.length)} / 280`}</p>
-              </div>
-              {alert('bio')}
-              <button type="submit" aria-disabled={bioOff || undefined} className={`${primary} self-start`}>Enregistrer</button>
-              <p role="status" className="text-sm font-medium text-[var(--color-accent-light)]">{saved}</p>
-            </form>
-          )}
-        </Section>
+      <Section
+        id={`${id}-showcase`}
+        title={slots ? `Vitrine (${formatInt(slots.length)}/4)` : 'Vitrine'}
+        icon={Sparkles}
+        ref={head}
+        className={SHOWCASE_PANEL}
+        action={slots && (
+          <button type="button" aria-disabled={busy || undefined} onClick={() => void openPicker()} className={line}>
+            <Pencil aria-hidden="true" className={lineIcon} />
+            Modifier la vitrine
+          </button>
+        )}
+      >
+        {slots === null ? (
+          <Loading label="Chargement de la vitrine" />
+        ) : slots === false ? (
+          <ReadError onRetry={() => retry(head, () => setSlots(null), readSlots)}>{LOAD_FAILED}</ReadError>
+        ) : (
+          <ShowcaseStage slots={slots} own />
+        )}
+      </Section>
 
-        <Section id={`${id}-public`} title="Visibilité" ref={publicHead}>
-          {!row ? rowState('public') : (
-            <>
-              <div>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={sending ?? row.is_public}
-                    aria-disabled={busy.public || undefined}
-                    aria-describedby={`${id}-public-hint`}
-                    onChange={() => void togglePublic()}
-                    className="size-5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-                  />
-                  Profil public
-                </label>
-                <p id={`${id}-public-hint`} className={`${hint} pl-8`}>Décochée, seuls tes amis voient ta bio, ta vitrine et ta collection.</p>
-              </div>
-              {alert('public')}
-            </>
-          )}
-        </Section>
+      <div className={split}>
+        {row !== false && (
+          <Section id={`${id}-stats`} title="Statistiques" icon={TrendingUp} ref={statsHead}>
+            {stats === null ? (
+              <Loading label="Chargement des statistiques" />
+            ) : stats === false ? (
+              <ReadError onRetry={() => retry(statsHead, () => setStats(null), () => setStatsTry((n) => n + 1))}>{LOAD_FAILED}</ReadError>
+            ) : (
+              <>
+                <StatTiles stats={stats.stats} />
+                <RarityStats counts={stats.counts}>
+                  <Link href="/collection" className={`${link} gap-1 justify-self-start`}>
+                    Voir ma collection
+                    <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+                  </Link>
+                </RarityStats>
+              </>
+            )}
+          </Section>
+        )}
 
-        <Section id={`${id}-showcase`} title={slots ? `Vitrine (${formatInt(slots.length)}/4)` : 'Vitrine'} ref={showcaseHead}>
-          {slots === null ? (
-            <Loading label="Chargement de la vitrine" />
-          ) : slots === false ? (
-            <ReadError onRetry={() => retry('showcase')}>Impossible de charger cette page.</ReadError>
+        <Section
+          id={`${id}-ach`}
+          title="Succès récents"
+          icon={Trophy}
+          ref={achHead}
+          action={ach.list && mine && <small className="shrink-0 whitespace-nowrap">{`${formatInt(claimed.length)} / ${formatInt(ach.list.length)} réclamés`}</small>}
+        >
+          {!ach.list || !mine ? (
+            ach.failed ? <ReadError onRetry={ach.retry}>{LOAD_FAILED}</ReadError> : <Loading label="Chargement des succès" />
           ) : (
             <>
-              <ul className="flex flex-wrap justify-center gap-3 sm:gap-[22px]">
-                {[0, 1, 2, 3].map((position) => {
-                  const s = slots.find((x) => x.position === position)
-                  const desc = `${id}-slot-${position}`
-                  return (
-                    <li key={position} data-slot={position} className="flex flex-col items-center gap-2">
-                      {s ? (
-                        <>
-                          <Card card={copyFace(s.user_card)} size="grid" count={s.user_card.count} isShiny={s.user_card.is_shiny} />
-                          <span id={desc} className="sr-only">{s.user_card.card.wikipedia_title}</span>
-                          <div className="flex flex-wrap justify-center gap-2">
-                            <button type="button" aria-describedby={desc} aria-disabled={busy.showcase || undefined}
-                              onClick={() => { if (!busy.showcase) setPicker({ mode: 'showcase', position }) }} className={ghost}>Changer</button>
-                            <button type="button" aria-describedby={desc} aria-disabled={busy.showcase || undefined}
-                              onClick={() => void removeSlot(position)} className={ghost}>Retirer</button>
-                          </div>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-disabled={busy.showcase || undefined}
-                          onClick={() => { if (!busy.showcase) setPicker({ mode: 'showcase', position }) }}
-                          className={`${SIZES.grid.root} inline-flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--color-foreground)]/40 p-3 text-center text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)]`}
-                        >
-                          <Plus aria-hidden="true" className="size-6 text-[var(--color-accent)]" />
-                          {`Ajouter une carte à l'emplacement ${position + 1}`}
-                        </button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-              {alert('showcase')}
+              {recent.length ? (
+                <ul className="[&>li+li]:border-t">
+                  {recent.map((a) => (
+                    <AchievementRow key={a.id} a={a} state={ach.stateOf(a)} alert={ach.alerts[a.id]?.text} busy={ach.busy}
+                      onClaim={() => void ach.claim(a)} titleId={`${id}-a-${a.id}`} compact />
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--color-foreground)]/70">Aucun succès pour l&apos;instant.</p>
+              )}
+              <div className="flex justify-end">
+                <Link href="/achievements" className={`${link} gap-1`}>
+                  Tous les succès
+                  <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+                </Link>
+              </div>
             </>
           )}
         </Section>
       </div>
 
-      {picker && (
+      {draft && (
         <CardPicker
-          mode={picker.mode}
-          onPick={(cid) => (picker.mode === 'avatar' ? pickAvatar(cid) : putSlot(picker.position, cid))}
-          onClose={() => setPicker(null)}
+          mode="showcase"
+          onPick={(_, c) => place(c)}
+          onClose={() => { if (!busy) setDraft(null) }}
+          off={busy}
+          mark={mark}
+          footer={
+            <>
+              <div className="w-full empty:hidden">{w.alert('showcase', shown)}</div>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => { if (!busy) setDraft(null) }} className={quiet}>Annuler</button>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => void save(draft)} className={`${playSm} max-sm:flex-1`}>
+                <Check aria-hidden="true" className="size-5 shrink-0" />
+                Enregistrer la vitrine
+              </button>
+            </>
+          }
+          head={
+            <>
+              <p className="text-sm text-[var(--color-foreground)]/70">Choisis un emplacement, puis la carte à y exposer. Ta vitrine s&apos;affiche en haut de ton profil.</p>
+              {/* Emplacements (M .vit-slots) : bascule de l'emplacement choisi (aria-pressed, nom fixe, la carte en description) et croix. */}
+              <ol ref={slotList} aria-label="Emplacements de la vitrine" className="grid grid-cols-[repeat(4,56px)] justify-around gap-3 pt-1 md:justify-start md:gap-12">
+                {[0, 1, 2, 3].map((position) => {
+                  const s = at(position)
+                  const title = s?.user_card.card.wikipedia_title
+                  const desc = `${id}-slot-${position}`
+                  return (
+                    <li key={position} data-slot={position} className="relative">
+                      <button
+                        type="button"
+                        aria-pressed={sel === position}
+                        aria-describedby={s ? desc : undefined}
+                        aria-disabled={busy || undefined}
+                        onClick={() => { if (!busy) setSel(position) }}
+                        className="group grid justify-items-center gap-1.5 rounded-[9px] aria-disabled:cursor-progress"
+                      >
+                        {/* La carte en description (titre) : la vignette reste muette dans le nom. */}
+                        <span aria-hidden="true" className="block rounded-[9px] outline-offset-[3px] group-aria-pressed:outline-[3px] group-aria-pressed:outline-[var(--color-accent)]">
+                          {s ? (
+                            <Card card={copyFace(s.user_card)} size="mini" />
+                          ) : (
+                            <span className={`grid ${SIZES.mini.root} place-items-center border-[1.5px] border-dashed border-[var(--color-foreground)]/40 text-[var(--color-foreground)]/70`}>
+                              <Plus className="size-5" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="-mx-4 text-xs font-semibold whitespace-nowrap text-[var(--color-foreground)]/70 group-aria-pressed:font-bold group-aria-pressed:text-[var(--color-accent-light)]">
+                          <span className="max-md:sr-only">Emplacement </span>
+                          {position + 1}
+                        </span>
+                      </button>
+                      {s && <span id={desc} className="sr-only">{title}</span>}
+                      {s && (
+                        <button
+                          type="button"
+                          aria-label={`Retirer ${title} de l'emplacement ${position + 1}`}
+                          aria-disabled={busy || undefined}
+                          onClick={() => { if (!busy) removeSlot(position) }}
+                          className="absolute -top-3 -right-3 z-10 grid size-11 place-items-center rounded-full aria-disabled:cursor-progress"
+                        >
+                          <span className="grid size-[26px] place-items-center rounded-full bg-[var(--color-foreground)] text-[var(--color-background)] shadow-[0_0_0_2px_var(--color-surface)]">
+                            <X aria-hidden="true" className="size-3.5" strokeWidth={3} />
+                          </span>
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+              {/* Carte posée ou emplacement choisi, dits : le focus, lui, reste sur la carte. */}
+              <p role="status" className="sr-only">{`Emplacement ${sel + 1}\u00a0: ${at(sel)?.user_card.card.wikipedia_title ?? 'libre'}`}</p>
+            </>
+          }
         />
       )}
     </div>

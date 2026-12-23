@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusText } from '@/components/settings/Subscription'
+import { proSince, statusText } from '@/components/settings/Subscription'
 import type { ShopState } from '@/lib/shop'
 
 // Midi UTC : le jour ne change dans aucun fuseau d'usage.
@@ -10,8 +10,18 @@ const me = (subscription: Partial<NonNullable<ShopState['me']['subscription']>> 
 })
 const NONE = 'Tu n\'as pas d\'abonnement.'
 const VIP = 'Avantages Pro accordés par l\'équipe.'
-const PAST_DUE = 'Le dernier paiement a échoué : ton abonnement Pro est suspendu. Mets à jour ton moyen de paiement.'
+const PAST_DUE = 'Le dernier paiement a échoué\u00a0: ton abonnement Pro est suspendu. Mets à jour ton moyen de paiement.'
 const INACTIVE = 'Ton abonnement Pro n\'est pas actif pour l\'instant.'
+
+describe('Subscription proSince (O10)', () => {
+  it('abonnement vivant à date connue : « Pro depuis le … » ; sans date, terminé ou sans abonnement : rien', () => {
+    const since = '2026-11-18T12:00:00Z'
+    expect(proSince(me({ started_at: since }))).toBe('Pro depuis le 18 novembre 2026')
+    expect(proSince(me({ status: 'past_due', started_at: since }))).toBe('Pro depuis le 18 novembre 2026')
+    expect([proSince(me({ started_at: null })), proSince(me({})), proSince(me({ status: 'canceled', started_at: since })), proSince(me(null, true))])
+      .toEqual([null, null, null, null])
+  })
+})
 
 describe('Subscription statusText', () => {
   it('active et trialing : prochain renouvellement, date en français', () => {
@@ -19,21 +29,21 @@ describe('Subscription statusText', () => {
   })
 
   it('fin de période d\'un abonnement résilié : « tu restes Pro jusqu\'au … »', () => {
-    expect(statusText(me({ cancel_at_period_end: true }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'au 15 mars 2027.')
-    expect(statusText(me({ status: 'trialing', cancel_at_period_end: true }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'au 15 mars 2027.')
+    expect(statusText(me({ cancel_at_period_end: true }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'au 15 mars 2027.')
+    expect(statusText(me({ status: 'trialing', cancel_at_period_end: true }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'au 15 mars 2027.')
   })
 
   it('cancel_at posé sans cancel_at_period_end : résilié, jusqu\'à la date de cancel_at (pas de renouvellement annoncé)', () => {
     const at = '2027-02-10T12:00:00Z'
-    expect(statusText(me({ cancel_at: at }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'au 10 février 2027.')
-    expect(statusText(me({ cancel_at: at, cancel_at_period_end: true }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'au 10 février 2027.')
-    expect(statusText(me({ cancel_at: at, current_period_end: null }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'au 10 février 2027.')
+    expect(statusText(me({ cancel_at: at }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'au 10 février 2027.')
+    expect(statusText(me({ cancel_at: at, cancel_at_period_end: true }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'au 10 février 2027.')
+    expect(statusText(me({ cancel_at: at, current_period_end: null }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'au 10 février 2027.')
   })
 
   it('date absente ou illisible : la phrase tient sans date', () => {
     for (const current_period_end of [null, 'pas une date']) {
       expect(statusText(me({ current_period_end }))).toBe('Abonnement Pro actif.')
-      expect(statusText(me({ current_period_end, cancel_at_period_end: true }))).toBe('Abonnement Pro résilié : tu restes Pro jusqu\'à la fin de la période.')
+      expect(statusText(me({ current_period_end, cancel_at_period_end: true }))).toBe('Abonnement Pro résilié\u00a0: tu restes Pro jusqu\'à la fin de la période.')
     }
   })
 

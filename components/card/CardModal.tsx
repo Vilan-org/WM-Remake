@@ -1,19 +1,22 @@
 'use client'
 
-import { Bookmark, BookmarkCheck, Gavel, X } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Gavel, Shield, Swords, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { MarketPanel } from '@/components/market/MarketPanel'
+import { Gain } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
+import { pic } from '@/components/ui/panel'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
-import { ghost } from '@/components/ui/button'
-import { api, apiOnce, unsure, UNSURE, userMessage } from '@/lib/api'
+import { tabKey } from '@/components/ui/tabs'
+import { danger, ghost, iconBtn } from '@/components/ui/button'
+import { api, apiOnce, unsure, UNSURE, userMessage, writeError } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
-import { readWished, saveWished } from '@/lib/wishlist'
+import { readWished, saveWished, WISH_FAILED } from '@/lib/wishlist'
 import { Card, showsImage, type CardFace } from './Card'
 import { ImageCredit, type Credit } from './ImageCredit'
 import { SellBox } from './SellBox'
@@ -41,6 +44,8 @@ export type OwnedItem = {
   is_shiny: boolean
   starred: boolean
   count?: number
+  // Date d'obtention (marque « Nouvelle », dernières obtenues de la Collection).
+  obtained_at?: string
   tags: Tag[]
 }
 
@@ -57,7 +62,7 @@ export const faceOf = (i: OwnedItem): CardFace => ({
 })
 
 // Réponse perdue ou 5xx : la défausse a pu avoir lieu ; relancée, elle garde sa clé et le serveur rejoue sa réponse.
-const DISCARD_UNSURE = 'La défausse n\'a pas été confirmée : la carte a peut-être été défaussée. Ton solde et ta collection se mettent à jour.'
+const DISCARD_UNSURE = 'La défausse n\'a pas été confirmée\u00a0: la carte a peut-être été défaussée. Ton solde et ta collection se mettent à jour.'
 
 type Props = {
   item: OwnedItem | CatalogCard
@@ -71,6 +76,7 @@ type Props = {
 }
 
 type Meta = Pick<CatalogCard, 'summary' | 'q_score' | 'pageviews'>
+const TABS = ['details', 'market'] as const
 
 // Modale de carte (R§6.5). Copie possédée : étiquettes, favori, mise aux enchères et défausse ; catalogue : liste de souhaits.
 export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onUnsure }: Props) {
@@ -82,7 +88,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
   const face = { ...(owned ? faceOf(owned) : card), ...(hidden && { hide_image: true }) }
   const r = rarityOf(face.rarity)
   const id = useId()
-  const [tab, setTab] = useState<'details' | 'market'>('details')
+  const [tab, setTab] = useState<(typeof TABS)[number]>('details')
   const [starred, setStarred] = useState(owned?.starred ?? false)
   const [tags, setTags] = useState(owned?.tags ?? [])
   const [meta, setMeta] = useState<Meta>({ summary: card.summary, q_score: card.q_score, pageviews: card.pageviews })
@@ -92,6 +98,9 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
   const [listing, setListing] = useState(false)
   // Jamais disabled sur un bouton qu'on vient de presser : le navigateur poserait le focus sur body (aria-disabled et garde à la place).
   const [busy, setBusy] = useState(false)
+  // Défausse en confirmation (V7) : le panneau remplace le pied ; back : « Défausser » reprend le focus à son retour (Annuler, refus).
+  const [confirming, setConfirming] = useState(false)
+  const [back, setBack] = useState(false)
   const starring = useRef(false)
   // Une Idempotency-Key par copie défaussée, gardée tant que l'issue est inconnue (apiOnce).
   const keys = useRef(new Map<string, string>())
@@ -142,6 +151,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
   const [reportError, setReportError] = useState<string | null>(null)
   const reportBusy = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const sellRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!canReport) return
     let live = true
@@ -167,7 +177,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
         closeRef.current?.focus()
       }
     } catch (e) {
-      setReportError(unsure(e) ? UNSURE : userMessage(e, UNSURE))
+      setReportError(writeError(e, UNSURE))
     }
     reportBusy.current = false
   }
@@ -193,7 +203,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     setError(null)
     const ok = await saveWished(card.id, !wished)
     setBusy(false)
-    if (!ok) return setError('La liste de souhaits n\'a pas pu être mise à jour.')
+    if (!ok) return setError(WISH_FAILED)
     setWished(!wished)
     onChanged?.({ wishlisted: !wished })
   }
@@ -203,13 +213,19 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     setBusy(true)
     setError(null)
     try {
+      // Clé née au clic confirmé, gardée tant que l'issue est inconnue : le panneau reste ouvert et sa relance la rejoue.
       const { balance } = await apiOnce<{ balance: number }>(keys.current, owned.id, `/api/user-cards/${owned.id}/discard`, { method: 'POST' })
-      toast('Carte défaussée : +1 wikibidou')
+      toast('Carte défaussée\u00a0: +1 wikibidou')
       onDiscarded?.(balance, !mounted.current)
       if (mounted.current) return onClose()
     } catch (e) {
       const message = userMessage(e, unsure(e) ? DISCARD_UNSURE : 'La carte n\'a pas pu être défaussée.')
       if (unsure(e)) onDiscarded?.(null, !mounted.current)
+      else {
+        // Refus connu : le panneau se ferme, « Défausser » reprend le focus et l'alerte dit pourquoi.
+        setConfirming(false)
+        setBack(true)
+      }
       // Toujours dans la modale : cachée par Activity (effets nettoyés), elle revient avec son alerte ; démontée, setError est sans effet.
       setError(message)
       if (!mounted.current) toast(message)
@@ -218,13 +234,6 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     setBusy(false)
   }
 
-  const tabKey = (e: KeyboardEvent) => {
-    const next = { ArrowLeft: tab === 'details' ? 'market' : 'details', ArrowRight: tab === 'details' ? 'market' : 'details', Home: 'details', End: 'market' }[e.key] as typeof tab | undefined
-    if (!next) return
-    e.preventDefault()
-    setTab(next)
-    document.getElementById(`${id}-tab-${next}`)?.focus()
-  }
   const tabProps = (t: typeof tab) => ({
     id: `${id}-tab-${t}`,
     type: 'button' as const,
@@ -233,7 +242,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     'aria-controls': `${id}-panel`,
     tabIndex: tab === t ? 0 : -1,
     onClick: () => setTab(t),
-    onKeyDown: tabKey,
+    onKeyDown: (e: KeyboardEvent) => tabKey(e, TABS, tab, id, setTab),
     className: `inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors ${tab === t ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)]' : 'hover:bg-[var(--color-surface)]'}`,
   })
 
@@ -241,14 +250,15 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
     <Modal
       onClose={onClose}
       labelledBy={`${id}-title`}
-      className="card-frame relative w-full animate-fade-in-up p-6 pt-14 sm:pt-6 max-w-2xl max-h-[90vh] overflow-y-auto"
+      // Feuille plein écran au téléphone (M .dlg-carte) : le panneau couvre le voile (fixed dans son bloc conteneur, le voile, qui a un backdrop-filter).
+      className="card-frame relative w-full animate-fade-in-up p-6 pt-14 sm:pt-6 max-w-2xl max-h-[90vh] overflow-y-auto md:max-w-[55rem] max-sm:fixed max-sm:inset-0 max-sm:max-h-none max-sm:rounded-none max-sm:border-0 max-sm:px-4"
     >
       <button
         type="button"
         aria-label="Fermer"
         ref={closeRef}
         onClick={onClose}
-        className="absolute top-3 right-3 inline-flex size-11 items-center justify-center rounded-xl transition-colors hover:bg-[var(--color-surface-light)]"
+        className={`${iconBtn} absolute top-3 right-3 transition-colors`}
       >
         <X className="size-6" />
       </button>
@@ -266,7 +276,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
         </div>
         <div className="flex-1 flex flex-col min-w-0 md:pr-2 gap-4">
           <div className="md:pr-10">
-            <h2 id={`${id}-title`} className="text-xl font-bold" style={{ fontFamily: 'var(--font-heading)' }}>
+            <h2 id={`${id}-title`} className="text-xl font-bold wrap-anywhere" style={{ fontFamily: 'var(--font-heading)' }}>
               {face.wikipedia_title}
             </h2>
             <p className="text-sm font-semibold" style={{ color: `var(--color-rarity-${r.css})` }}>
@@ -311,16 +321,19 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                     {wished ? 'Retirer de ma liste de souhaits' : 'Ajouter à ma liste de souhaits'}
                   </button>
                 )}
+                {/* Sous-libellés de M (ct-stats) ; « de l'article » tombe au téléphone (M .ct-long). */}
                 <div className="grid grid-cols-2 gap-3">
-                  <Stat label="ATK" tone="text-red-400">{formatInt(face.atk ?? 0)}</Stat>
-                  <Stat label="DEF" tone="text-blue-400">{formatInt(face.def ?? 0)}</Stat>
+                  <Stat label="ATK" sub="longueur" icon={Swords} tone="text-red-400">{formatInt(face.atk ?? 0)}</Stat>
+                  <Stat label="DEF" sub="qualité" icon={Shield} tone="text-blue-400">{formatInt(face.def ?? 0)}</Stat>
                 </div>
                 {/* Bloc méta : /60 et non le /30 d'origine (règle du plancher, docs/DESIGN.md). */}
                 <div className="space-y-1 text-xs text-[var(--color-foreground)]/60">
-                  {/* Q-Score avec un point comme l'original (R19) : les extensions le lisent. */}
-                  {meta.q_score != null && <p>Q-Score : {Number(meta.q_score).toFixed(2)}</p>}
-                  {owned && <p>Exemplaires : {formatInt(owned.count ?? 1)}</p>}
-                  {meta.pageviews != null && <p>Vues (30j) : {formatInt(meta.pageviews)}</p>}
+                  {/* Q-Score avec un point comme l'original (R19) : les extensions le lisent. Les trois en rangée (M .ct-meta). */}
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-semibold text-[var(--color-foreground)]/80 tabular-nums">
+                    {meta.q_score != null && <p>{`Q-Score\u00a0: ${Number(meta.q_score).toFixed(2)}`}</p>}
+                    {owned && <p>{`Exemplaires\u00a0: ${formatInt(owned.count ?? 1)}`}</p>}
+                    {meta.pageviews != null && <p>{`Vues (30j)\u00a0: ${formatInt(meta.pageviews)}`}</p>}
+                  </div>
                   <p className="pt-1">
                     <a
                       href={card.wikipedia_url}
@@ -331,7 +344,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
                       Voir l&apos;article sur Wikipédia →
                     </a>
                   </p>
-                  <p>Texte de l&apos;article : CC BY-SA 4.0 — crédits sur la page Wikipédia.</p>
+                  <p>{'Texte de l\'article\u00a0: CC BY-SA 4.0 — crédits sur la page Wikipédia.'}</p>
                   {imageShown && credit?.card_id === card.id && <ImageCredit credit={credit} />}
                 </div>
                 {canReport && (
@@ -352,10 +365,60 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
             )}
           </div>
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-          {owned && selling && <SellBox copy={owned} onListed={() => onListed?.()} onUnsure={onUnsure} onBusy={setListing} />}
-          {owned && (
-            <div className="mt-auto flex flex-wrap gap-3 border-t border-[var(--color-border)] pt-4">
+          {owned && selling && (
+            <SellBox
+              copy={owned}
+              onListed={() => onListed?.()}
+              // « Annuler » disparaît avec la boîte (jamais pendant la vente : SellBox le garde) : le focus revient à son bouton.
+              onCancel={() => {
+                setSelling(false)
+                sellRef.current?.focus()
+              }}
+              onUnsure={onUnsure}
+              onBusy={setListing}
+            />
+          )}
+          {owned && confirming && (
+            // Confirmation dans la modale (V7, patron du recyclage en masse, SelectionBar.tsx) : pas de second dialogue, un seul « Défausser » à la fois.
+            <div
+              key="confirm"
+              role="group"
+              aria-labelledby={`${id}-discard`}
+              className="mt-auto flex flex-wrap items-center gap-3 rounded-xl border border-red-400/45 bg-red-400/[0.07] p-3"
+            >
+              <span aria-hidden="true" className={`${pic} bg-red-400/15 text-red-300`}>
+                <TriangleAlert className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1 basis-56">
+                <p id={`${id}-discard`} className="font-bold">Défausser {face.wikipedia_title}{'\u202f'}?</p>
+                <p className="text-sm text-[var(--color-foreground)]/80">Tu gagneras 1 wikibidou. Action irréversible.</p>
+              </div>
+              <div className="flex gap-3 max-sm:w-full">
+                <button
+                  type="button"
+                  autoFocus
+                  aria-disabled={busy}
+                  onClick={() => {
+                    if (busy) return
+                    setConfirming(false)
+                    setBack(true)
+                  }}
+                  className={`${ghost} justify-center max-sm:flex-1`}
+                >
+                  Annuler
+                </button>
+                <button type="button" aria-disabled={busy} onClick={() => void discard()} className={`${danger} justify-center gap-1.5 max-sm:flex-1`}>
+                  Défausser
+                  <WCoin />
+                  <Gain n={1} onDanger />
+                </button>
+              </div>
+            </div>
+          )}
+          {owned && !confirming && (
+            <div key="actions" className="mt-auto flex flex-wrap gap-3 border-t border-[var(--color-border)] pt-4">
               <button
+                ref={sellRef}
                 type="button"
                 aria-expanded={selling}
                 aria-disabled={listing || undefined}
@@ -367,8 +430,15 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
               </button>
               <button
                 type="button"
-                aria-disabled={busy}
-                onClick={() => void discard()}
+                // Revenu d'une confirmation (Annuler, refus) : il reprend le focus du bouton qui disparaît.
+                autoFocus={back}
+                // Vente en cours : sa boîte reste ouverte jusqu'à son issue. Sinon la confirmation la replie : un seul « Annuler » à la fois.
+                aria-disabled={busy || listing || undefined}
+                onClick={() => {
+                  if (busy || listing) return
+                  setSelling(false)
+                  setConfirming(true)
+                }}
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-foreground)]/40 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-light)] aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               >
                 Défausser
@@ -383,11 +453,15 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
   )
 }
 
-function Stat({ label, tone, children }: { label: string; tone: string; children: ReactNode }) {
+function Stat({ label, sub, icon: Icon, tone, children }: { label: string; sub: string; icon: LucideIcon; tone: string; children: ReactNode }) {
   return (
-    <div className="card-frame p-3">
-      <p className="text-xs font-medium text-[var(--color-foreground)]/60">{label}</p>
-      <p className={`text-2xl font-bold tabular-nums ${tone}`}>{children}</p>
+    <div className="card-frame flex items-center gap-3 p-3">
+      <Icon aria-hidden="true" className={`size-6 shrink-0 ${tone}`} />
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-[var(--color-foreground)]/60">{label}</p>
+        <p className={`text-2xl font-bold tabular-nums ${tone}`}>{children}</p>
+        <p className="text-xs text-[var(--color-foreground)]/70">{sub}<span className="max-sm:hidden"> de l&apos;article</span></p>
+      </div>
     </div>
   )
 }

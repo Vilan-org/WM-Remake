@@ -141,12 +141,14 @@ do $$ declare u uuid := pg_temp.uid('Cat1'); r jsonb := wm.cards_page(pg_temp.ui
   assert wm.cards_page(null, p_wishlist => true) -> 'cards' = '[]', 'sans joueur';
 end $$;
 
--- « Pas encore à moi » : les cartes sans copie à moi (celle de Cat2 en fait partie), total null, searchHasMore présent.
+-- « Pas encore à moi » : les cartes sans copie à moi (celle de Cat2 en fait partie), searchHasMore présent ; total et rarityCounts depuis 2460
+-- (Task 22 du M6c, détail dans 47_market_extras).
 do $$ declare u uuid := pg_temp.uid('Cat1'); r jsonb := wm.cards_page(pg_temp.uid('Cat1'), p_missing => true);
     a uuid[] := pg_temp.pages(pg_temp.uid('Cat1'), 3, p_missing => true); begin
   assert cardinality(a) = 119 and pg_temp.card(11) = any (a)
     and a = pg_temp.sorted(format('not exists (select from public.user_cards uc where uc.user_id = %L and uc.card_id = c.id)', u)), a::text;
-  assert r -> 'total' = 'null' and r -> 'searchHasMore' = 'true' and not r ? 'rarityCounts' and r -> 'ownedCardIds' = '[]', r - 'cards';
+  assert r -> 'total' = '119' and (select sum(value::int) from jsonb_each_text(r -> 'rarityCounts')) = 119 and r -> 'searchHasMore' = 'true'
+    and r -> 'ownedCardIds' = '[]', r - 'cards';
   r := wm.cards_page(u, 2, p_missing => true);
   assert jsonb_array_length(r -> 'cards') = 19 and r -> 'searchHasMore' = 'false', r - 'cards';
   assert pg_temp.ids(wm.cards_page(u, p_q => 'zoo', p_missing => true)) = '{}', 'recherche parmi les manquantes';

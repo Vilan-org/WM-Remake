@@ -8,5 +8,6 @@ export const POST = route({
   input: BattleCreate,
   idem: true,
   status: 201,
+  push: true,
   args: (i, { tz }) => ({ p_opponent_id: i.opponent_id, p_tz: tz }),
 })

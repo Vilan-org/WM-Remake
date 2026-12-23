@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, idem, Iso, makeUser, noSession, ok, psql, send } from '../users.ts'
+import { api, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, send } from '../users.ts'
+import { imageCopy } from './profile.ts'
 import { rest } from './rest.ts'
 
 // Ligne de wm.notifications_list (R§3.7) ; data tel qu'écrit par wm.notify_* (M3-8, M4-12). Stricts : les cinq clés sont tout le contrat,
@@ -29,6 +30,22 @@ export const notificationsList: RouteSpec = {
   cases: [
     noSession('GET', '/api/notifications'),
     {
+      name: 'surenchère réelle (place_bid), carte masquée et sensible ensuite → data : rarity de la copie, image_url et drapeaux actuels de la carte (2490, O10 : vignette)',
+      run: async (env) => {
+        const [seller, first, second] = [1, 2, 3].map(() => makeUser(db(env), { balance: 500, humanVerified: true }))
+        const copy = imageCopy(env, seller.uid)
+        const id = sql(env, `select wm.create_auction(:'s', :'c', 10, 60) ->> 'id'`, { s: seller.uid, c: copy })
+        sql(env, `select wm.place_bid(:'a', :'id', 10) \\g /dev/null
+select wm.place_bid(:'b', :'id', 20) \\g /dev/null`, { a: first.uid, b: second.uid, id })
+        // Décision du staff après la notification (admin_card_flags) : la cloche relit la carte.
+        const card = sql(env, `update public.cards c set hide_image = true, nsfw_image = true from public.auctions a
+where a.id = :'id' and c.id = a.card_id returning json_build_object('image_url', c.image_url, 'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)`, { id })
+        const { notifications } = await ok(await api(env, '/api/notifications', { uid: first.uid }), List)
+        assert.deepEqual(notifications.map((n) => [n.type, n.data.rarity, n.data.amount]), [['auction_outbid', 'R', 20]])
+        assert.deepEqual(Object.fromEntries(['image_url', 'hide_image', 'nsfw_image'].map((k) => [k, notifications[0].data[k]])), JSON.parse(card))
+      },
+    },
+    {
       name: '55 lignes à une seconde d\'écart (un auction_outbid du M3) et 3 d\'un autre → les 50 plus récentes, created_at desc, au schéma exact',
       run: async (env) => {
         const [me, other] = [player(env), player(env)]
@@ -46,6 +63,21 @@ select string_agg(id::text, ',' order by created_at desc) from ins`, { me, outbi
         assert.deepEqual(notifications.map((n) => n.id), ids.slice(0, 50))
         assert.ok(notifications.every((n) => !n.read))
         assert.deepEqual(notifications.filter((n) => n.type === 'auction_outbid').map((n) => n.data), [outbid])
+      },
+    },
+    {
+      name: 'O7 (2470) : le check qui débloque « Première commune » écrit une achievement_unlocked { achievement_id, title }, non lue, rendue par la '
+        + 'liste ; aucune ligne d\'outbox (sujet « Succès » sur demande, 2490 : ce joueur ne l\'a pas choisi)',
+      run: async (env) => {
+        const me = player(env)
+        giveCards(db(env), me, 'C', 1)
+        await ok(await send(env, 'POST', '/api/achievements/check', me, { event: 'achievements_sync' }),
+          z.strictObject({ ok: z.literal(true), unlocked: z.literal(1) }))
+        const { notifications } = await ok(await api(env, '/api/notifications', { uid: me }), List)
+        assert.deepEqual(notifications.map(({ type, data, read }) => ({ type, data, read })), [{ type: 'achievement_unlocked', read: false,
+          data: { achievement_id: sql(env, `select md5('wm-ach:first_c')::uuid`), title: 'Première commune' } }])
+        assert.equal(sql(env, `select count(*) from wm.push_outbox o join public.notifications n on n.id = o.notification_id where n.user_id = :'u'`,
+          { u: me }), '0')
       },
     },
   ],

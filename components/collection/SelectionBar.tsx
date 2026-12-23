@@ -1,12 +1,15 @@
 'use client'
 
+import { CheckCheck, Tag, Trash2, X } from 'lucide-react'
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createTag } from '@/components/card/TagPicker'
-import { ghost as ghostBase } from '@/components/ui/button'
+import { Gain } from '@/components/ui/Badge'
+import { danger as dangerBase, ghost as ghostBase } from '@/components/ui/button'
+import { control, fieldLabel } from '@/components/ui/field'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
-import { apiOnce, unsure, userMessage } from '@/lib/api'
+import { ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 import type { TagCount } from './CollectionToolbar'
@@ -32,11 +35,13 @@ const chunks = <T,>(xs: T[], size: number) => Array.from({ length: Math.ceil(xs.
 
 const ghost = `${ghostBase} gap-1.5`
 const primary = 'inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors hover:bg-[var(--color-accent-light)] aria-disabled:cursor-not-allowed aria-disabled:opacity-80'
-const field = 'w-full min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
+// Étiquettes au téléphone : seconde rangée, moitié de largeur chacune, sans icône (M .selbar .sel-acts).
+const tagAction = 'justify-center max-sm:order-1 max-sm:flex-1 max-sm:px-2'
+const field = `${control} w-full`
 // Irréversible : rouge plein, distinct d'« Annuler » (texte blanc ≥ 4,5:1 au repos, au survol et en cours, lib/contrast.test.ts).
-const danger = 'inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-80'
+const danger = `${dangerBase} gap-1.5`
 const tagsError = <p role="alert" className="text-sm text-red-400">Tes étiquettes n&apos;ont pas pu être chargées.</p>
-const BULK_UNSURE = 'La défausse n\'a pas été confirmée : une partie a peut-être eu lieu. Ton solde et ta collection se mettent à jour.'
+const BULK_UNSURE = 'La défausse n\'a pas été confirmée\u00a0: une partie a peut-être eu lieu. Ton solde et ta collection se mettent à jour.'
 
 // Multi-sélection (R§2.2) : étiquette appliquée ou retirée en direct par PostgREST (lots de 100, R§3.3), défausse en masse par lots de 50.
 export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTagged, onDiscarded }: Props) {
@@ -138,10 +143,14 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
       if (failed) setError(`${n(failed, 'carte n\'a', 'cartes n\'ont')} pas pu être défaussée${failed > 1 ? 's' : ''}.`)
     } catch (e) {
       // Lot sans verdict : lui et les suivants restent sélectionnés ; relancé, ce lot garde sa clé et le serveur rejoue sa réponse.
-      if (unsure(e)) keep = ids.slice(answered)
-      throw e
+      // 429 (M ?etat=ralentir) : rien de ce lot n'a eu lieu ; toast de l'app, lui et les suivants restent sélectionnés pour réessayer.
+      const slow = e instanceof ApiError && e.status === 429
+      if (slow || unsure(e)) keep = ids.slice(answered)
+      if (!slow) throw e
+      const msg = userMessage(e, 'Le site demande de ralentir').replace(/\.$/, '')
+      toast(done ? `${msg}.` : `${msg}. Rien n'a été défaussé\u00a0: réessaie dans un instant.`)
     } finally {
-      if (done) toast(`${n(done, 'carte défaussée', 'cartes défaussées')} : +${n(done, 'wikibidou', 'wikibidous')}`)
+      if (done) toast(`${n(done, 'carte défaussée', 'cartes défaussées')}\u00a0: +${n(done, 'wikibidou', 'wikibidous')}`)
       kept.current = keep
       onDiscarded(keep)
     }
@@ -153,15 +162,32 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
   }
 
   return (
-    <div className="space-y-2">
-      <div className="card-frame flex flex-wrap items-center gap-3 p-3">
-        <p aria-live="polite" className="text-sm font-medium tabular-nums">
+    // Collée en bas de la zone de défilement, après la grille (M .selbar) : reste sous la main en parcourant les cartes. data-selbar : les
+    // toasts passent au-dessus (app/globals.css). Au téléphone, deux rangées comme M : compte, « Tout sélectionner » en icône, « Défausser » ;
+    // puis les deux actions d'étiquette.
+    <div data-selbar className="sticky bottom-4 z-30 mx-auto w-full max-w-5xl space-y-2">
+      <div className="card-frame flex flex-wrap items-center gap-2 border-[var(--color-accent)]/45 bg-[var(--color-surface-light)] p-2.5 shadow-[0_18px_40px_-12px_rgb(0_0_0/0.95)] sm:gap-3 sm:p-3">
+        <p aria-live="polite" className="flex-1 text-sm font-medium tabular-nums sm:flex-none">
           {none ? 'Aucune carte sélectionnée' : n(ids.length, 'carte sélectionnée', 'cartes sélectionnées')}
         </p>
-        <button type="button" aria-disabled={loading} onClick={() => { if (!loading) onSelectAll() }} className={ghost}>Tout sélectionner</button>
-        <button type="button" aria-disabled={off} onClick={() => open('apply')} className={ghost}>Appliquer une étiquette</button>
-        <button type="button" aria-disabled={off} onClick={() => open('remove')} className={ghost}>Retirer l&apos;étiquette</button>
-        <button type="button" aria-disabled={off} onClick={() => open('discard')} className={ghost}>Défausser</button>
+        <button type="button" title="Tout sélectionner" aria-disabled={loading} onClick={() => { if (!loading) onSelectAll() }} className={`${ghost} justify-center max-sm:w-11 max-sm:px-0`}>
+          <CheckCheck aria-hidden="true" className="size-4" />
+          <span className="max-sm:sr-only">Tout sélectionner</span>
+        </button>
+        <button type="button" aria-disabled={off} onClick={() => open('apply')} className={`${ghost} ${tagAction} sm:ml-auto`}>
+          <Tag aria-hidden="true" className="size-4 max-sm:hidden" />
+          Appliquer une étiquette
+        </button>
+        <button type="button" aria-disabled={off} onClick={() => open('remove')} className={`${ghost} ${tagAction}`}>
+          <X aria-hidden="true" className="size-4 max-sm:hidden" />
+          Retirer l&apos;étiquette
+        </button>
+        {/* Le gain en pastille, hors du nom du bouton. */}
+        <button type="button" aria-disabled={off} onClick={() => open('discard')} className={`${ghost} justify-center`}>
+          <Trash2 aria-hidden="true" className="size-4" />
+          Défausser
+          {!none && <Gain n={ids.length} />}
+        </button>
       </div>
       {error && <p role="alert" className="text-sm font-medium text-red-400">{error}</p>}
 
@@ -170,7 +196,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
           <form onSubmit={(e) => submit(e, apply)} className="space-y-4">
             <p className="text-sm text-[var(--color-foreground)]/70">À {n(ids.length, 'carte sélectionnée', 'cartes sélectionnées')}.</p>
             <div className="space-y-1.5">
-              <label htmlFor={`${id}-name`} className="text-sm font-medium">Étiquette</label>
+              <label htmlFor={`${id}-name`} className={fieldLabel}>Étiquette</label>
               <input
                 id={`${id}-name`}
                 list={`${id}-tags`}
@@ -200,7 +226,7 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
             <p className="text-sm text-[var(--color-foreground)]/70">Des {n(ids.length, 'carte sélectionnée', 'cartes sélectionnées')}.</p>
             {tagsFailed ? tagsError : tags.length ? (
               <div className="space-y-1.5">
-                <label htmlFor={`${id}-tag`} className="text-sm font-medium">Étiquette</label>
+                <label htmlFor={`${id}-tag`} className={fieldLabel}>Étiquette</label>
                 <select id={`${id}-tag`} required value={tagId} onChange={(e) => setTagId(e.target.value)} className={field}>
                   <option value="">Choisir une étiquette</option>
                   {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -216,13 +242,14 @@ export function SelectionBar({ ids, loading, onSelectAll, tags, tagsFailed, onTa
       )}
 
       {action === 'discard' && (
-        <Dialog id={id} title={`Défausser ${n(ids.length, 'carte', 'cartes')} ?`} onClose={() => setAction(null)}>
+        <Dialog id={id} title={`Défausser ${n(ids.length, 'carte', 'cartes')}\u202f?`} onClose={() => setAction(null)}>
           <p className="text-sm">Tu gagneras {n(ids.length, 'wikibidou', 'wikibidous')}. Action irréversible.</p>
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" onClick={() => setAction(null)} className={ghost}>Annuler</button>
             <button type="button" aria-disabled={busy} onClick={() => void discard()} className={danger}>
               Défausser
               <WCoin />
+              <Gain n={ids.length} onDanger />
             </button>
           </div>
         </Dialog>

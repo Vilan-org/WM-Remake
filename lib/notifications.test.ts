@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { PUSH_FAMILIES, pushTypes } from './notification-view'
-import { createUnreadStore, notificationView, type Notification } from './notifications'
+import { createUnreadStore, notificationCard, notificationView, type Notification } from './notifications'
 
 // Sans DOM (R18) : document simulé par un EventTarget, minuteurs simulés ; le singleton unreadStore() n'est jamais touché ici.
 const doc = () => Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState })
@@ -161,8 +161,8 @@ test('notificationView : les sept types battle_* (data de wm.notify_battle) → 
     { text: 'Alice te défie en bataille', href: '/battle/b-1' },
     { text: 'Alice a accepté ton défi', href: '/battle/b-1' },
     { text: 'Alice a refusé ton défi', href: '/battle/b-1' },
-    { text: 'Alice a choisi ses cartes : la bataille commence', href: '/battle/b-1' },
-    { text: 'Alice t\'attaque : à toi de répondre', href: '/battle/b-1' },
+    { text: 'Alice a choisi ses cartes\u00a0: la bataille commence', href: '/battle/b-1' },
+    { text: 'Alice t\'attaque\u00a0: à toi de répondre', href: '/battle/b-1' },
     { text: 'Victoire contre Alice', href: '/battle/b-1' },
     { text: 'Défaite contre Alice', href: '/battle/b-1' },
   ])
@@ -171,28 +171,50 @@ test('notificationView : les sept types battle_* (data de wm.notify_battle) → 
 test('notificationView : les quatre types de paiement (stripe_apply) → leur texte et leur lien, cloche seulement', () => {
   const types = ['pro_started', 'pro_ended', 'pro_payment_failed', 'wb_purchased']
   expect(types.map((type) => notificationView(n(type, { amount: 2500, session_id: 'cs_test_bench_x' })))).toEqual([
-    { text: 'Tu es membre Pro : merci !', href: '/settings' },
+    { text: 'Tu es membre Pro\u00a0: merci\u202f!', href: '/settings' },
     { text: 'Ton abonnement Pro est terminé', href: '/settings' },
     { text: 'Le paiement de ton abonnement Pro a échoué', href: '/settings' },
     // Espace fine insécable U+202F de formatInt.
     { text: '2\u202f500 wikibidous crédités', href: '/collection' },
   ])
-  expect(pushTypes()).toHaveLength(13)
+  expect(pushTypes()).toHaveLength(24)
   for (const type of types) expect(pushTypes()).not.toContain(type)
+})
+
+test('notificationView : achievement_unlocked (wm.achievements_check, 2470) → « Succès atteint : titre », titre mis en forme (V11), lien /achievements, famille « Succès » du push (2490)', () => {
+  const view = notificationView(n('achievement_unlocked', { achievement_id: 'a-1', title: 'Légendaire !' }))
+  expect(view).toEqual({ text: 'Succès atteint\u00a0: Légendaire\u202f!', href: '/achievements' })
+  expect(PUSH_FAMILIES.find((f) => f.label === 'Succès')?.types).toEqual(['achievement_unlocked'])
 })
 
 test('notificationView : pro_ended suspendu sur past_due et unpaid, terminé sinon (statut stocké par stripe_apply)', () => {
   const view = (status?: string) => notificationView(n('pro_ended', { subscription_id: 'sub_bench_x', status })).text
-  const suspended = 'Ton abonnement Pro est suspendu : mets à jour ton moyen de paiement'
+  const suspended = 'Ton abonnement Pro est suspendu\u00a0: mets à jour ton moyen de paiement'
   expect([view('past_due'), view('unpaid')]).toEqual([suspended, suspended])
   for (const s of ['canceled', 'incomplete', 'incomplete_expired', 'paused', undefined]) expect(view(s), String(s)).toBe('Ton abonnement Pro est terminé')
   expect(notificationView(n('pro_ended', { status: 'past_due' })).href).toBe('/settings')
 })
 
-test('PUSH_FAMILIES aplati et trié = pushTypes() = push_types de 1800 ; chaque type a son texte', () => {
-  const sql = readFileSync(new URL('../supabase/migrations/1800_wm_social_core.sql', import.meta.url), 'utf8')
-  const seeded: unknown = JSON.parse(/'push_types',\s*'(\[[^']*\])'/.exec(sql)?.[1] ?? 'null')
+test('PUSH_FAMILIES aplati et trié = pushTypes() = push_types de 1800 et ceux ajoutés par 2490 ; chaque type a son texte', () => {
+  const read = (file: string, re: RegExp): string[] =>
+    JSON.parse(re.exec(readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'))?.[1] ?? 'null') as string[]
+  const initial = read('1800_wm_social_core.sql', /'push_types',\s*'(\[[^']*\])'/)
+  const added = read('2490_wm_profile_extras.sql', /jsonb_array_elements_text\('(\[[^']*\])'\)/)
   expect(PUSH_FAMILIES.flatMap((f) => f.types).sort()).toEqual(pushTypes())
-  expect(pushTypes()).toEqual(seeded)
+  expect(pushTypes()).toEqual([...initial, ...added].sort())
+  expect(new Set(pushTypes()).size).toBe(initial.length + added.length)
   for (const type of pushTypes()) expect(notificationView({ type, data: {} }).text, type).not.toBe('Nouvelle notification')
+})
+
+test('notificationCard : vignette des enchères et des souhaits seulement, avec une rareté connue et un titre ; sinon null', () => {
+  const d = { card_title: 'Chat', rarity: 'SR', image_url: 'https://commons.wikimedia.org/x.jpg', hide_image: true }
+  expect(notificationCard({ type: 'auction_won', data: d })).toEqual({
+    wikipedia_title: 'Chat', rarity: 'SR', image_url: 'https://commons.wikimedia.org/x.jpg', hide_image: true, nsfw_image: false,
+  })
+  expect(notificationCard({ type: 'wishlist_listed', data: { wikipedia_title: 'Chien', rarity: 'C', image_url: 3 } }))
+    .toEqual({ wikipedia_title: 'Chien', rarity: 'C', image_url: null, hide_image: false, nsfw_image: false })
+  for (const [type, data] of [
+    ['trade_received', d], ['auction_won', { ...d, rarity: 'X' }], ['auction_won', { ...d, rarity: undefined }],
+    ['auction_won', { rarity: 'SR' }], ['wishlist_listed', { ...d, card_title: 42, wikipedia_title: undefined }],
+  ] as const) expect(notificationCard({ type, data }), `${type} ${JSON.stringify(data)}`).toBeNull()
 })

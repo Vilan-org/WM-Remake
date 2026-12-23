@@ -1,7 +1,7 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import Stripe from 'stripe'
-import type { RpcResult } from '@/lib/route'
+import { rpcFail, type RpcResult } from '@/lib/route'
 import { SHOP, type ShopItem } from '@/lib/shop'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -48,12 +48,8 @@ export function stripeClient(): Stripe | null {
   return new Stripe(key, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 1, timeout: 10_000, ...target })
 }
 
-// Erreur au format de wm.raise_err, lue par toHttpError comme une erreur SQL.
-export const stripeFail = (status: number, code: string, message: string): RpcResult =>
-  ({ data: null, error: { code: 'P0001', message, details: JSON.stringify({ status, code, error: message, message }) } })
-
-const disabled = () => stripeFail(503, 'stripe_disabled', 'Paiement non configuré.')
-const unavailable = () => stripeFail(502, 'stripe_unavailable', 'Le paiement est indisponible, réessaie dans un instant.')
+const disabled = () => rpcFail(503, 'Paiement non configuré.', 'stripe_disabled')
+const unavailable = () => rpcFail(502, 'Le paiement est indisponible, réessaie dans un instant.', 'stripe_unavailable')
 const wm = () => createAdminClient().schema('wm')
 
 // Appel du SDK : toute erreur devient null et une ligne sans détail (le message de Stripe peut porter l'e-mail).
@@ -67,7 +63,7 @@ async function sdk<T>(op: string, call: () => Promise<T>): Promise<T | null> {
 }
 
 export const TOS_MESSAGE = (origin: string): string =>
-  `J'accepte les [conditions d'utilisation](${origin}/terms) et je demande l'accès immédiat au contenu numérique acheté : je renonce ainsi à mon droit de rétractation.`
+  `J'accepte les [conditions d'utilisation](${origin}/terms) et je demande l'accès immédiat au contenu numérique acheté\u00a0: je renonce ainsi à mon droit de rétractation.`
 
 // Session Checkout hébergée (G17, G31) ; success_url n'accorde rien, le webhook crédite (G33).
 export function checkoutParams(a: { uid: string; item: ShopItem; customer: string; price: string; origin: string }): Stripe.Checkout.SessionCreateParams {

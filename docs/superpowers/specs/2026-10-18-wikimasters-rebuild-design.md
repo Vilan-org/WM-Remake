@@ -63,7 +63,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 
 | Élément | Version |
 |---|---|
-| next | 16.4.2 (App Router, `proxy.ts`, `cacheComponents`) |
+| next | 16.4.6 (App Router, `proxy.ts`, `cacheComponents` ; 16.4.2 jusqu'au 2026-12-06, voir `docs/verifications.md`) |
 | react / react-dom | 19.3.1 |
 | typescript | strict, dernière stable au M0 |
 | tailwindcss | 4.3.3 (jetons dans `@theme`) |

@@ -5,8 +5,9 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { api, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, Rarity, refused, send } from '../users.ts'
 import { befriend } from './friends.ts'
 
-// Objet Trade de wm.trade_json (P7) : les 13 colonnes de public.trades, ses deux joueurs, ses éléments et sa contre-offre.
-const Who = z.object({ id: z.uuid(), username: z.string() }).loose()
+// Objet Trade de wm.trade_json (P7) : les 13 colonnes de public.trades, ses deux joueurs (avatar compris, 2450), ses éléments (carte
+// complète, 2450) et sa contre-offre ; le détail ajoute à mes éléments mes exemplaires de leur carte (my_count, my_on_sale, 2450).
+const Who = z.object({ id: z.uuid(), username: z.string(), avatar_url: z.string().nullable() }).loose()
 const Trade = z.object({
   id: z.uuid(), status: z.enum(['pending', 'accepted', 'declined', 'cancelled', 'expired', 'countered']),
   initiator_id: z.uuid(), recipient_id: z.uuid(), initiator_wikibidous: z.int(), recipient_wikibidous: z.int(),
@@ -15,7 +16,9 @@ const Trade = z.object({
   initiator: Who, recipient: Who,
   items: z.array(z.object({
     offered_by: z.uuid(), card_id: z.uuid(), user_card_id: z.uuid(), snapshot_rarity: Rarity, is_shiny: z.boolean(),
-    card: z.object({ id: z.uuid(), wikipedia_title: z.string(), image_url: z.string().nullable(), rarity: Rarity }).loose(),
+    card: z.object({ id: z.uuid(), wikipedia_title: z.string(), image_url: z.string().nullable(), rarity: Rarity, category: z.string().nullable(),
+      atk: z.int(), def: z.int(), hide_image: z.boolean(), nsfw_image: z.boolean() }).loose(),
+    my_count: z.int().optional(), my_on_sale: z.int().optional(),
   }).loose()),
   counter_trade_id: z.uuid().nullable(),
 }).loose()
@@ -102,14 +105,18 @@ export const tradeDetail: RouteSpec = {
       run: async (env) => void (await failed(await api(env, at('abc'), { uid: makeUser(db(env)).uid }), 400, 'invalid_request')),
     },
     {
-      name: 'chaque participant → { trade } (joueurs, éléments de l\'initiateur d\'abord) ; un étranger → 404 « Échange introuvable »',
+      name: 'chaque participant → { trade } (joueurs, éléments de l\'initiateur d\'abord, mes exemplaires sur mes cartes seulement) ; un étranger → 404 « Échange introuvable »',
       run: async (env) => {
         const [a, b] = pair(env)
         const id = proposed(env, a, b)
+        sql(env, `update public.profiles set avatar_url = 'https://upload.wikimedia.org/a.png' where id = :'uid'`, { uid: a.uid })
         for (const { uid } of [a, b]) {
           const { trade } = await ok(await api(env, at(id), { uid }), One)
           assert.deepEqual([trade.id, trade.status, trade.initiator, trade.recipient, trade.items.map((i) => [i.user_card_id, i.offered_by])],
-            [id, 'pending', { id: a.uid, username: a.username }, { id: b.uid, username: b.username }, [[a.c, a.uid], [b.pc, b.uid]]])
+            [id, 'pending', { id: a.uid, username: a.username, avatar_url: 'https://upload.wikimedia.org/a.png' },
+              { id: b.uid, username: b.username, avatar_url: null }, [[a.c, a.uid], [b.pc, b.uid]]])
+          // Une copie chacun, rien en vente.
+          assert.deepEqual(trade.items.map((i) => [i.my_count, i.my_on_sale]), uid === a.uid ? [[1, 0], [undefined, undefined]] : [[undefined, undefined], [1, 0]])
         }
         await refused(await api(env, at(id), { uid: makeUser(db(env)).uid }), 404, 'Échange introuvable')
       },

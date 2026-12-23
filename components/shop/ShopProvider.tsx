@@ -12,7 +12,8 @@ import type { ShopState } from '@/lib/shop'
 type Shop = {
   state: ShopState | null
   failed: boolean
-  reload: () => Promise<void>
+  // Relit l'état ; rend la lecture (null en échec), pour qui doit lire les comptes avant d'agir (« Nouvelles » de la Collection).
+  reload: () => Promise<ShopState | null>
   setBalance: (b: number) => void
   openShop: () => void
 }
@@ -27,8 +28,8 @@ export function useShop(): Shop {
 
 const POLL_MS = 2000
 const POLL_UNTIL_MS = 30_000
-const CANCELLED = 'Paiement annulé : rien n\'a été débité.'
-const PENDING = 'Ton paiement est en cours de confirmation : il apparaîtra d\'ici quelques minutes.'
+const CANCELLED = 'Paiement annulé\u00a0: rien n\'a été débité.'
+const PENDING = 'Ton paiement est en cours de confirmation\u00a0: il apparaîtra d\'ici quelques minutes.'
 
 // usePathname suspend sous une route au paramètre inconnu du build (/marketplace/[auctionId]) : seul ce composant attend, jamais le contenu.
 function OnNavigate({ run }: { run: () => void }) {
@@ -43,7 +44,6 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const current = useRef<ShopState | null>(null)
   // Génération : une réponse de défausse (setBalance) ou une lecture plus récente rend périmée toute lecture partie avant.
   const gen = useRef(0)
@@ -53,8 +53,9 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     let next: ShopState | null = null
     try {
       const r = await api<ShopState | null>(session ? `/api/shop?session=${session}` : '/api/shop')
-      // Un 2xx illisible est une lecture en échec.
-      if (r && typeof r === 'object' && r.rules && typeof r.me?.balance === 'number') next = r
+      // Un 2xx illisible est une lecture en échec, nav compris : la coquille lit ses comptes et le pseudo (Avatar) sans autre garde.
+      if (r && typeof r === 'object' && r.rules && typeof r.me?.balance === 'number' && typeof r.nav?.username === 'string'
+        && typeof r.nav.packs?.available === 'number' && typeof r.nav.counts === 'object' && r.nav.counts) next = r
     } catch {}
     if (g === gen.current) {
       if (next) current.current = next
@@ -63,7 +64,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     }
     return next
   }, [])
-  const reload = useCallback(async () => { await read() }, [read])
+  const reload = useCallback(() => read(), [read])
   const setBalance = useCallback((b: number) => {
     const s = current.current
     // Rien à corriger tant qu'aucune lecture n'a réussi : on relit.
@@ -83,7 +84,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     if (open || !bare.current) return
     const active = document.activeElement
     if (active && active !== document.body) { bare.current = false; return }
-    const target = document.querySelector<HTMLElement>('header button[title="Ouvrir la boutique"]')
+    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : le visible à cette largeur (checkVisibility, Baseline : partout depuis 2024-03, largement disponible depuis 2026-09).
+    const target = [...document.querySelectorAll<HTMLElement>('button[title="Ouvrir la boutique"]')].find((b) => b.checkVisibility())
     if (target) { target.focus(); bare.current = false }
   }, [open, state, failed])
   const quiet = useCallback(() => void read(), [read])
@@ -101,6 +103,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     const shop = params.get('shop')
     if (shop !== 'success' && shop !== 'cancel') return
     let stopped = false
+    let endWait = () => {}
     const clean = () => {
       const url = new URL(window.location.href)
       url.searchParams.delete('shop')
@@ -121,13 +124,13 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         clean()
         return
       }
-      setConfirming(true)
+      endWait = toast('Paiement reçu, confirmation en cours…', 2 * POLL_UNTIL_MS)
       const until = Date.now() + POLL_UNTIL_MS
       for (;;) {
         const s = await read(session)
         if (stopped) return
         if (s?.purchase && (s.purchase.item !== 'pro_monthly' || s.me.is_pro)) {
-          toast(s.purchase.item === 'pro_monthly' ? 'Bienvenue chez les membres Pro !' : `${formatInt(s.rules.wb_2500)} wikibidous crédités.`)
+          toast(s.purchase.item === 'pro_monthly' ? 'Bienvenue chez les membres Pro\u202f!' : `${formatInt(s.rules.wb_2500)} wikibidous crédités.`)
           break
         }
         if (Date.now() >= until) {
@@ -137,12 +140,12 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         await sleep(POLL_MS)
         if (stopped) return
       }
-      setConfirming(false)
+      endWait()
       clean()
     })()
     return () => {
       stopped = true
-      setConfirming(false)
+      endWait()
     }
   }, [read])
 
@@ -153,11 +156,6 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         <OnNavigate run={quiet} />
       </Suspense>
       {children}
-      {confirming && (
-        <p role="status" className="card-frame fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-[60] mx-auto max-w-sm px-4 py-3 text-center text-sm font-medium md:bottom-6">
-          Paiement reçu, confirmation en cours…
-        </p>
-      )}
       {open && <ShopDialog notice={notice} onClose={() => { setOpen(false); setNotice(null) }} />}
     </Ctx>
   )

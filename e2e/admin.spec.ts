@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { cookieFor, expect, makePlayer, makeStaff, routeOnce, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test, toasts } from './fixtures'
 
 // Espace admin (Task 15) : garde serveur, tableau de bord, journal. Chaque test crée son staff et ses lignes, supprimés dans un finally.
-const MIN_TARGET = 44 - 0.01
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const wipe = (...ids: string[]) => sql(`delete from auth.users where id = any(string_to_array(:'u', ',')::uuid[])`, { u: ids.join(',') })
 const unlog = (...ids: string[]) => sql(`delete from wm.staff_actions where target_id = any(string_to_array(:'t', ','))`, { t: ids.join(',') })
@@ -14,7 +13,7 @@ async function asStaff(page: Page, role: 'admin' | 'moderator' = 'admin') {
   await page.context().addCookies([{ ...cookieFor(u), url: page.url().startsWith('http') ? page.url() : 'http://127.0.0.1:3100' }])
   return u
 }
-const seed = (target: string, n = 1, type = 'user') => sql(`insert into wm.staff_actions (staff_id, action, target_type, target_id, reason)
+const logAction = (target: string, n = 1, type = 'user') => sql(`insert into wm.staff_actions (staff_id, action, target_type, target_id, reason)
 select null, 'image_auto_hide', :'type', :'t', 'lot de test' from generate_series(1, :'n'::int)`, { t: target, n: String(n), type })
 
 test('un joueur : 404 sur /admin, /admin/audit et /admin/users, sans titre « Administration » ni lien au pied', async ({ page, login }) => {
@@ -25,7 +24,8 @@ test('un joueur : 404 sur /admin, /admin/audit et /admin/users, sans titre « Ad
     await expect(page).not.toHaveTitle(/^Administration — /)
     await expect(page).not.toHaveTitle(/^Journal des actions — /)
   }
-  const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/admin/me')
+  // Celle de /leaderboard : la 404 quittée lit aussi son rôle, et une réponse d'avant la navigation a perdu son corps.
+  const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/admin/me' && r.frame().url().endsWith('/leaderboard'))
   await page.goto('/leaderboard')
   expect(await (await me).json()).toEqual({ role: null })
   await page.locator('main [data-ready]').waitFor()
@@ -88,11 +88,13 @@ test('tableau de bord : un compteur distinct par tuile (lecture réelle), « Sup
 insert into wm.staff_actions (staff_id, action, target_type, target_id, reason) select null, 'image_auto_hide', 'card', c::text, 'seuil' from unnest(${ARR}) c`, { x: ids(2, 5) })
     sql(`insert into wm.sanctions (user_id, kind) select :'a', 'warning' from generate_series(1, 4)`, { a: rep.uid })
     sql(`insert into wm.card_removals (card_id, reason) select unnest(${ARR}), 'test'`, { x: ids(5, 10) })
-    const d = JSON.parse(sql(`select wm.staff_dashboard(:'u')`, { u: u.uid })) as Record<string, number>
+    let d: Record<string, number> = {}
     let pending = 0
-    // Seuls auth_pending et la santé sont posés : le reste est la lecture réelle.
+    // Seuls auth_pending et la santé sont posés : le reste est la lecture réelle, gardée pour la comparer (les autres workers sanctionnent
+    // et signalent aussi : une lecture à part en compterait d'autres).
     await page.route('**/api/admin/dashboard', async (r) => {
       const real = await (await r.fetch()).json()
+      d = real
       await r.fulfill({ json: { ...real, auth_pending: pending, health: { settle_lag_s: 3, overdue_s: null, push_lag_s: 1200, quiz: { queued: 4, oldest_s: 70 } } } })
     })
     await page.goto('/admin')
@@ -124,7 +126,7 @@ insert into wm.staff_actions (staff_id, action, target_type, target_id, reason) 
 test('tableau de bord : 500 et 200 illisible → échec et « Réessayer »', async ({ page }) => {
   const u = await asStaff(page)
   try {
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    for (const [label, reply] of FAILS) {
       await routeOnce(page, '**/api/admin/dashboard', (r) => r.fulfill(reply))
       await page.goto('/admin')
       await expect(page.getByText('Le tableau de bord n\'a pas pu être chargé.'), label).toBeVisible()
@@ -149,7 +151,7 @@ test('journal : trois actions des fonctions wm.admin_*, la plus récente d\'abor
     as(`select wm.admin_auth_sync(:'a', :'t', 'second motif')`)
     as(`select wm.admin_achievements_recheck(:'a', :'t', 'troisième motif')`)
     as(`select wm.admin_card_flags(:'a', :'c', true, false, 'motif carte')`)
-    seed(target.uid)
+    logAction(target.uid)
     await page.goto('/admin/audit')
     await expect(h1(page)).toHaveText('Journal des actions')
     await page.getByLabel('Identifiant de cible').fill(target.uid)
@@ -190,7 +192,7 @@ test('journal : trois actions des fonctions wm.admin_*, la plus récente d\'abor
 test('journal : Entrée sur un champ vide ou inchangé garde l\'écran lu', async ({ page }) => {
   const u = await asStaff(page)
   try {
-    seed(u.uid)
+    logAction(u.uid)
     await page.goto('/admin/audit')
     await page.locator('main [data-ready]').waitFor()
     await page.getByLabel('Identifiant de cible').press('Enter')
@@ -213,7 +215,7 @@ test('journal : 51 actions → Suivant, page 2 d\'une ligne', async ({ page }) =
   const u = await asStaff(page)
   const t = randomUUID()
   try {
-    seed(t, 51)
+    logAction(t, 51)
     await page.goto('/admin/audit')
     await page.getByLabel('Identifiant de cible').fill(t)
     await page.getByLabel('Identifiant de cible').press('Enter')
@@ -231,8 +233,8 @@ test('journal : 51 actions → Suivant, page 2 d\'une ligne', async ({ page }) =
 test('journal : 500 et 200 illisible → échec, « Réessayer », caption focalisée', async ({ page }) => {
   const u = await asStaff(page)
   try {
-    seed(u.uid)
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    logAction(u.uid)
+    for (const [label, reply] of FAILS) {
       await routeOnce(page, '**/api/admin/audit*', (r) => r.fulfill(reply))
       await page.goto('/admin/audit')
       await expect(page.getByText('Le journal n\'a pas pu être chargé.'), label).toBeVisible()
@@ -249,7 +251,7 @@ test('360 px : aucun défilement horizontal, liens et champs de 44 px', async ({
   const u = await asStaff(page)
   const t = randomUUID()
   try {
-    seed(t, 3)
+    logAction(t, 3)
     await page.setViewportSize({ width: 360, height: 740 })
     for (const path of ['/admin', '/admin/audit']) {
       await page.goto(path)
@@ -259,8 +261,7 @@ test('360 px : aucun défilement horizontal, liens et champs de 44 px', async ({
         await page.getByLabel('Identifiant de cible').press('Enter')
         await expect(page.getByRole('table')).toBeVisible()
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+      await noSideScroll(page)
       for (const l of await page.getByRole('navigation', { name: 'Administration' }).getByRole('link').all()) {
         expect((await l.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
       }
@@ -293,16 +294,16 @@ const stripeWipe = (users: string[], dispute: string) => sql(`delete from wm.str
 select set_config('wm.allow_tombstone_delete', 'on', false);
 delete from auth.users where id = any(string_to_array(:'u', ',')::uuid[])`, { d: dispute, u: users.join(',') })
 // Joueur Pro dont le compte supprimé garde un abonnement `sub_bench_fail_…` (la passerelle du banc refuse sa résiliation), et un litige ouvert.
-function seedStripe() {
+function stripeCase() {
   const h = randomUUID().replaceAll('-', '')
   const d = makePlayer({ pro: true })
   const ids = { fail: `sub_bench_fail_${h}`, ok: `sub_bench_ok_${h}`, dispute: `dp_bench_${h}` }
   return { d, h, ...ids }
 }
-type Seed = ReturnType<typeof seedStripe>
-const subscribe = (s: Seed, id: string, status: string) => sql(`insert into wm.subscriptions (id, user_id, customer_id, status, event_created)
+type StripeCase = ReturnType<typeof stripeCase>
+const subscribe = (s: StripeCase, id: string, status: string) => sql(`insert into wm.subscriptions (id, user_id, customer_id, status, event_created)
 values (:'id', :'u', 'cus_bench_' || :'h', :'s', now())`, { id, u: s.d.uid, h: s.h, s: status })
-function tombstone(s: Seed) {
+function tombstone(s: StripeCase) {
   subscribe(s, s.fail, 'active')
   sql(`insert into wm.deleted_accounts (user_id, auth_done_at) values (:'u', now())`, { u: s.d.uid })
   sql(`insert into wm.stripe_disputes (id, charge_id, amount, currency, reason, status, created_at, event_created)
@@ -315,7 +316,7 @@ const tileCount = async (page: Page, label: string) => {
 
 test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez Stripe (toast), puis réussit et la ligne disparaît', async ({ page }) => {
   const boss = await asStaff(page)
-  const s = seedStripe()
+  const s = stripeCase()
   try {
     tombstone(s)
     await page.goto('/admin')
@@ -341,9 +342,8 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
       await dialog.getByRole('button', { name: 'Résilier', exact: true }).click()
       await expect(dialog).toHaveCount(0)
     }
-    const toasts = page.locator('#wm-toasts')
     await cancel()
-    await expect(toasts.getByText('La résiliation a échoué chez Stripe : réessaie plus tard.', { exact: true })).toBeVisible()
+    await expect(toasts(page).getByText('La résiliation a échoué chez Stripe : réessaie plus tard.', { exact: true })).toBeVisible()
     await expect(row).toBeVisible()
     await expect(row.getByRole('button', { name: /^Résilier/ })).toBeFocused()
 
@@ -351,7 +351,7 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
     sql(`update wm.subscriptions set status = 'canceled' where id = :'s'`, { s: s.fail })
     subscribe(s, s.ok, 'active')
     await cancel()
-    await expect(toasts.getByText('Abonnement résilié.', { exact: true })).toBeVisible()
+    await expect(toasts(page).getByText('Abonnement résilié.', { exact: true })).toBeVisible()
     await expect(row).toHaveCount(0)
     await expect(h1(page)).toBeFocused()
     expect(sql(`select stripe_pending from wm.deleted_accounts where user_id = :'u'`, { u: s.d.uid })).toBe('f')
@@ -363,7 +363,7 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
 
 test('tableau de bord : un modérateur voit les files Stripe mais pas « Résilier »', async ({ page }) => {
   const mod = await asStaff(page, 'moderator')
-  const s = seedStripe()
+  const s = stripeCase()
   try {
     tombstone(s)
     await page.goto('/admin')
@@ -376,7 +376,7 @@ test('tableau de bord : un modérateur voit les files Stripe mais pas « Résili
     // 360 px : rien ne déborde, le lien vers Stripe garde sa cible de 44 px.
     await page.setViewportSize({ width: 360, height: 800 })
     expect((await page.getByRole('listitem').filter({ hasText: s.dispute }).getByRole('link', { name: /^Voir dans Stripe/ }).boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await noSideScroll(page)
   } finally {
     stripeWipe([s.d.uid, mod.uid], s.dispute)
   }
@@ -384,7 +384,7 @@ test('tableau de bord : un modérateur voit les files Stripe mais pas « Résili
 
 test('tableau de bord : achat sur un compte supprimé → tuile et ligne (article, montant, date, session raccourcie), aucun identifiant de joueur', async ({ page }) => {
   const boss = await asStaff(page)
-  const s = seedStripe()
+  const s = stripeCase()
   const session = `cs_test_bench_${s.h}`
   try {
     // Pierre tombale puis achat posé après deleted_at (pro_monthly, wb 0 : aucune ligne de grand livre attendue par les invariants).

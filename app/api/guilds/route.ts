@@ -1,7 +1,6 @@
 import { route } from '@/lib/route'
 import { GuildCreate } from '@/lib/schemas'
 
-// Types guild_* dans la cloche seulement (D-C17) : aucun push à drainer.
 export const GET = route({ fn: 'guild_get' })
 
 export const POST = route({

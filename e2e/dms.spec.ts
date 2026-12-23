@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { befriend, expect, hydrated, makePlayer, routeOnce, sql, test } from './fixtures'
+import {
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test,
+  toasts,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, messages et notifications suivent).
 const trash: string[] = []
@@ -40,6 +43,14 @@ const send = (page: Page) => page.getByRole('button', { name: 'Envoyer' })
 const alert = (page: Page) => page.locator('main').getByRole('alert')
 const back = (page: Page) => page.getByRole('link', { name: '← Conversations' })
 const onBody = (page: Page) => page.evaluate(() => document.activeElement === document.body)
+// Badge d'un lien de la barre latérale (frère du lien, nav-counts.spec.ts).
+const badge = (page: Page, href: string) => page.locator(`nav.hidden a[href="${href}"] + span[aria-hidden="true"]`)
+// Pastilles de contexte du fil (M .fil-ctx).
+const context = (page: Page, u: User) => page.getByRole('list', { name: `En cours avec ${u.username}` })
+const request = (from: User, to: User) =>
+  sql(`insert into public.friendships (requester_id, addressee_id) values (:'a', :'b') returning id`, { a: from.uid, b: to.uid })
+const friendship = (a: User, b: User) => sql(`select coalesce(string_agg(status::text, ','), '') from public.friendships
+where (requester_id, addressee_id) in ((:'a'::uuid, :'b'::uuid), (:'b'::uuid, :'a'::uuid))`, { a: a.uid, b: b.uid })
 const isThread = (r: Request, u: User, method = 'GET') => r.method() === method && new URL(r.url()).pathname === `/api/chat/${u.uid}`
 // Lecture du fil observée (poll compris) : aucune attente aveugle de 5 s.
 const threadRead = (page: Page, u: User) => page.waitForResponse((r) => isThread(r.request(), u))
@@ -57,7 +68,6 @@ const lose = (page: Page) => routeOnce(page, '**/api/chat/*', async (r) => {
 const UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. La conversation se met à jour.'
 const NOT_FRIENDS = 'Vous devez être amis pour vous écrire'
 const LOAD_FAILED = 'Impossible de charger cette page.'
-const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 
 // Réponse retenue jusqu'à release().
 function hold() {
@@ -66,16 +76,35 @@ function hold() {
   return { release, held }
 }
 
-test('/dms sans conversation : h1 « Messages », « Aucune conversation. » et le lien « Amis » ; à deux colonnes, « Choisis une conversation. »', async ({ page, login }) => {
+test('/dms sans conversation : h1 « Messages », « Aucune conversation. » et le lien « Amis » dans un seul panneau (M messages--vide), sans « Choisis une conversation. » ; sans ami, aucune liste « Écrire à un ami »', async ({ page, login }) => {
   await viewer(login)
   await open(page)
   await expect(page.locator('main h1')).toHaveText('Messages')
   await expect(page).toHaveTitle(/^Messages — /)
   await expect(page.locator('main').getByText('Aucune conversation.', { exact: true })).toBeVisible()
   await expect(page.locator('main').getByRole('link', { name: 'Amis', exact: true })).toHaveAttribute('href', '/friends')
-  await expect(page.locator('main').getByText('Choisis une conversation.', { exact: true })).toBeVisible()
+  await expect(page.locator('main').getByText('Choisis une conversation.', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Écrire à un ami' })).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText('Cette section arrive bientôt.')
   await expect(list(page)).toHaveCount(0)
+})
+
+test('aucune conversation, deux amis : « Écrire à un ami » les liste, « Écrire à X » mène à son fil', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player(), player()]
+  befriend(me, a)
+  befriend(b, me)
+  await open(page)
+  const write = page.getByRole('list', { name: 'Écrire à un ami' })
+  await expect(write.getByRole('listitem')).toHaveCount(2)
+  await expect(write.getByRole('link', { name: `Écrire à ${b.username}` })).toHaveAttribute('href', `/dms?with=${b.uid}`)
+  const link = write.getByRole('link', { name: `Écrire à ${a.username}` })
+  await expect(link).toHaveAttribute('href', `/dms?with=${a.uid}`)
+  await hydrated(link)
+  await link.click()
+  await expect(page).toHaveURL(`/dms?with=${a.uid}`)
+  await expect(log(page, a)).toHaveText('Aucun message pour l\'instant.')
+  await expect(field(page)).toBeVisible()
 })
 
 test('fil au clavier : « Aucun message pour l\'instant. », « Salut » puis Entrée → la bulle, le champ vide et focalisé, une Idempotency-Key ; Maj+Entrée et IME ne l\'envoient pas', async ({ page, login }) => {
@@ -170,7 +199,7 @@ test('onglet caché : la lecture ne marque rien lu ; au retour en visible, le po
   expect(patches).toHaveLength(1)
 })
 
-test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et « 2 messages non lus » ; ce fil ouvert puis quitté → plus de pastille', async ({ page, login }) => {
+test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et « 2 messages non lus » ; « Toi : » devant son dernier message seulement (O9) ; ce fil ouvert puis quitté → plus de pastille', async ({ page, login }) => {
   const me = await viewer(login)
   const [a, b] = [player(), player()]
   befriend(me, a)
@@ -180,11 +209,14 @@ test('liste : deux conversations, l\'une à 2 non lus → la pastille « 2 » et
   say(a, me, 'Second')
   await open(page)
   await expect(list(page).getByRole('listitem')).toHaveCount(2)
+  // Aucun fil ouvert : au bureau, le volet de droite invite à choisir (M messages--liste).
+  await expect(page.locator('main').getByText('Choisis une conversation.', { exact: true })).toBeVisible()
   await expect(entry(page, a)).toHaveAttribute('href', `/dms?with=${a.uid}`)
   await expect(entry(page, a)).toContainText('Second')
   await expect(entry(page, a).getByText('2', { exact: true })).toBeVisible()
   await expect(entry(page, a).getByText('2 messages non lus', { exact: true })).toHaveCount(1)
-  await expect(entry(page, b)).toContainText('Pour B')
+  await expect(entry(page, b)).toContainText('Toi : Pour B')
+  await expect(entry(page, a)).not.toContainText('Toi')
   await expect(entry(page, b)).not.toContainText('non lu')
   await hydrated(entry(page, a))
   await entry(page, a).click()
@@ -445,6 +477,9 @@ test('téléphone (390 px) : la liste seule ; une conversation → le fil seul, 
   await expect(list(page)).toBeHidden()
   await expect(back(page)).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: friend.username })).toBeFocused()
+  // Fil seul (M messages, téléphone) : l'en-tête de page sort de la vue, le h1 reste pour les lecteurs d'écran.
+  await expect(page.locator('main h1')).toHaveText('Messages')
+  expect((await page.locator('main h1').boundingBox())!.width).toBeLessThanOrEqual(1)
   await back(page).click()
   await expect(page).toHaveURL('/dms')
   await expect(list(page)).toBeVisible()
@@ -497,32 +532,242 @@ test('Activity : « brouillon » dans le fil, « Amis » puis retour → la mêm
   await expect(field(page)).toHaveValue('brouillon')
 })
 
-test('360 px, un message d\'un seul mot de 300 caractères : aucun défilement horizontal ; « ← Conversations », « Envoyer » et chaque conversation ≥ 44 px', async ({ page, login }) => {
+test('360 px, un message d\'un seul mot de 300 caractères, une offre et un défi en cours : aucun défilement horizontal ; « ← Conversations », « Échanger », « Défier », chaque pastille, « Envoyer » et chaque conversation ≥ 44 px', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
   befriend(me, friend)
   const word = `w${'x'.repeat(299)}`
   say(friend, me, word)
+  proposeTrade(friend, me, giveCopies(friend, 'C', 1))
+  sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
   await page.setViewportSize({ width: 360, height: 800 })
-  const noScroll = async () => {
-    expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
-  const atLeast44 = async (target: ReturnType<Page['locator']>) => {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
-  }
   await open(page, friend)
   await expect(bubble(page, friend, word)).toBeVisible()
-  await noScroll()
-  await atLeast44(back(page))
-  await atLeast44(send(page))
+  await noSideScroll(page, '[role="log"]')
+  await expectTargets(back(page))
+  await expectTargets(page.locator('main').getByRole('link', { name: `Échanger avec ${friend.username}` }))
+  await expectTargets(page.locator('main').getByRole('button', { name: `Défier ${friend.username}` }))
+  await expect(context(page, friend).getByRole('link')).toHaveCount(2)
+  await expectTargets(...await context(page, friend).getByRole('link').all())
+  await expectTargets(send(page))
   await open(page)
   await expect(entry(page, friend)).toBeVisible()
-  await noScroll()
+  await noSideScroll(page)
   const links = list(page).getByRole('link')
   await expect(links).toHaveCount(1)
-  for (const link of await links.all()) await atLeast44(link)
+  await expectTargets(...await links.all())
+})
+
+for (const [label, size] of [['bureau', { width: 1280, height: 720 }], ['téléphone', { width: 390, height: 844 }]] as const) {
+  test(`fil à la hauteur de la fenêtre (${label}) : quarante messages → le fil défile dans son panneau, main reste en haut ; le dernier message et le champ visibles`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const friend = player()
+    befriend(me, friend)
+    sql(`insert into public.chat_messages (sender_id, recipient_id, content, read, created_at)
+select :'f', :'me', 'Ligne ' || i || '.', true, now() - make_interval(mins => 41 - i) from generate_series(1, 40) i`, { f: friend.uid, me: me.uid })
+    await page.setViewportSize(size)
+    await open(page, friend)
+    await expect(bubble(page, friend, 'Ligne 40.')).toBeInViewport()
+    await expect(field(page)).toBeInViewport()
+    // Ce qui fait défiler le fil (lui-même ou son plus proche ancêtre qui défile) : jamais main.
+    const scroller = await log(page, friend).evaluate((l) => {
+      let e: HTMLElement | null = l as HTMLElement
+      while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement
+      return e && { main: e.tagName === 'MAIN', scrolled: e.scrollTop > 0 }
+    })
+    expect(scroller).toEqual({ main: false, scrolled: true })
+    expect(await page.locator('main').evaluate((m) => m.scrollTop)).toBe(0)
+  })
+}
+
+test('séparateurs hors des li : « Hier », puis « Aujourd\'hui · 2 nouveaux messages » au premier non lu, gardé après le marquage et un envoi ; le log ne compte que ses messages', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  // Hier à midi, heure locale (celle du navigateur du banc).
+  const y = new Date()
+  y.setDate(y.getDate() - 1)
+  y.setHours(12, 0, 0, 0)
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content, read, created_at) values
+(:'f', :'me', 'Hier lu', true, :'y'), (:'me', :'f', 'Ma réponse', true, :'y'::timestamptz + interval '1 minute'),
+(:'f', :'me', 'Neuf un', false, now() - interval '1 second'), (:'f', :'me', 'Neuf deux', false, now())`, { f: friend.uid, me: me.uid, y: y.toISOString() })
+  await open(page, friend)
+  const l = log(page, friend)
+  await expect(l.getByRole('listitem')).toHaveCount(4)
+  await expect(l.getByText('Hier', { exact: true })).toBeVisible()
+  await expect(l.getByText('Aujourd\'hui · 2 nouveaux messages', { exact: true })).toBeVisible()
+  // Marqués lus (le marquage suit la lecture), le séparateur reste figé jusqu'à la sortie du fil.
+  await expect.poll(() => sql(`select count(*) from public.chat_messages where recipient_id = :'me' and not read`, { me: me.uid })).toBe('0')
+  await field(page).fill('Vu')
+  await field(page).press('Enter')
+  await expect(bubble(page, friend, 'Vu')).toBeVisible()
+  await expect(l.getByText('Aujourd\'hui · 2 nouveaux messages', { exact: true })).toBeVisible()
+  await expect(l.getByRole('listitem')).toHaveCount(5)
+})
+
+test('séparateurs : un non lu après un message lu du jour → « Aujourd\'hui », puis « Nouveau message » ; aucun non lu → aucun « nouveau »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [a, b] = [player(), player()]
+  befriend(me, a)
+  befriend(me, b)
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content, read, created_at) values
+(:'a', :'me', 'Lu', true, now() - interval '2 seconds'), (:'a', :'me', 'Pas lu', false, now()), (:'b', :'me', 'Déjà lu', true, now())`,
+  { a: a.uid, b: b.uid, me: me.uid })
+  await open(page, a)
+  await expect(log(page, a).getByRole('listitem')).toHaveCount(2)
+  await expect(log(page, a).getByText('Aujourd\'hui', { exact: true })).toBeVisible()
+  await expect(log(page, a).getByText('Nouveau message', { exact: true })).toBeVisible()
+  await open(page, b)
+  await expect(log(page, b).getByText('Aujourd\'hui', { exact: true })).toBeVisible()
+  await expect(log(page, b)).not.toContainText('ouveau')
+})
+
+test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le message arrivé entre-temps', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = player()
+  befriend(me, a)
+  const say = (text: string) => sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'me', :'t')`, { a: a.uid, me: me.uid, t: text })
+  say('Premier')
+  await open(page, a)
+  const l = log(page, a)
+  await expect.poll(() => l.innerText()).toMatch(/nouveau message[\s\S]*Premier/i)
+  await expect.poll(() => sql(`select count(*) from public.chat_messages where recipient_id = :'me' and not read`, { me: me.uid })).toBe('0')
+  const away = page.locator('nav a[href="/collection"]').first()
+  await hydrated(away)
+  await away.click()
+  await expect(page).toHaveURL(/\/collection/)
+  say('Second')
+  await page.goBack()
+  await expect(bubble(page, a, 'Second')).toBeVisible()
+  // Texte du fil dans l'ordre : le repère entre les deux messages.
+  await expect.poll(() => l.innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
+})
+
+test('en-tête d\'un ami : « Échanger » vers la composition, « Défier » → l\'arène, le toast et la bataille en base', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  await open(page, friend)
+  const main = page.locator('main')
+  await expect(main.getByRole('link', { name: `Échanger avec ${friend.username}` })).toHaveAttribute('href', `/trades/new?with=${friend.uid}`)
+  const defy = main.getByRole('button', { name: `Défier ${friend.username}` })
+  await hydrated(defy)
+  await defy.click()
+  await expect(page).toHaveURL(/\/battle\/[0-9a-f-]{36}$/)
+  await expect(toasts(page)).toContainText(`Défi envoyé à ${friend.username}.`)
+  expect(sql(`select count(*) from public.battles where challenger_id = :'me' and opponent_id = :'f'`, { me: me.uid, f: friend.uid })).toBe('1')
+})
+
+test('pastilles de contexte : offre reçue, offre envoyée et défi reçu → « En cours avec X », vers chaque offre et le lobby ; rien d\'un autre joueur ; sans rien en cours, aucune liste', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [friend, other, calm] = [player(), player(), player()]
+  befriend(me, friend)
+  befriend(me, other)
+  befriend(me, calm)
+  const received = proposeTrade(friend, me, giveCopies(friend, 'C', 1))
+  const mine = proposeTrade(me, friend, giveCopies(me, 'C', 1))
+  proposeTrade(other, me, giveCopies(other, 'C', 1))
+  sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
+  await open(page, friend)
+  const ctx = context(page, friend)
+  await expect(ctx.getByRole('link')).toHaveCount(3)
+  await expect(ctx.getByRole('link', { name: `${friend.username} te propose un échange` })).toHaveAttribute('href', `/trades/${received}`)
+  await expect(ctx.getByRole('link', { name: 'Ton offre attend sa réponse' })).toHaveAttribute('href', `/trades/${mine}`)
+  await expect(ctx.getByRole('link', { name: 'Bataille · Défi reçu : à toi de répondre' })).toHaveAttribute('href', '/battle')
+  await open(page, calm)
+  await expect(log(page, calm)).toBeVisible()
+  await expect(context(page, calm)).toHaveCount(0)
+})
+
+test('demande reçue : « X veut devenir ton ami », « Te demande en ami », sans saisie ni Échanger ni Défier ; Accepter → la saisie focalisée, le compteur Amis retombé', async ({ page, login }) => {
+  const me = await viewer(login)
+  const peer = player()
+  request(peer, me)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open(page, peer)
+  const main = page.locator('main')
+  await expect(main.getByText(`${peer.username} veut devenir ton ami`, { exact: true })).toBeVisible()
+  await expect(main.getByText('Accepte sa demande pour vous écrire, échanger et vous défier.', { exact: true })).toBeVisible()
+  await expect(main.getByText('Te demande en ami', { exact: true })).toBeVisible()
+  await expect(field(page)).toHaveCount(0)
+  await expect(main.getByRole('link', { name: /^Échanger/ })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /^Défier/ })).toHaveCount(0)
+  await expect(badge(page, '/friends')).toHaveText('1')
+  const accept = main.getByRole('button', { name: `Accepter la demande de ${peer.username}` })
+  await hydrated(accept)
+  await accept.click()
+  await expect(field(page)).toBeFocused()
+  await expect(toasts(page)).toContainText(`${peer.username} fait maintenant partie de tes amis.`)
+  await expect(badge(page, '/friends')).toHaveCount(0)
+  expect(friendship(me, peer)).toBe('accepted')
+})
+
+test('demande reçue, Refuser → « Vous devez être amis pour vous écrire » focalisée, « Pas encore ami » et « Ajouter en ami »', async ({ page, login }) => {
+  const me = await viewer(login)
+  const peer = player()
+  request(peer, me)
+  await open(page, peer)
+  const refuse = page.locator('main').getByRole('button', { name: `Refuser la demande de ${peer.username}` })
+  await hydrated(refuse)
+  await refuse.click()
+  await expect(page.getByText(NOT_FRIENDS, { exact: true })).toBeFocused()
+  await expect(page.locator('main').getByText('Pas encore ami', { exact: true })).toBeVisible()
+  await expect(page.locator('main').getByRole('button', { name: 'Ajouter en ami' })).toBeVisible()
+  expect(friendship(me, peer)).toBe('')
+})
+
+test('demande envoyée : « Demande envoyée », sa phrase, « Voir mes demandes » vers /friends, sans saisie', async ({ page, login }) => {
+  const me = await viewer(login)
+  const peer = player()
+  request(me, peer)
+  await open(page, peer)
+  const main = page.locator('main')
+  await expect(main.getByText(`${peer.username} n'a pas encore accepté ta demande. Vous pourrez vous écrire dès qu'elle sera acceptée.`, { exact: true })).toBeVisible()
+  await expect(main.getByText('Demande envoyée', { exact: true })).toHaveCount(2)
+  await expect(main.getByRole('link', { name: 'Voir mes demandes' })).toHaveAttribute('href', '/friends')
+  await expect(field(page)).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Ajouter en ami' })).toHaveCount(0)
+})
+
+test('aucun lien : la phrase, « Ajouter en ami » → la demande en base, le toast, « Demande envoyée » focalisé', async ({ page, login }) => {
+  const me = await viewer(login)
+  const peer = player()
+  await open(page, peer)
+  await expect(page.getByText(NOT_FRIENDS, { exact: true })).toBeVisible()
+  // Sans message, le log reste (« Messages avec X »), vide.
+  await expect(log(page, peer)).toHaveText('')
+  await expect(page.getByRole('link', { name: `Profil de ${peer.username}` })).toHaveAttribute('href', `/profile/${encodeURIComponent(peer.username)}`)
+  const add = page.locator('main').getByRole('button', { name: 'Ajouter en ami' })
+  await hydrated(add)
+  await add.click()
+  await expect(toasts(page)).toContainText(`Demande envoyée à ${peer.username}.`)
+  await expect(page.locator('main').getByRole('link', { name: 'Voir mes demandes' })).toBeVisible()
+  await expect(page.locator(':focus')).toHaveText('Demande envoyée')
+  expect(friendship(me, peer)).toBe('pending')
+})
+
+test('bataille mal formée dans /api/battles (sans joueurs) : le fil s\'affiche quand même, sans pastille', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  await routeOnce(page, '**/api/battles', (r) => r.fulfill({ json: { battles: [{ id: randomUUID(), status: 'pending', challenger_id: friend.uid }] } }))
+  await open(page, friend)
+  await expect(field(page)).toBeVisible()
+  await expect(context(page, friend)).toHaveCount(0)
+})
+
+test('compteur Messages : un non lu, le fil ouvert depuis la liste → le badge de la barre latérale retombe sans autre navigation', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  say(friend, me, 'Coucou')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open(page)
+  await expect(badge(page, '/dms')).toHaveText('1')
+  await hydrated(entry(page, friend))
+  await entry(page, friend).click()
+  await expect(bubble(page, friend, 'Coucou')).toBeVisible()
+  await expect(badge(page, '/dms')).toHaveCount(0)
 })
 
 for (const [label, reply] of FAILS) {
@@ -631,6 +876,52 @@ for (const [label, reply] of FAILS) {
     await expect(page.getByRole('heading', { level: 2, name: friend.username })).toBeFocused()
   })
 
+  test(`amitiés illisibles (${label}) : la phrase et « Profil de X » seuls, aucun statut affirmé`, async ({ page, login }) => {
+    await viewer(login)
+    const peer = player()
+    await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
+    await open(page, peer)
+    await expect(page.getByText(NOT_FRIENDS, { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: `Profil de ${peer.username}` })).toBeVisible()
+    await expect(page.locator('main').getByRole('button', { name: 'Ajouter en ami' })).toHaveCount(0)
+    await expect(page.locator('main').getByText('Pas encore ami', { exact: true })).toHaveCount(0)
+  })
+
+  test(`échanges illisibles (${label}) : le fil et la pastille de la bataille, sans pastille d'échange`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const friend = player()
+    befriend(me, friend)
+    proposeTrade(friend, me, giveCopies(friend, 'C', 1))
+    sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
+    await routeOnce(page, '**/api/trades', (r) => r.fulfill(reply))
+    await open(page, friend)
+    await expect(field(page)).toBeVisible()
+    await expect(context(page, friend).getByRole('link')).toHaveCount(1)
+    await expect(context(page, friend).getByRole('link')).toHaveAttribute('href', '/battle')
+  })
+
+  test(`batailles illisibles (${label}) : le fil et la pastille de l'échange, sans pastille de bataille`, async ({ page, login }) => {
+    const me = await viewer(login)
+    const friend = player()
+    befriend(me, friend)
+    const trade = proposeTrade(friend, me, giveCopies(friend, 'C', 1))
+    sql(`select wm.battle_create(:'f', :'me')`, { f: friend.uid, me: me.uid })
+    await routeOnce(page, '**/api/battles', (r) => r.fulfill(reply))
+    await open(page, friend)
+    await expect(field(page)).toBeVisible()
+    await expect(context(page, friend).getByRole('link')).toHaveCount(1)
+    await expect(context(page, friend).getByRole('link')).toHaveAttribute('href', `/trades/${trade}`)
+  })
+
+  test(`amitiés illisibles sans conversation (${label}) : « Aucune conversation. » sans liste « Écrire à un ami »`, async ({ page, login }) => {
+    const me = await viewer(login)
+    befriend(me, player())
+    await routeOnce(page, '**/api/friends', (r) => r.fulfill(reply))
+    await open(page)
+    await expect(page.locator('main').getByText('Aucune conversation.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Écrire à un ami' })).toHaveCount(0)
+  })
+
   test(`poll en échec (${label}) : la bulle reste, sans alerte`, async ({ page, login }) => {
     const me = await viewer(login)
     const friend = player()
@@ -679,4 +970,24 @@ test('Review Focus, pseudo hérité : un ami renommé x?y#z → le lien du h2 ve
   await link.click()
   await expect(page).toHaveURL(`/profile/${encodeURIComponent(name)}`)
   await expect(page.locator('main h1').filter({ visible: true })).toHaveText(name)
+})
+
+test('présence (O8) : « Écrire à un ami » met les amis en ligne d\'abord, chacun avec « En ligne » ou « Vu il y a 2 h » ; le fil d\'un ami la '
+  + 'dit sous son pseudo', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [on, off] = [player(), player()]
+  // Ordre du serveur : off, puis on (la plus récente amitié d'abord) ; en ligne d'abord, on passe devant.
+  befriend(on, me)
+  befriend(off, me)
+  seenAgo(on, '1 minute')
+  seenAgo(off, '2 hours')
+  await open(page)
+  const rows = page.getByRole('list', { name: 'Écrire à un ami' }).getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText(on.username)
+  await expect(rows.nth(0).locator('small')).toHaveText('En ligne')
+  await expect(rows.nth(1)).toContainText(off.username)
+  await expect(rows.nth(1).locator('small')).toHaveText('Vu il y a 2 h')
+  await open(page, off)
+  await expect(page.getByRole('heading', { level: 2, name: off.username }).locator('xpath=following-sibling::p')).toHaveText('Vu il y a 2 h')
 })

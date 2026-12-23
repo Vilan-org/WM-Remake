@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, Iso, makeUser, ok, psql, RARITIES, Rarity } from '../users.ts'
+import { api, failed, Iso, makeUser, noSession, ok, psql, RARITIES, Rarity } from '../users.ts'
 
 // Union des variantes du R§3.1 : toutes les clés présentes (les nullables aussi).
 const CardInPack = z.object({
@@ -24,6 +24,9 @@ const CardInPack = z.object({
   hide_image: z.boolean(),
   nsfw_image: z.boolean(),
   is_new: z.boolean(),
+  // M6c (Task 18, O3) : vues de la carte, exemplaires (carte et brillance) possédés après le paquet ; dans les quatre ouvertures.
+  pageviews: z.int(),
+  owned_copies: z.int().min(1),
 })
 const Cards = z.object({ cards: z.array(CardInPack) })
 const Opened = Cards.extend({
@@ -32,9 +35,17 @@ const Opened = Cards.extend({
   next_regen_at: Iso.nullable(),
   owned_copies: z.array(z.object({ card_id: z.uuid(), is_shiny: z.boolean(), count: z.int() })),
 })
+// GET /api/packs/last (M6c, Task 18) : le dernier paquet, cartes telles que tirées, image et drapeaux de la carte.
+const LastPack = z.strictObject({
+  opened_at: Iso.nullable(),
+  cards: z.array(z.strictObject({
+    card_id: z.uuid(), wikipedia_title: z.string(), rarity: Rarity, is_shiny: z.boolean(), is_new: z.boolean(), image_url: z.string().nullable(),
+    hide_image: z.boolean(), nsfw_image: z.boolean(),
+  })),
+})
 const HUMAN_FAILED = 'Vérification anti-bot échouée, réessaie.'
 
-const sql = (env: ContractEnv, query: string, uid: string) => psql(env.backend.databaseUrl, query, { uid })
+const sql = (env: ContractEnv, query: string, uid: string, vars: Record<string, string> = {}) => psql(env.backend.databaseUrl, query, { uid, ...vars })
 const post = (env: ContractEnv, path: string, uid?: string, body?: unknown, headers?: Record<string, string>) =>
   api(env, path, { method: 'POST', uid, body, headers })
 
@@ -72,6 +83,19 @@ export const packsOpen: RouteSpec = {
         for (const c of cards) assert.ok(c.id === c.card_id && c.card.id === c.id && c.rarity === c.snapshot_rarity, JSON.stringify(c))
         const ranks = cards.map((c) => RARITIES.indexOf(c.snapshot_rarity))
         assert.deepEqual(ranks, ranks.toSorted((a, b) => a - b))
+      },
+    },
+    {
+      name: 'M6c (Task 18) : chaque carte porte pageviews (vues de la carte) et owned_copies (exemplaires en base après le paquet)',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl, { humanVerified: true })
+        const { cards } = await ok(await post(env, '/api/packs/open', uid), Opened)
+        for (const c of cards) {
+          const vars = { card: c.card_id, shiny: String(c.is_shiny) }
+          const views = sql(env, `select pageviews from public.cards where id = :'card'`, uid, vars)
+          const owned = sql(env, `select sum(count) from public.user_cards where user_id = :'uid' and card_id = :'card' and is_shiny = :'shiny'::boolean`, uid, vars)
+          assert.deepEqual([c.pageviews, c.owned_copies], [Number(views), Number(owned)], JSON.stringify(c))
+        }
       },
     },
     {
@@ -274,4 +298,26 @@ export const grace: RouteSpec = {
   ],
 }
 
-export const packs: RouteSpec[] = [packsOpen, humanCheck, proDailyStatus, proDailyClaim, specialList, specialClaim, grace]
+export const packsLast: RouteSpec = {
+  method: 'GET',
+  path: '/api/packs/last',
+  source: 'M6c 18 (O3)',
+  confidence: 'ajouté',
+  cases: [
+    noSession('GET', '/api/packs/last'),
+    {
+      name: 'aucun paquet → { opened_at: null, cards: [] } ; après une ouverture → ses 5 cartes, dans l\'ordre, telles que tirées',
+      run: async (env) => {
+        const { uid } = makeUser(env.backend.databaseUrl, { humanVerified: true })
+        assert.deepEqual(await ok(await api(env, '/api/packs/last', { uid }), LastPack), { opened_at: null, cards: [] })
+        const { cards } = await ok(await post(env, '/api/packs/open', uid), Opened)
+        const last = await ok(await api(env, '/api/packs/last', { uid }), LastPack)
+        Iso.parse(last.opened_at)
+        assert.deepEqual(last.cards, cards.map((c) => ({ card_id: c.card_id, wikipedia_title: c.wikipedia_title, rarity: c.rarity, is_shiny: c.is_shiny,
+          is_new: c.is_new, image_url: c.image_url, hide_image: c.hide_image, nsfw_image: c.nsfw_image })))
+      },
+    },
+  ],
+}
+
+export const packs: RouteSpec[] = [packsOpen, humanCheck, proDailyStatus, proDailyClaim, specialList, specialClaim, grace, packsLast]

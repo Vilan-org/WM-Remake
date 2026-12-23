@@ -62,14 +62,14 @@ end $$;
 do $$ declare u uuid := pg_temp.player('Open1'); r jsonb; begin
   r := wm.open_pack(u, 'Europe/Paris');
   assert r ?& array['cards', 'packs_remaining', 'packs_last_regen_at', 'next_regen_at', 'owned_copies'] and jsonb_array_length(r -> 'cards') = 5, r::text;
-  -- Chaque carte = exactement sa copie et sa carte (union R§3.1), is_new mis à part.
+  -- Chaque carte = exactement sa copie et sa carte (union R§3.1, plus pageviews de 2420), is_new et owned_copies (2420, 43_pack_extras) mis à part.
   assert (select count(*) from jsonb_array_elements(r -> 'cards') x join public.user_cards uc on uc.id = (x ->> 'user_card_id')::uuid
     join public.cards c on c.id = uc.card_id
-    where uc.user_id = u and uc.count = 1 and x - 'is_new' = jsonb_build_object('id', c.id, 'card_id', c.id, 'user_card_id', uc.id,
+    where uc.user_id = u and uc.count = 1 and x - array['is_new', 'owned_copies'] = jsonb_build_object('id', c.id, 'card_id', c.id, 'user_card_id', uc.id,
       'card', jsonb_build_object('id', c.id, 'wikipedia_title', c.wikipedia_title, 'rarity', c.rarity, 'is_shiny', uc.is_shiny),
       'wikipedia_title', c.wikipedia_title, 'rarity', c.rarity, 'snapshot_rarity', c.rarity, 'is_shiny', uc.is_shiny, 'image_url', c.image_url,
       'wikipedia_url', c.wikipedia_url, 'category', c.category, 'summary', c.summary, 'description', c.category, 'atk', c.atk, 'def', c.def,
-      'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image)
+      'hide_image', c.hide_image, 'nsfw_image', c.nsfw_image, 'pageviews', c.pageviews)
     and (uc.snapshot_title, uc.snapshot_rarity, uc.snapshot_category, uc.snapshot_atk, uc.snapshot_def) = (c.wikipedia_title, c.rarity, c.category, c.atk, c.def)) = 5,
     'cartes ou copies : ' || r::text;
   assert (select count(*) from public.user_cards where user_id = u) = 5, 'copies en trop';

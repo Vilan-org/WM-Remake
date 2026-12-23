@@ -74,17 +74,17 @@ describe('CardModal (R§6.5)', () => {
     expect(h).toMatch(/background-color:#1e3a8a;color:white">(<[^>]+>)*#nuit</)
   })
 
-  test('ATK et DEF en formatInt, méta Q-Score (deux décimales, point : R19), Exemplaires, Vues (30j)', () => {
-    expect(text).toMatch(/ATK 8 663/)
-    expect(text).toMatch(/DEF 6 694/)
-    expect(text).toContain('Q-Score : 51.24')
-    expect(text).toContain('Exemplaires : 2')
-    expect(text).toContain('Vues (30j) : 6 974')
+  test('ATK et DEF en formatInt avec leurs sous-libellés, méta Q-Score (deux décimales, point : R19), Exemplaires, Vues (30j)', () => {
+    expect(text).toMatch(/ATK 8\u202f663 longueur de l'article/)
+    expect(text).toMatch(/DEF 6\u202f694 qualité de l'article/)
+    expect(text).toContain('Q-Score\u00a0: 51.24')
+    expect(text).toContain('Exemplaires\u00a0: 2')
+    expect(text).toContain('Vues (30j)\u00a0: 6\u202f974')
   })
 
   test('lien Wikipédia et ligne de licence', () => {
     expect(h).toMatch(/<a href="https:\/\/fr.wikipedia.org\/wiki\/Chat" target="_blank" rel="noopener noreferrer"[^>]*>Voir l'article sur Wikipédia →<\/a>/)
-    expect(text).toContain('Texte de l\'article : CC BY-SA 4.0 — crédits sur la page Wikipédia.')
+    expect(text).toContain('Texte de l\'article\u00a0: CC BY-SA 4.0 — crédits sur la page Wikipédia.')
   })
 
   test('« Signaler l\'image » : seulement avec une image non masquée, non pressé et inactif jusqu\'à la lecture', () => {
@@ -128,7 +128,7 @@ describe('CardModal (R§6.5)', () => {
     expect(t).not.toContain('Mettre aux enchères')
     expect(t).not.toContain('Exemplaires')
     expect(c).toContain('glow-l')
-    expect(t).toContain('Q-Score : 51.24')
+    expect(t).toContain('Q-Score\u00a0: 51.24')
   })
 })
 
@@ -140,16 +140,16 @@ describe('ImageCredit (M2-16)', () => {
 
   test('auteur en lien vers la page du fichier sur Commons, puis la licence en lien vers son texte, dans un nouvel onglet', () => {
     expect(html(<ImageCredit credit={credit} />)).toBe(
-      `<p class="wrap-anywhere">Image : ${a(`${commons}Test.jpg`, 'Jean Dupont')}, ${a('https://creativecommons.org/licenses/by-sa/4.0', 'CC BY-SA 4.0')}</p>`,
+      `<p class="wrap-anywhere">Image\u00a0: ${a(`${commons}Test.jpg`, 'Jean Dupont')}, ${a('https://creativecommons.org/licenses/by-sa/4.0', 'CC BY-SA 4.0')}</p>`,
     )
   })
 
   test('sans URL, la licence en texte simple ; sans auteur, « voir la page du fichier »', () => {
     expect(html(<ImageCredit credit={{ ...credit, license_url: null }} />)).toBe(
-      `<p class="wrap-anywhere">Image : ${a(`${commons}Test.jpg`, 'Jean Dupont')}, CC BY-SA 4.0</p>`,
+      `<p class="wrap-anywhere">Image\u00a0: ${a(`${commons}Test.jpg`, 'Jean Dupont')}, CC BY-SA 4.0</p>`,
     )
     expect(html(<ImageCredit credit={{ ...credit, image_author: null, license_url: null }} />)).toBe(
-      `<p class="wrap-anywhere">Image : ${a(`${commons}Test.jpg`, 'voir la page du fichier')}, CC BY-SA 4.0</p>`,
+      `<p class="wrap-anywhere">Image\u00a0: ${a(`${commons}Test.jpg`, 'voir la page du fichier')}, CC BY-SA 4.0</p>`,
     )
   })
 

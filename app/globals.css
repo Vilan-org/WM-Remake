@@ -1,7 +1,34 @@
 @import "tailwindcss";
+@import "./aura.css";
 
 /* Sombre uniquement (D§2.2) : `dark:` suit la classe posée sur <html>, pas le réglage du système. */
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Fenêtre basse au bureau (J13, ≤ 760 px de haut) : la barre latérale se resserre pour tenir sans défiler à 1280 × 720. */
+@custom-variant short {
+  @media (min-width: 768px) and (max-height: 760px) {
+    @slot;
+  }
+}
+
+/* « Réduire les animations » de /settings (O10) : la classe reduce-motion de <html> (lib/prefs.ts) vaut prefers-reduced-motion: reduce.
+   Les variantes motion-safe et motion-reduce de Tailwind la lisent (redéfinies ici, comme dark) ; le reste du mouvement, écrit sous
+   @media (prefers-reduced-motion) ici et dans app/aura.css, est figé par la règle « html.reduce-motion » plus bas. */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:where(.reduce-motion, .reduce-motion *)) {
+      @slot;
+    }
+  }
+}
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(.reduce-motion, .reduce-motion *) {
+    @slot;
+  }
+}
 
 /* Jetons : docs/DESIGN.md. `static` les émet tous, car les styles inline (`var(--color-rarity-…)`) échappent au scan. */
 @theme static {
@@ -13,6 +40,11 @@
   --color-accent: #34d399;
   --color-accent-light: #6ee7b7;
   --color-accent-foreground: #062b1e;
+  /* Interface « jeu » (M6c) : relief du bouton play, montants en pièce. */
+  --color-accent-edge: #1a8a61;
+  --color-coin: #fcd34d;
+  /* Encre posée sur red-400 (lettre fausse du quiz, ruban « Surenchéri » du marché). */
+  --color-alert-foreground: #2b0606;
 
   --color-rarity-c: #b8f2d5;
   --color-rarity-pc: #b1cff2;
@@ -40,11 +72,10 @@
     }
   }
 
-  /* Révélation (R§6.6) : la carte pivote depuis la tranche. */
+  /* Révélation (R§6.6, E7) : la carte, arrivée de dos, se retourne (.retourne, M/aura.css:178). */
   @keyframes card-flip {
     from {
-      opacity: 0;
-      transform: perspective(60rem) rotateY(var(--card-flip-turn, 90deg));
+      transform: perspective(1200px) rotateY(var(--card-flip-turn, 180deg)) scale(0.94);
     }
   }
 
@@ -90,12 +121,33 @@
   }
 }
 
-/* prefers-reduced-motion : un simple fondu (D§8.6), sans décalage ni rotation. */
-@media (prefers-reduced-motion: reduce) {
-  :root {
+/* prefers-reduced-motion (ou « Réduire les animations ») : un simple fondu (D§8.6), sans décalage ni rotation. */
+:root {
+  @variant motion-reduce {
     --fade-in-up-shift: 0;
     --card-flip-turn: 0deg;
     --reveal-glow-from: 1;
+  }
+}
+/* « Réduire les animations » sur les règles écrites sous @media (prefers-reduced-motion) : chaque animation saute à sa dernière image, une
+   seule fois, aucune transition ; le décalage, la rotation et le halo sont déjà neutralisés ci-dessus. */
+html.reduce-motion *,
+html.reduce-motion ::before,
+html.reduce-motion ::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+/* Barre d'actions de la sélection collée en bas (Collection, M .selecting .toasts) : les toasts passent au-dessus d'elle. Hors calque,
+   comme l'id qu'il vise : les utilitaires de la région (components/ui/toast.ts) cèdent. :has() : Baseline depuis 2023-12. Sauf la barre d'une
+   Collection quittée, gardée par Activity sous un display: none en ligne. */
+body:has([data-selbar]):not(:has([style*='display: none'] [data-selbar])) #wm-toasts {
+  bottom: calc(230px + env(safe-area-inset-bottom, 0px));
+  @media (width >= 48rem) {
+    bottom: 7rem;
   }
 }
 
@@ -107,17 +159,41 @@
     background: var(--color-surface);
   }
 
-  /* Double halo : un filet net + une lueur portée vers le bas, plus intense avec la rareté. */
-  .glow-c { --glow: var(--color-rarity-c); --glow-a: 30%; }
-  .glow-pc { --glow: var(--color-rarity-pc); --glow-a: 30%; }
-  .glow-r { --glow: var(--color-rarity-r); --glow-a: 35%; }
-  .glow-sr { --glow: var(--color-rarity-sr); --glow-a: 45%; }
-  .glow-ur { --glow: var(--color-rarity-ur); --glow-a: 50%; }
-  .glow-l { --glow: var(--color-rarity-l); --glow-a: 60%; }
+  /* Halo à trois couches (M .card) : un filet net, une lueur tout autour (--glow-a, la couche externe), une ombre portée vers le bas
+     (--glow-b) ; plus intense avec la rareté. */
+  .glow-c { --glow: var(--color-rarity-c); --glow-a: 28%; --glow-b: 30%; }
+  .glow-pc { --glow: var(--color-rarity-pc); --glow-a: 28%; --glow-b: 30%; }
+  .glow-r { --glow: var(--color-rarity-r); --glow-a: 36%; --glow-b: 38%; }
+  .glow-sr { --glow: var(--color-rarity-sr); --glow-a: 50%; --glow-b: 48%; }
+  .glow-ur { --glow: var(--color-rarity-ur); --glow-a: 58%; --glow-b: 55%; }
+  .glow-l { --glow: var(--color-rarity-l); --glow-a: 72%; --glow-b: 66%; }
   :is(.glow-c, .glow-pc, .glow-r, .glow-sr, .glow-ur, .glow-l) {
     box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--glow) 60%, transparent),
-      0 8px 28px -6px color-mix(in oklab, var(--glow) var(--glow-a), transparent);
+      0 0 0 1px color-mix(in oklab, var(--glow) 70%, transparent),
+      0 0 16px -2px color-mix(in oklab, var(--glow) var(--glow-a), transparent),
+      0 12px 30px -10px color-mix(in oklab, var(--glow) var(--glow-b), transparent);
+  }
+
+  /* Reflet diagonal des SR, UR et L (Card.tsx), seulement du blanc ; il glisse un peu au survol (translate), immobile en mouvement réduit. */
+  .card-sheen {
+    background: linear-gradient(
+      118deg,
+      transparent 22%,
+      rgb(255 255 255 / 0.32) 34%,
+      rgb(255 255 255 / 0.06) 44%,
+      transparent 52%,
+      transparent 70%,
+      rgb(255 255 255 / 0.16) 78%,
+      transparent 86%
+    );
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .card-sheen {
+      transition: translate 0.6s var(--ease-out-expo);
+    }
+    :hover > .card-sheen {
+      translate: 12% 0;
+    }
   }
 
   /* Fonds de rareté recréés (D§8.5) : uniquement des voiles blancs, le texte noir de la carte ne perd jamais en contraste. */
@@ -164,87 +240,320 @@
   }
 }
 
+/* Interface « jeu » (M6c, E10) : panneau, en-tête de panneau, sur-titre, grands chiffres. Titre de modale : text-xl font-bold ;
+   titre de page : PageHeader. .panel s'ajoute toujours à card-frame (contrat R§6.8), jamais à sa place. */
 @layer components {
-  /* Paquet : notre visuel (D§8.5), jamais l'art d'origine. Feuille nacrée teintée des six raretés, sertissages, mot-marque. */
-  .pack-foil {
-    background:
-      linear-gradient(115deg, transparent 32%, rgb(255 255 255 / 0.7) 46%, transparent 60%) 100% 0 / 260% 100% no-repeat,
-      linear-gradient(
-        165deg,
-        white,
-        color-mix(in oklab, var(--color-rarity-pc) 32%, white) 26%,
-        color-mix(in oklab, var(--color-rarity-r) 28%, white) 50%,
-        color-mix(in oklab, var(--color-rarity-c) 34%, white) 74%,
-        color-mix(in oklab, var(--color-rarity-l) 26%, white)
-      );
-    transition: background-position 0.9s var(--ease-out-expo), rotate 0.3s var(--ease-out-expo), scale 0.3s var(--ease-out-expo);
+  .panel {
+    @apply p-[18px];
   }
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .pack-foil:where(:hover) {
-      background-position: 0 0, 0 0;
-    }
+  .panel-h {
+    @apply mb-3.5 flex items-center justify-between gap-3;
   }
-  .pack-crimp {
-    background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.1) 0 2px, transparent 2px 5px), rgb(255 255 255 / 0.5);
+  .panel-h h2 {
+    @apply inline-flex items-center gap-2 text-[17px] leading-tight font-bold;
   }
-  /* La bande des six raretés, de C à L. */
-  .pack-band {
-    background: linear-gradient(
-      90deg,
-      var(--color-rarity-c) 0 16.66%,
-      var(--color-rarity-pc) 0 33.33%,
-      var(--color-rarity-r) 0 50%,
-      var(--color-rarity-sr) 0 66.66%,
-      var(--color-rarity-ur) 0 83.33%,
-      var(--color-rarity-l) 0
-    );
+  .panel-h h2 svg {
+    @apply size-5 shrink-0 text-[var(--color-accent)];
   }
-  /* Lueur nacrée sous le paquet : lavande et bleu pâle, jamais un mélange boueux des six teintes. */
-  .pack-halo {
-    background: radial-gradient(
-      closest-side,
-      color-mix(in oklab, var(--color-rarity-r) 34%, transparent),
-      color-mix(in oklab, var(--color-rarity-pc) 16%, transparent) 55%,
-      transparent
-    );
-    filter: blur(24px);
+  .panel-h small {
+    @apply text-xs text-[var(--color-foreground)]/70;
+  }
+  .eyebrow {
+    @apply flex items-center gap-1.5 text-[11.5px] leading-4 font-semibold tracking-[0.07em] text-[var(--color-foreground)]/60 uppercase;
+  }
+  .eyebrow svg {
+    @apply size-3.5 shrink-0 text-[var(--color-accent)];
+  }
+  .big {
+    @apply text-[28px] leading-none font-extrabold tabular-nums md:text-[40px];
+  }
+  .stat {
+    @apply text-[26px] leading-[1.05] font-extrabold tabular-nums;
+  }
+  /* Anneau de progression (M .dial, bandeau de la Collection) : arc conique de --p (0 à 1) dans la teinte --rc, cœur à la couleur du
+     panneau, contenu (code de rareté ou icône) au-dessus. */
+  .dial {
+    @apply relative grid size-10 shrink-0 place-items-center rounded-full md:size-[52px];
+    background: conic-gradient(var(--rc) calc(var(--p) * 1turn), rgb(255 255 255 / 0.09) 0);
+    box-shadow: 0 0 14px -2px color-mix(in oklab, var(--rc) 45%, transparent);
+  }
+  .dial::before {
+    @apply absolute inset-1 rounded-full bg-[var(--color-surface)] content-[''] md:inset-[5px];
+  }
+  .dial > * {
+    @apply relative;
   }
 
-  /* Paliers de révélation (R§6.6) : la carte éclaire plus large et plus fort de SR à L ; dès UR, deux faisceaux doux la balaient, seulement avec mouvement. */
-  .reveal-glow {
-    position: absolute;
-    inset: var(--glow-inset);
-    z-index: -1;
-    pointer-events: none;
-    background: radial-gradient(closest-side, color-mix(in oklab, var(--aura) var(--aura-a), transparent), transparent);
+  /* Pied collé en bas de la zone qui défile (M .tray de la bataille, .recap de l'échange) : déborde la marge de la page (p-4 md:p-6), qu'un
+     appelant dans un autre cadre reprend en utilitaires. z-10 : sous les modales (z-50) ; le contenu qu'il recouvre est isolé (`isolate`),
+     sans quoi les cases de PickBox (z-50) passeraient devant lui. */
+  .dock {
+    @apply sticky bottom-0 z-10 -mx-4 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:-mx-6 md:px-6;
   }
-  .reveal-glow-sr { --aura: var(--color-rarity-sr); --aura-a: 40%; --glow-inset: -10% -30%; }
-  .reveal-glow-ur { --aura: var(--color-rarity-ur); --aura-a: 50%; --glow-inset: -16% -42%; }
-  .reveal-glow-l { --aura: var(--color-rarity-l); --aura-a: 62%; --glow-inset: -24% -56%; }
-  :is(.reveal-glow-ur, .reveal-glow-l)::after {
+
+  /* Intitulé d'une famille de la navigation (M .nav-group, E1) : petites capitales espacées, nommant son groupe (aria-labelledby). */
+  .nav-group {
+    @apply mt-3.5 mb-1 px-3 text-[11px] leading-4 font-semibold tracking-[0.09em] text-[var(--color-foreground)]/60 uppercase short:mt-1.5 short:mb-0.5;
+  }
+  /* Poignée d'une feuille du bas (Modal placement « sheet » ou « anchor-bell », menu d'avatar) : téléphone seulement. */
+  .sheet-grip {
+    @apply mx-auto mt-2 -mb-0.5 h-1 w-10 shrink-0 rounded-full bg-[var(--color-foreground)]/40 md:hidden;
+  }
+  /* Flèche du panneau ancré (Modal placement « anchor-bell ») vers le milieu de son ancre, --fleche posée par la mesure. */
+  @media (width >= 48rem) {
+    .modal-anchor::before {
+      content: "";
+      position: absolute;
+      top: -7px;
+      left: calc(var(--fleche, 40px) - 7px);
+      width: 12px;
+      height: 12px;
+      rotate: 45deg;
+      border: 1px solid var(--color-border);
+      border-right: 0;
+      border-bottom: 0;
+      background: var(--color-surface);
+    }
+  }
+}
+
+@layer components {
+  /* Reflet qui traverse le paquet dessiné (PackArt), au repos hors de la feuille ; seulement avec mouvement. */
+  .pack-sweep {
+    translate: -160px 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pack-sweep {
+      animation: pack-sweep 5.5s var(--ease-out-expo) infinite;
+    }
+  }
+
+  /* Scène du repos de /pulls (M paquets.html .stage, jeu.css:309-326, ecran-paquets.css) : fond émeraude, faisceau, socle lumineux,
+     ombre portée et paquet incliné qui flotte ; plus sombre à stock vide (.vide), sans désaturer. Seuls translate, scale et opacity
+     s'animent, et seulement sans demande de mouvement réduit. */
+  .pack-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 64px 24px 36px;
+    border: 1px solid var(--color-border);
+    border-radius: 24px;
+    background:
+      radial-gradient(60% 48% at 50% 64%, color-mix(in oklab, var(--color-accent) 13%, transparent), transparent 72%),
+      linear-gradient(180deg, var(--color-surface), color-mix(in oklab, var(--color-surface) 50%, var(--color-background)) 75%);
+  }
+  .pack-zone {
+    position: relative;
+    flex-shrink: 0;
+    width: 360px;
+    height: 412px;
+    margin-bottom: 22px;
+  }
+  .stage-beam {
+    position: absolute;
+    left: 50%;
+    bottom: 36px;
+    width: 280px;
+    height: 380px;
+    translate: -50% 0;
+    background: radial-gradient(50% 100% at 50% 100%, color-mix(in oklab, var(--color-accent) 24%, transparent), transparent 78%);
+  }
+  .stage-pedestal {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 360px;
+    height: 90px;
+    translate: -50% 0;
+  }
+  .stage-pedestal::before {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    background: conic-gradient(
-      transparent 0 6%,
-      color-mix(in oklab, var(--aura) 55%, transparent) 15%,
-      transparent 26% 56%,
-      color-mix(in oklab, var(--aura) 45%, transparent) 65%,
-      transparent 76%
+    background: radial-gradient(
+      closest-side,
+      color-mix(in oklab, var(--color-accent) 50%, transparent),
+      color-mix(in oklab, var(--color-accent) 16%, transparent) 58%,
+      transparent
     );
-    filter: blur(22px);
-    mask: radial-gradient(closest-side, black 30%, transparent 85%);
+  }
+  .stage-pedestal::after {
+    content: "";
+    position: absolute;
+    inset: 20px 48px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in oklab, var(--color-accent-light) 65%, transparent);
+    box-shadow:
+      0 0 18px color-mix(in oklab, var(--color-accent) 30%, transparent),
+      inset 0 0 16px color-mix(in oklab, var(--color-accent) 35%, transparent);
+  }
+  .stage-pedestal i {
+    position: absolute;
+    inset: 31px 84px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in oklab, var(--color-accent-light) 35%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  }
+  .stage-shadow {
+    position: absolute;
+    left: 50%;
+    bottom: 30px;
+    width: 170px;
+    height: 22px;
+    margin-left: -85px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(0 0 0 / 0.6), transparent);
+  }
+  .pack-float {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 258px;
+    margin-left: -129px;
+  }
+  .pack-tilt {
+    transform: perspective(900px) rotateY(-16deg) rotateZ(-3.5deg);
+    filter: drop-shadow(0 26px 22px rgb(0 0 0 / 0.55)) drop-shadow(0 0 36px color-mix(in oklab, var(--color-rarity-ur) 28%, transparent));
   }
   @media (prefers-reduced-motion: no-preference) {
-    :is(.reveal-glow-ur, .reveal-glow-l)::after {
-      animation: reveal-sweep 16s linear infinite;
+    .pack-float {
+      animation: stage-float 5s ease-in-out infinite;
+    }
+    .stage-shadow {
+      animation: stage-shadow 5s ease-in-out infinite;
+    }
+    .stage-pedestal::after {
+      animation: stage-glow 2.5s ease-in-out infinite alternate;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    :is(.reveal-glow-ur, .reveal-glow-l)::after {
-      content: none;
+  /* Stock sous « Ouvrir » (card-frame du contrat) ; segment en charge : la part déjà régénérée du prochain paquet (--p). */
+  .stock-box {
+    width: min(100%, 420px);
+    margin-top: 26px;
+    padding: 14px 16px;
+    background: color-mix(in oklab, var(--color-surface) 85%, transparent);
+  }
+  .stock-segs {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 5px;
+  }
+  .stock-segs > span {
+    position: relative;
+    overflow: hidden;
+    height: 10px;
+    border-radius: 99px;
+    background: var(--color-surface-light);
+  }
+  .stock-segs > .on {
+    background: var(--color-accent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+  .stock-segs > .charge::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--p);
+    border-radius: inherit;
+    background: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--color-accent) 60%, transparent) 0 4px,
+      color-mix(in oklab, var(--color-accent) 35%, transparent) 4px 8px
+    );
+  }
+  /* Bandeau à stock vide (M .refill), sans « Recharger » (E18). */
+  .stock-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 480px);
+    margin-top: 12px;
+    padding: 12px 12px 12px 14px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in oklab, var(--color-coin) 50%, transparent);
+    background: var(--color-surface-light);
+  }
+  .pack-stage.vide .pack-tilt {
+    opacity: 0.55;
+    filter: drop-shadow(0 26px 22px rgb(0 0 0 / 0.55));
+  }
+  .pack-stage.vide .stage-beam {
+    opacity: 0.35;
+  }
+  .pack-stage.vide .stage-pedestal {
+    opacity: 0.45;
+  }
+  .pack-stage.vide .pack-zone {
+    height: 372px;
+  }
+  .pack-stage.vide .pack-float {
+    width: 232px;
+    margin-left: -116px;
+  }
+  .pack-stage.vide .stock-box {
+    width: min(100%, 480px);
+  }
+  @media (max-width: 767px) {
+    .pack-stage {
+      padding: 58px 16px 18px;
+      border-radius: 20px;
     }
+    .pack-zone {
+      width: 300px;
+      height: 300px;
+      margin-bottom: 18px;
+    }
+    .pack-float {
+      width: 182px;
+      margin-left: -91px;
+    }
+    .stage-pedestal {
+      width: 290px;
+      height: 72px;
+    }
+    .stage-pedestal::after {
+      inset: 17px 44px;
+    }
+    .stage-pedestal i {
+      inset: 26px 74px;
+    }
+    .stage-shadow {
+      bottom: 26px;
+      width: 130px;
+      margin-left: -65px;
+    }
+    .stage-beam {
+      bottom: 30px;
+      width: 230px;
+      height: 300px;
+    }
+    .stock-box {
+      margin-top: 22px;
+      padding: 12px 14px;
+    }
+    .pack-stage.vide .pack-zone {
+      height: 250px;
+      margin-bottom: 14px;
+    }
+    .pack-stage.vide .pack-float {
+      width: 156px;
+      margin-left: -78px;
+    }
+  }
+
+  /* Paliers de révélation (R§6.6) : classes gardées (C4), calque vide ; la lumière des paliers est l'aura de la cérémonie (app/aura.css). */
+  .reveal-glow {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
   }
   /* Cinématique L : un éclair doré sur tout l'écran, avant que la carte pivote. Rendue seulement avec mouvement (PackOpening). */
   .legendary-cinematic {
@@ -257,9 +566,329 @@
   }
 }
 
-@keyframes reveal-sweep {
-  to {
-    rotate: 1turn;
+/* Révélation « jeu » (M6c, E7, E19) : scène, en-tête et commandes au dessin de M (M/aura.css:5-42, :188-215) ; teintes, fond et
+   lumière de la scène dans app/aura.css. Bureau, fenêtre basse (portable 1280 × 720) et téléphone, comme M : à 1280 × 720 et
+   390 × 844, toute la cérémonie tient dans main sans défiler (e2e/pulls.spec.ts) ; plus bas, le grand bouton passe sous le pli. */
+@layer components {
+  .ceremony {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 32px 32px;
+  }
+  /* Au bureau, toute la hauteur de main (100dvh dès md, app/(game)/layout.tsx), contenu centré comme M (min-height: 100 %). */
+  @media (min-width: 768px) {
+    .ceremony {
+      min-height: 100dvh;
+    }
+  }
+  .cer-count,
+  .cer-rarity,
+  .cer-views {
+    position: relative;
+    z-index: 1;
+  }
+  .cer-count {
+    @apply text-[15px] font-medium text-[var(--color-foreground)]/70;
+  }
+  .cer-count b {
+    @apply font-[family-name:var(--font-heading)] text-[22px] font-extrabold text-[var(--color-accent)] tabular-nums;
+  }
+  /* Nom de la rareté dans sa teinte (--h), « Brillante » en badge à côté. */
+  .cer-rarity {
+    @apply mt-1.5 mb-[26px] inline-flex items-center gap-2 font-[family-name:var(--font-heading)] text-[30px] leading-[1.1] font-extrabold tracking-[0.02em] text-[var(--h)];
+  }
+  .cer-views {
+    @apply -mt-5 mb-7 text-[13px] text-[var(--color-foreground)]/80;
+  }
+  /* Vues de la carte (Task 18), en clair devant le seuil (M .cer-views b). */
+  .cer-views b {
+    @apply font-semibold text-[var(--color-foreground)];
+  }
+  /* Ruban « Nouvelle » sur le bord haut de la carte, hors de l'élément qui tourne. */
+  .ribbon {
+    position: absolute;
+    z-index: 3;
+    top: -15px;
+    left: 50%;
+    translate: -50% 0;
+    @apply inline-flex items-center rounded-full bg-[var(--color-accent)] px-3.5 py-[5px] font-[family-name:var(--font-heading)] text-sm leading-[1.2] font-extrabold whitespace-nowrap text-[var(--color-accent-foreground)] shadow-[0_0_0_3px_var(--color-background),0_6px_16px_rgb(0_0_0/0.5)];
+  }
+
+  /* La carte : seul .retourne tourne (preserve-3d), la face et le dos (retourné d'un demi-tour) cachent leur revers. */
+  .retourne {
+    position: relative;
+    transform-style: preserve-3d;
+  }
+  .retourne > * {
+    backface-visibility: hidden;
+  }
+  .dos {
+    position: absolute;
+    inset: 0;
+    transform: rotateY(180deg);
+  }
+
+  .cer-controls {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    max-width: 100%;
+    margin-top: 36px;
+  }
+  /* Rangée des cartes du paquet : elle défile seule quand elle déborde (paquet Pro du jour), jamais la page. Haut de 14 px (10 dans M) :
+     la carte montrée, relevée de 8 px et cerclée à 3 px, n'est pas rognée par le défilement. scroll-padding : la marge que PackOpening
+     lit et garde en faisant défiler la rangée (scrollLeft) : la carte montrée reste entière, cerclage compris. */
+  .pack-row {
+    @apply flex min-w-0 items-end gap-3 overflow-x-auto rounded-[18px] border border-[var(--color-border)] bg-[var(--color-surface)]/80 px-3.5 pt-3.5 pb-3;
+    scroll-padding-inline: 14px;
+  }
+  .pack-row li {
+    position: relative;
+    width: 60px;
+    flex-shrink: 0;
+  }
+  .pack-row button {
+    position: absolute;
+    inset: 0;
+    border-radius: 9px;
+  }
+  .pack-row button:disabled {
+    cursor: default;
+  }
+  .pack-row .cur > * {
+    translate: 0 -8px;
+  }
+  .pack-row .cur button {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  /* La carte montrée est déjà cerclée d'accent : le focus clavier se voit en blanc cassé. */
+  .pack-row button:focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 3px;
+  }
+  /* Point sous chaque carte vue, d'accent sous la carte montrée. */
+  .pack-row :is(.cur, .seen)::after {
+    content: "";
+    position: absolute;
+    bottom: -8px;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+  .pack-row .seen::after {
+    background: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+  }
+  .next-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .next-wrap p {
+    @apply text-[13px] text-[var(--color-foreground)]/70;
+  }
+
+  /* Récapitulatif « Ton paquet » (M revelation.html:13-55, E19) : la scène de la révélation, teintée par la meilleure carte du paquet ;
+     cartes en taille vedette dès que la rangée a la place des cinq (SIZES.recap, requête de conteneur), en taille grille sinon. */
+  .recap .cer-count {
+    @apply inline-flex items-center gap-[7px];
+  }
+  .recap .cer-count svg {
+    @apply size-[18px] shrink-0 text-[var(--color-accent)];
+  }
+  .recap h2 {
+    @apply mt-1.5 mb-[30px] text-[30px] leading-[1.1] font-extrabold tracking-[0.01em] outline-none;
+  }
+  .recap-cards {
+    container-type: inline-size;
+    @apply flex w-full flex-wrap justify-center gap-5;
+  }
+  .recap-cards li {
+    @apply relative flex flex-col items-center;
+  }
+  /* Au-dessus des calques de la carte (jusqu'à z-40 : la racine de Card n'isole pas ses enfants) : récapitulatif et tuile de la
+     Collection (M .tile-new, 10,5 px, inerte au clic : la carte dessous s'ouvre). */
+  .recap .ribbon,
+  .ribbon.tile-new {
+    z-index: 50;
+    @apply -top-2.5 px-2.5 py-0.5 text-[11.5px];
+  }
+  .ribbon.tile-new {
+    @apply pointer-events-none text-[10.5px] shadow-[0_0_0_3px_var(--color-background)];
+  }
+  .recap-cards small {
+    @apply mt-2.5 text-xs font-semibold text-[var(--color-foreground)]/60;
+  }
+  .recap-bilan {
+    @apply mt-[26px] flex flex-wrap items-center justify-center gap-x-3.5 gap-y-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/85 px-[18px] py-3;
+  }
+  .recap-bilan .sep {
+    @apply h-[22px] w-px bg-[var(--color-border)];
+  }
+  .recap-bilan > p:last-child {
+    @apply flex items-center gap-2 text-sm text-[var(--color-foreground)]/80;
+  }
+  .recap-actions {
+    @apply mt-7 flex items-start justify-center gap-4;
+  }
+  .recap-actions > div {
+    @apply flex flex-col items-center gap-2.5;
+  }
+
+  @media (min-width: 768px) and (max-height: 820px) {
+    .ceremony {
+      padding: 16px 32px;
+    }
+    .cer-rarity {
+      margin: 2px 0 22px;
+      font-size: 28px;
+    }
+    .cer-views {
+      margin: -18px 0 22px;
+    }
+    .cer-controls {
+      margin-top: 22px;
+    }
+    .recap h2 {
+      margin-bottom: 22px;
+    }
+    .recap-bilan,
+    .recap-actions {
+      margin-top: 20px;
+    }
+  }
+  /* Téléphone : « Carte précédente » et la rangée sur une ligne, le grand bouton sur toute la largeur et « Encore N cartes » à sa droite.
+     Écart de 10 px (12 dans M) : à 360 px, la rangée de 5 cartes tient sans défiler. */
+  @media (max-width: 767px) {
+    .ceremony {
+      justify-content: flex-start;
+      padding: 14px 16px 16px;
+    }
+    .cer-count b {
+      font-size: 20px;
+    }
+    .cer-rarity {
+      margin: 2px 0 22px;
+      font-size: 24px;
+    }
+    .cer-views {
+      margin: -18px 0 22px;
+      font-size: 12.5px;
+    }
+    .ribbon {
+      top: -13px;
+      font-size: 13px;
+    }
+    .cer-controls {
+      display: grid;
+      grid-template-columns: 44px minmax(0, auto);
+      justify-content: center;
+      gap: 12px 10px;
+      margin-top: 22px;
+    }
+    .pack-row {
+      gap: 8px;
+      padding: 11px 10px 10px;
+      scroll-padding-inline: 10px;
+      border-radius: 14px;
+    }
+    .pack-row li {
+      width: 44px;
+    }
+    .pack-row .cur > * {
+      translate: 0 -5px;
+    }
+    .pack-row :is(.cur, .seen)::after {
+      bottom: -7px;
+      width: 5px;
+      height: 5px;
+      margin-left: -2.5px;
+    }
+    .next-wrap {
+      grid-column: 1 / -1;
+      width: 100%;
+      flex-direction: row;
+      gap: 12px;
+    }
+    .next-wrap p {
+      width: 72px;
+      flex-shrink: 0;
+      line-height: 1.25;
+    }
+    /* Récapitulatif : deux cartes par rangée en taille grille, bilan et actions sur toute la largeur, sans sur-titre ni légendes. */
+    .recap h2 {
+      margin: 2px 0 20px;
+      font-size: 24px;
+    }
+    .recap-cards {
+      gap: 18px 12px;
+    }
+    .recap .ribbon {
+      top: -9px;
+      padding: 1px 7px;
+      font-size: 10.5px;
+    }
+    .recap-cards small,
+    .recap-bilan :is(.eyebrow, .sep) {
+      display: none;
+    }
+    .recap-bilan {
+      width: 100%;
+      margin-top: 20px;
+      gap: 8px 10px;
+      padding: 10px 12px;
+    }
+    .recap-bilan > p:last-child {
+      width: 100%;
+      justify-content: center;
+      font-size: 13px;
+    }
+    .recap-actions {
+      width: 100%;
+      margin-top: 20px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .recap-actions > div {
+      align-items: stretch;
+    }
+  }
+}
+
+/* Pendant la révélation et son récapitulatif, l'en-tête de la page sort de la vue, comme le h1 sr-only de M : le h1 « Paquets » reste
+   lu (contrat). L'aide vit dans la scène du repos, démontée pendant ce temps. Hors calque, pour l'emporter sur les utilitaires. */
+main :has(> section.ceremony) > :has(> h1) {
+  @apply sr-only;
+}
+
+/* Hors calque, pour l'emporter sur l'utilitaire animate-card-flip : le contenant du contrat garde sa classe, pas son animation ;
+   seul .retourne tourne. Le ruban paraît en fin de retournement. Mouvement réduit : la face et l'aura en fondu de 0,3 s, sans rotation. */
+.ceremony .animate-card-flip {
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .retourne {
+    animation: card-flip var(--d-carte) var(--t-carte) var(--ease-out-expo) both;
+  }
+  .cer-stage .ribbon {
+    animation: reveal-glow 0.5s calc(var(--t-carte) + var(--d-carte) * 0.7) var(--ease-out-expo) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceremony :is(.animate-card-flip, .aura) {
+    animation: fade-in-up 0.3s ease both;
   }
 }
 
@@ -277,6 +906,36 @@
   }
 }
 
+@keyframes pack-sweep {
+  0%,
+  35% {
+    translate: -160px 0;
+  }
+  75%,
+  to {
+    translate: 260px 0;
+  }
+}
+
+@keyframes stage-float {
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@keyframes stage-shadow {
+  50% {
+    scale: 0.85 1;
+    opacity: 0.7;
+  }
+}
+
+@keyframes stage-glow {
+  to {
+    opacity: 0.6;
+  }
+}
+
 @keyframes legendary-sheen {
   55%,
   to {
@@ -290,4 +949,549 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   transition-property: scale, box-shadow;
+}
+
+/* Bataille (M ecran-bataille.css, bataille.html) : duel mis en scène du lobby, face-à-face (Versus, partagé avec l'arène) et étapes
+   numérotées des dialogues. Le face-à-face suit la largeur de son conteneur (.vs-c), pas l'écran : en miroir au large, empilé sous 760 px,
+   un joueur par rangée sous 480 px (téléphone), nom, PV et cartes chacun sur sa rangée (3 × 56 px de cartes ne laissent pas la place
+   d'un nom ni de PV à cinq chiffres à côté d'elles à 360 px). */
+@layer components {
+  .duel {
+    @apply relative isolate grid gap-[18px] overflow-hidden rounded-[20px] border border-[var(--color-accent)]/30 px-5 pt-4 pb-5 max-md:-mx-1 max-md:gap-3.5 max-md:px-3 max-md:py-3.5;
+    /* Voiles sur le fond de base : .trade-scene ne redonne qu'eux. */
+    --duel-glow:
+      radial-gradient(70% 90% at 50% 0%, rgb(248 113 113 / 0.1), transparent 65%),
+      radial-gradient(60% 80% at 50% 100%, rgb(52 211 153 / 0.1), transparent 70%);
+    background: var(--duel-glow), linear-gradient(180deg, #18201c, #121614);
+  }
+  .vs-c {
+    container-type: inline-size;
+  }
+  .vs {
+    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[18px] max-md:gap-2;
+  }
+  .vs-side {
+    @apply flex min-w-0 items-center gap-3.5;
+  }
+  .vs-side.them {
+    @apply flex-row-reverse text-right;
+  }
+  .vs-info {
+    @apply grid min-w-0 flex-1 gap-1.5;
+  }
+  .vs-name {
+    @apply flex min-w-0 items-center gap-1.5 font-[family-name:var(--font-heading)] text-base leading-[1.2] font-bold;
+  }
+  .vs-name > span:first-child {
+    @apply min-w-0 wrap-anywhere;
+  }
+  .them .vs-name,
+  .them .pv-n {
+    @apply justify-end;
+  }
+  .vs-mid {
+    @apply grid justify-items-center gap-1.5;
+  }
+  .vs-medal {
+    @apply grid size-[54px] place-items-center rounded-full border border-[var(--color-foreground)]/40 font-[family-name:var(--font-heading)] text-lg leading-none font-extrabold tracking-[0.02em];
+    background: radial-gradient(circle at 35% 30%, #2a332e, var(--color-surface));
+    box-shadow: 0 0 0 4px rgb(13 13 13 / 0.6), 0 0 24px -4px rgb(248 113 113 / 0.35);
+  }
+  .vs-turn {
+    @apply text-xs font-bold whitespace-nowrap text-[var(--color-foreground)]/70;
+  }
+  /* Un point par tour (deux fois trois cartes), plein une fois joué, rouge pour le tour en cours. */
+  .pips {
+    @apply flex gap-1;
+  }
+  .pips > i {
+    @apply size-2 rounded-full bg-[var(--color-surface-light)] shadow-[inset_0_0_0_1px_rgb(242_244_243/0.4)];
+  }
+  .pips > .done {
+    @apply bg-[var(--color-foreground)]/60 shadow-none;
+  }
+  .pips > .now {
+    @apply bg-red-400 shadow-[0_0_0_2px_rgb(248_113_113/0.3)];
+  }
+  /* Barre de PV graduée de 10 % (role=meter) : --p, part restante ; --d, le dernier coup, en hachures rouges. */
+  .pv {
+    @apply relative h-3.5 overflow-hidden rounded-full bg-black/50 shadow-[inset_0_0_0_1px_var(--color-border)];
+  }
+  .pv-fill,
+  .pv-hit {
+    @apply absolute inset-y-0;
+  }
+  .pv-fill {
+    left: 0;
+    width: calc(var(--p) * 100%);
+    border-radius: inherit;
+    background: linear-gradient(180deg, #5ee9b5, var(--color-accent) 55%, #22b07e);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+  .pv-hit {
+    left: calc(var(--p) * 100%);
+    width: calc(var(--d) * 100%);
+    background: repeating-linear-gradient(135deg, #f87171 0 4px, #dc2626 4px 8px);
+  }
+  .pv::after {
+    @apply pointer-events-none absolute inset-0 content-[''];
+    background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgb(0 0 0 / 0.35) calc(10% - 1px) 10%);
+  }
+  .them .pv-fill {
+    left: auto;
+    right: 0;
+  }
+  .them .pv-hit {
+    left: auto;
+    right: calc(var(--p) * 100%);
+  }
+  .pv-n {
+    @apply flex items-baseline gap-1.5 text-[13px] whitespace-nowrap text-[var(--color-foreground)]/70 tabular-nums;
+  }
+  .pv-n > b {
+    @apply font-[family-name:var(--font-heading)] text-[17px] font-extrabold text-[var(--color-foreground)];
+  }
+  .pv-hurt {
+    @apply rounded-md bg-red-400/15 px-1.5 font-[family-name:var(--font-heading)] text-xs leading-[18px] font-bold text-red-300;
+  }
+  /* Trois cartes de 56 px : déjà utilisée, grise et en retrait ; en attaque, cerclée de rouge. La pastille d'état se pose sous la carte. */
+  .vs-deck {
+    @apply flex shrink-0 gap-1.5;
+  }
+  .vs-deck:has(.slot-tag) {
+    @apply pb-5;
+  }
+  .slot {
+    @apply relative w-14 shrink-0 rounded-[9px];
+  }
+  .slot.used > :first-child {
+    @apply opacity-50 grayscale-[0.8];
+  }
+  .slot.atk {
+    @apply -translate-y-[3px] shadow-[0_0_0_2px_#f87171,0_0_18px_rgb(248_113_113/0.55)];
+  }
+  .slot-tag {
+    @apply absolute top-[calc(100%+5px)] left-1/2 grid size-[18px] -translate-x-1/2 place-items-center rounded-full bg-red-600 text-white;
+  }
+  .slot.atk .slot-tag {
+    @apply top-[calc(100%+8px)];
+  }
+  .slot.used .slot-tag {
+    @apply bg-[var(--color-surface-light)] text-[var(--color-foreground)]/70;
+  }
+  .slot-tag > svg {
+    @apply size-[11px] [stroke-width:2.6];
+  }
+  @container (max-width: 760px) {
+    .vs-side,
+    .vs-side.them {
+      @apply grid gap-x-2.5 gap-y-2;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "av nom" "pv pv" "n n" "deck deck";
+    }
+    .vs-side.them {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "nom av" "pv pv" "n n" "deck deck";
+    }
+    .vs-info {
+      display: contents;
+    }
+    .vs-side > :first-child {
+      grid-area: av;
+    }
+    .vs-name {
+      grid-area: nom;
+    }
+    .pv {
+      grid-area: pv;
+    }
+    .pv-n {
+      grid-area: n;
+      @apply -mt-0.5;
+    }
+    .vs-deck {
+      grid-area: deck;
+      @apply mt-0.5;
+    }
+    .them .vs-deck {
+      @apply justify-end;
+    }
+  }
+  @container (max-width: 480px) {
+    .vs {
+      @apply grid-cols-[minmax(0,1fr)] gap-1.5;
+    }
+    .vs-side,
+    .vs-side.them {
+      @apply gap-x-2 gap-y-1.5;
+    }
+    .vs-name {
+      @apply text-sm;
+    }
+    .pv-hurt,
+    .slot-tag,
+    .pips {
+      @apply hidden;
+    }
+    .pv {
+      @apply h-2.5;
+    }
+    .pv-n {
+      @apply gap-[3px] text-[11px];
+    }
+    .pv-n > b {
+      @apply text-sm;
+    }
+    /* Pastilles d'état masquées : pas de place à leur garder sous les cartes. */
+    .vs-deck,
+    .vs-deck:has(.slot-tag) {
+      @apply mt-[3px] gap-[5px] pb-0;
+    }
+    .vs-mid {
+      @apply grid-flow-col items-center justify-center gap-2.5;
+    }
+    .vs-mid::before,
+    .vs-mid::after {
+      @apply h-px w-12 bg-[var(--color-border)] content-[''];
+    }
+    .vs-mid::before {
+      @apply -order-1;
+    }
+    .vs-medal {
+      @apply size-8 text-xs shadow-none;
+    }
+  }
+  /* Étapes d'un dialogue (« Ensuite », « Si tu acceptes ») : numéro en pastille par compteur CSS, hors du texte de l'étape. */
+  .steps {
+    counter-reset: step;
+  }
+  .steps > li::before {
+    @apply grid size-7 place-items-center rounded-full bg-[var(--color-accent)]/15 font-[family-name:var(--font-heading)] text-[13px] font-extrabold text-[var(--color-accent-light)];
+    counter-increment: step;
+    /* Le texte de remplacement (« / "" », Baseline 2024) tait le numéro, que la liste ordonnée dit déjà ; un moteur plus ancien rejette la
+       déclaration entière et garde celle d'avant. */
+    content: counter(step);
+    content: counter(step) / "";
+  }
+  /* Bandeau du face-à-face dans l'arène (M .hud). */
+  .hud {
+    @apply px-5 pt-4 pb-[18px] max-md:px-3 max-md:py-3.5;
+    background: linear-gradient(180deg, #171d1a, var(--color-surface));
+  }
+  /* Lettre d'une option du quiz (M .opt-l) : A, B, C, D par compteur CSS, hors du nom de la radio ; verte ou rouge au retour. */
+  .opts {
+    counter-reset: opt;
+  }
+  .opt {
+    counter-increment: opt;
+  }
+  .opt-l {
+    @apply grid size-9 shrink-0 place-items-center rounded-[10px] bg-black/40 font-[family-name:var(--font-heading)] font-extrabold;
+  }
+  .opt-l::before {
+    content: counter(opt, upper-alpha);
+    content: counter(opt, upper-alpha) / "";
+  }
+  .opt.right .opt-l {
+    @apply bg-green-400 text-[var(--color-accent-foreground)];
+  }
+  .opt.wrong .opt-l {
+    @apply bg-red-400 text-[var(--color-alert-foreground)];
+  }
+}
+
+/* Avatar du face-à-face réduit avec son conteneur : hors calque, pour l'emporter sur la taille de l'utilitaire (Avatar.tsx). */
+@container (max-width: 760px) {
+  .vs-side > :first-child {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+}
+@container (max-width: 480px) {
+  .vs-side > :first-child {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+  }
+}
+
+/* Face-à-face du détail d'un échange (M .scene, ecran-echanges.css) : le cadre du duel (.duel, même bord, rayon, marges et voiles au
+   téléphone), éclairé d'émeraude en haut à gauche et d'or en bas à droite. Posée avec .duel, après lui : ses voiles l'emportent. */
+@layer components {
+  .trade-scene {
+    --duel-glow:
+      radial-gradient(60% 90% at 25% 0%, rgb(52 211 153 / 0.1), transparent 65%),
+      radial-gradient(60% 90% at 75% 100%, rgb(252 211 77 / 0.06), transparent 70%);
+  }
+}
+
+/* Pages publiques (Task 17, M ecran-public.css, accueil.html) : scènes sur le socle (.pack-zone de /pulls), tapis de cartes, échelle des
+   raretés, aparté des pages d'accès au téléphone, barre d'appel collée en bas de l'accueil. Seuls transform et opacity s'animent, et
+   seulement sans demande de mouvement réduit. :has() : Baseline depuis 2023-12. */
+@layer components {
+  /* Une carte posée sur la scène, centrée sur le socle par sa marge, ombre portée. */
+  .fan-c {
+    position: absolute;
+    left: 50%;
+    filter: drop-shadow(0 18px 20px rgb(0 0 0 / 0.5));
+  }
+  /* Aparté de la connexion : le paquet, un peu plus petit qu'à /pulls (M .stage .pack-float). */
+  .scene-pack {
+    height: 360px;
+  }
+  .scene-pack .stage-beam {
+    bottom: 30px;
+    height: 340px;
+  }
+  .scene-pack .pack-float {
+    top: 6px;
+    width: 210px;
+    margin-left: -105px;
+  }
+  /* Inscription : trois cartes en éventail ouvert, badge et titre des cartes latérales lisibles (M .scene-fan). */
+  .scene-fan,
+  .scene-dos {
+    height: 360px;
+  }
+  .scene-fan .f1,
+  .scene-fan .f2 {
+    top: 76px;
+    width: 130px;
+  }
+  .scene-fan .f1 {
+    margin-left: -205px;
+    rotate: -11deg;
+  }
+  .scene-fan .f2 {
+    margin-left: 75px;
+    rotate: 11deg;
+  }
+  .scene-fan .f3 {
+    top: 34px;
+    z-index: 2;
+    width: 150px;
+    margin-left: -75px;
+  }
+  /* Mot de passe : trois dos (M .scene-dos). */
+  .scene-dos .fan-c {
+    top: 46px;
+    width: 140px;
+  }
+  .scene-dos .f1 {
+    top: 78px;
+    margin-left: -160px;
+    rotate: -13deg;
+  }
+  .scene-dos .f2 {
+    top: 78px;
+    margin-left: 20px;
+    rotate: 13deg;
+  }
+  .scene-dos .f3 {
+    z-index: 2;
+    margin-left: -70px;
+  }
+  /* Héros de l'accueil (M .hero-scene) : 520 × 592, trois cartes au-dessus du paquet, l'aura derrière celle du centre. */
+  .scene-hero {
+    width: 520px;
+    height: 592px;
+    margin: 0;
+  }
+  .scene-hero .stage-beam {
+    bottom: 44px;
+    width: 360px;
+    height: 440px;
+  }
+  .scene-hero .stage-pedestal {
+    width: 460px;
+    height: 112px;
+  }
+  .scene-hero .stage-pedestal::after {
+    inset: 24px 62px;
+  }
+  .scene-hero .stage-pedestal i {
+    inset: 38px 106px;
+  }
+  .scene-hero .stage-shadow {
+    bottom: 42px;
+    width: 200px;
+    margin-left: -100px;
+  }
+  .scene-hero .f1,
+  .scene-hero .f2 {
+    top: 60px;
+    width: 172px;
+  }
+  .scene-hero .f1 {
+    margin-left: -286px;
+    rotate: -11deg;
+  }
+  .scene-hero .f2 {
+    margin-left: 114px;
+    rotate: 11deg;
+  }
+  .scene-hero .f3,
+  .hero-aura {
+    top: 22px;
+    width: 198px;
+    margin-left: -99px;
+    rotate: -1.5deg;
+  }
+  .scene-hero .f3 {
+    z-index: 2;
+  }
+  .hero-aura {
+    position: absolute;
+    left: 50%;
+    aspect-ratio: 5 / 7;
+  }
+  .scene-hero .pack-float {
+    top: 310px;
+    z-index: 3;
+    width: 176px;
+    margin-left: -88px;
+  }
+  /* Appel final de l'accueil (M .cta-scene) : le paquet seul, 340 × 330. */
+  .scene-cta {
+    width: 340px;
+    height: 330px;
+    margin: 0;
+  }
+  .scene-cta .pack-float {
+    width: 184px;
+    margin-left: -92px;
+  }
+  .scene-cta .stage-pedestal {
+    width: 320px;
+    height: 84px;
+  }
+  .scene-cta .stage-pedestal::after {
+    inset: 18px 42px;
+  }
+  .scene-cta .stage-pedestal i {
+    inset: 28px 74px;
+  }
+  .scene-cta .stage-beam {
+    width: 250px;
+    height: 300px;
+  }
+  .scene-cta .stage-shadow {
+    bottom: 26px;
+    width: 140px;
+    margin-left: -70px;
+  }
+
+  /* Tapis de cartes (M .belt, .wm-belt-card de l'original) : la rangée doublée boucle sans saut ; plus de 5 s de défilé, d'où le bouton
+     qui l'arrête (WCAG 2.2.2), caché en mouvement réduit (aucun défilé). */
+  .belt {
+    position: relative;
+    overflow: hidden;
+    padding: 18px 0 66px;
+    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  }
+  .belt-track {
+    display: flex;
+    width: max-content;
+  }
+  .belt-row {
+    display: flex;
+    gap: 18px;
+    padding-right: 18px;
+  }
+  .wm-belt-card {
+    width: 158px;
+    flex-shrink: 0;
+  }
+  .wm-belt-card:nth-child(even) {
+    translate: 0 16px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .belt-track {
+      animation: belt 110s linear infinite;
+    }
+  }
+  [data-paused] > .belt .belt-track {
+    animation-play-state: paused;
+  }
+
+  /* Échelle des raretés (M .ladder) : une marche par palier, plus haute à chaque palier (--i), teinte de la rareté (--rc). */
+  .ld-step {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 4px;
+    width: 100%;
+    height: calc(104px + var(--i) * 18px);
+    padding: 14px 8px 10px;
+    text-align: center;
+    border-top: 3px solid var(--rc);
+    border-radius: 14px 14px 0 0;
+    background: linear-gradient(180deg, color-mix(in oklab, var(--rc) 20%, transparent), color-mix(in oklab, var(--rc) 4%, transparent));
+  }
+
+  @media (max-width: 767px) {
+    .belt {
+      padding: 12px 0 62px;
+    }
+    .belt-row {
+      gap: 12px;
+      padding-right: 12px;
+    }
+    .wm-belt-card {
+      width: 124px;
+    }
+    .ld-step {
+      height: calc(92px + var(--i) * 6px);
+      padding: 10px 4px 8px;
+    }
+    /* Pages d'accès : l'aparté est caché ; au-dessus d'une carte « avec socle », sa scène seule, réduite à 124 px de haut (M .avec-socle). */
+    .auth-aside {
+      display: none;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside {
+      order: -1;
+      display: flex;
+      height: 124px;
+      margin-bottom: 14px;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside .pack-zone {
+      flex-shrink: 0;
+      transform: scale(0.34);
+      transform-origin: top center;
+    }
+    .auth-grid:has(.avec-socle) .auth-aside .aside-t {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    /* Héros et appel final : la scène réduite dans une boîte à hauteur fixe. */
+    .scene-hero {
+      flex-shrink: 0;
+      transform: scale(0.56);
+      transform-origin: top center;
+    }
+    .scene-cta {
+      flex-shrink: 0;
+      transform: scale(0.66);
+      transform-origin: top center;
+    }
+    /* La barre d'appel collée en bas ne cache pas la fin de la page. */
+    .pub-shell:has(.acc-bbar) {
+      padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+}
+
+@keyframes belt {
+  to {
+    transform: translateX(-50%);
+  }
 }

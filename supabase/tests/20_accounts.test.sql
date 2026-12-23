@@ -119,9 +119,10 @@ end $$;
 
 -- Préférences : null = inchangé, is_public dans profiles.
 do $$ declare u uuid := tests.make_user('Pref1'); begin
-  assert wm.get_prefs(u) = '{"sounds":true,"hide_sensitive":true,"is_public":true}'::jsonb, wm.get_prefs(u)::text;
-  assert wm.set_prefs(u, null, false, null) = '{"sounds":true,"hide_sensitive":false,"is_public":true}'::jsonb;
-  assert wm.set_prefs(u, false, null, false) = '{"sounds":false,"hide_sensitive":false,"is_public":false}'::jsonb;
+  -- reduce_motion : 2490 (O10, écrite par wm.set_pref, 50) ; hide_presence : 2500 (O8, 51).
+  assert wm.get_prefs(u) = '{"sounds":true,"hide_sensitive":true,"is_public":true,"reduce_motion":false,"hide_presence":false}'::jsonb, wm.get_prefs(u)::text;
+  assert wm.set_prefs(u, null, false, null) = '{"sounds":true,"hide_sensitive":false,"is_public":true,"reduce_motion":false,"hide_presence":false}'::jsonb;
+  assert wm.set_prefs(u, false, null, false) = '{"sounds":false,"hide_sensitive":false,"is_public":false,"reduce_motion":false,"hide_presence":false}'::jsonb;
   assert (select not is_public from public.profiles where id = u) and wm.get_prefs(u) ->> 'sounds' = 'false';
   assert pg_temp.err(format('select wm.get_prefs(%L)', gen_random_uuid())) ->> 'code' = 'unauthorized';
 end $$;
@@ -175,7 +176,7 @@ do $$ declare a uuid; b uuid; c tid; p public.profiles; begin
   assert p.packs_remaining = 4 and p.pack_cap = 4 and p.packs_last_regen_at is null, format('%s/%s %s', p.packs_remaining, p.pack_cap, p.packs_last_regen_at);
 end $$;
 
--- Rejeu de 1870, deux fois, suivi de 2250 qui redéfinit handle_new_user et check_invariants, puis de 2320 qui redéfinit
+-- Rejeu de 1870, deux fois, suivi de 2250 qui redéfinit handle_new_user et check_invariants, puis de 2320 et 2420 qui redéfinissent
 -- check_invariants (M5b-18) : une valeur déjà posée garde sa valeur, aucun profil existant ne change (pas de rattrapage).
 create temp table start_profiles as select jsonb_agg(to_jsonb(p) order by p.id) v from public.profiles p;
 update wm.config set value = '7' where key = 'start_packs';
@@ -183,6 +184,14 @@ update wm.config set value = '7' where key = 'start_packs';
 \ir ../migrations/1870_wm_start_packs.sql
 \ir ../migrations/2250_wm_account_delete.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+\ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select value from wm.config where key = 'start_packs') = '7'::jsonb, 'start_packs écrasé par le rejeu';
   assert (select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p) = (select v from start_profiles), 'profils existants modifiés';

@@ -183,7 +183,8 @@ do $$ declare s uuid := (select id from public.profiles where username = 'Pile1'
   assert wm.notify_auction(array[o, null], 'auction_outbid', x, 11) = 1;
   select * into n from public.notifications where user_id = o and type = 'auction_outbid';
   assert n.data = jsonb_build_object('auction_id', x, 'card_id', (select card_id from public.auctions where id = x), 'card_title', 'Pile marché',
-    'wikipedia_title', 'Pile marché (renommée)', 'amount', 11) and not n.read, n.data::text;
+    'wikipedia_title', 'Pile marché (renommée)', 'amount', 11, 'rarity', 'R')
+    and not n.read, n.data::text;  -- rareté de la copie : 2490 (O10)
   assert wm.notify_auction(array[o], 'wishlist_listed', x, 10) = 1;
   assert (select data = n.data || jsonb_build_object('amount', 10, 'end_at', (select end_at from public.auctions where id = x))
           from public.notifications where user_id = o and type = 'wishlist_listed'), 'wishlist_listed';
@@ -249,11 +250,11 @@ do $$ declare s uuid := pg_temp.player('Json1'); b uuid := pg_temp.player('Json2
   assert r -> 'card' = (select jsonb_build_object('id', id, 'wikipedia_title', wikipedia_title, 'wikipedia_url', wikipedia_url, 'rarity', rarity,
     'category', category, 'image_url', image_url, 'hide_image', hide_image, 'nsfw_image', nsfw_image, 'atk', atk, 'def', def, 'q_score', q_score,
     'pageviews', pageviews) from public.cards where id = c), r -> 'card' #>> '{}';
-  assert r -> 'seller' = jsonb_build_object('id', s, 'username', 'Json1') and r -> 'current_bidder' = 'null'::jsonb
+  assert r -> 'seller' = jsonb_build_object('id', s, 'username', 'Json1', 'avatar_url', null) and r -> 'current_bidder' = 'null'::jsonb
     and r -> 'effective_bid' = '15' and r -> 'min_next_bid' = '15' and r -> 'bid_count' = '0' and r -> 'buyer_id' = 'null'::jsonb, r::text;
   a.current_bid := 40; a.current_bidder_id := b; a.bids_count := 2; a.winner_id := b;
   r := wm.auction_json(a);
-  assert r -> 'current_bidder' = '{"username":"Json2"}' and r -> 'effective_bid' = '40' and r -> 'min_next_bid' = '44'
+  assert r -> 'current_bidder' = '{"username":"Json2","avatar_url":null}' and r -> 'effective_bid' = '40' and r -> 'min_next_bid' = '44'
     and r -> 'bid_count' = '2' and r ->> 'buyer_id' = b::text, r::text;
   perform pg_temp.inv('objet Auction');
 end $$;
@@ -903,7 +904,7 @@ do $$ declare p uuid := pg_temp.player('Mes1', 1000); s uuid := pg_temp.player('
   sell := array(select pg_temp.listing(p, cs) from generate_series(1, 2));
   r := wm.market_mine_lists(p);
   assert r - array['selling', 'bidding', 'won', 'history'] = '{"mine":true,"counts":{"selling":2,"bidding":4,"won":1,"history":3},
-    "wonHasMore":false,"historyHasMore":false,"sellingCount":2,"maxConcurrentAuctions":5}', (r - array['selling', 'bidding', 'won', 'history'])::text;
+    "wonHasMore":false,"historyHasMore":false,"sellingCount":2,"maxConcurrentAuctions":5,"reserved":13}', (r - array['selling', 'bidding', 'won', 'history'])::text;
   assert pg_temp.ids(r -> 'bidding') = array[lead, lost, outb, won], 'ordre de bidding';
   assert (select jsonb_agg(jsonb_build_array(e -> 'my_state', e -> 'my_last_bid', e -> 'owned') order by o)
           from jsonb_array_elements(r -> 'bidding') with ordinality x (e, o))
@@ -969,7 +970,7 @@ do $$ declare s uuid := pg_temp.player('Detail1'); m uuid := pg_temp.player('Det
   assert r -> 'auction' = wm.auction_json((select a from public.auctions a where id = x)) and r -> 'auction' ->> 'status' = 'active',
     r ->> 'auction';
   assert r -> 'bids' = (select jsonb_agg(jsonb_build_object('amount', 100 - i, 'placed_at', now() - make_interval(secs => i),
-      'created_at', now() - make_interval(secs => i), 'bidder', jsonb_build_object('username', case when i % 2 = 0 then 'Detail2' else 'Detail3' end))
+      'created_at', now() - make_interval(secs => i), 'bidder', jsonb_build_object('username', case when i % 2 = 0 then 'Detail2' else 'Detail3' end, 'avatar_url', null))
       order by i) from generate_series(1, 50) i), r -> 'bids' ->> 0;
   perform pg_temp.inv('détail');
 end $$;
@@ -985,7 +986,7 @@ do $$ declare s uuid := pg_temp.player('Paresseux1'); b uuid := pg_temp.player('
   assert r -> 'auction' = wm.auction_json((select a from public.auctions a where id = x)) and r -> 'auction' ->> 'status' = 'settled_sold'
     and r -> 'auction' ->> 'winner_id' = b::text and r -> 'auction' -> 'final_price' = '10', r::text;
   assert r -> 'bids' = (select jsonb_build_array(jsonb_build_object('amount', 10, 'placed_at', placed_at, 'created_at', placed_at,
-    'bidder', '{"username":"Paresseux2"}'::jsonb)) from public.auction_bids where auction_id = x), r ->> 'bids';
+    'bidder', '{"username":"Paresseux2","avatar_url":null}'::jsonb)) from public.auction_bids where auction_id = x), r ->> 'bids';
   assert (select count(*) from public.user_cards where user_id = b and card_id = c) = 1, 'copie pas chez le gagnant';
   assert (select jsonb_agg(jsonb_build_array(user_id, delta)) from wm.wb_ledger where ref = 'settle:' || x) = jsonb_build_array(jsonb_build_array(s, 10))
     and (select wikibidous_balance from public.profiles where id = s) = 10, 'vendeur non crédité';
@@ -1015,15 +1016,15 @@ do $$ declare s uuid := pg_temp.player('Resume1', 0, true); b uuid := pg_temp.pl
   foreach i in array x[1:5] loop  -- dans l'ordre : la vente à 11 est la dernière des R
     perform wm.settle_auction(i);
   end loop;
-  assert wm.card_sales_summary(c) = '{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}}}', wm.card_sales_summary(c)::text;
+  assert wm.card_sales_summary(c) = '{"summary":{"R":{"average":11,"count":2},"UR":{"average":7,"count":1}},"window":200}', wm.card_sales_summary(c)::text;
   begin
     update wm.config set value = '1' where key = 'sales_summary_window';
     d := wm.card_sales_summary(c);
     raise exception using errcode = 'WMT00';
   exception when sqlstate 'WMT00' then null;
   end;
-  assert d = '{"summary":{"R":{"average":11,"count":1},"UR":{"average":7,"count":1}}}', d::text;
-  assert wm.card_sales_summary(pg_temp.card('Résumé vide marché')) = '{"summary":{}}', 'carte sans vente';
+  assert d = '{"summary":{"R":{"average":11,"count":1},"UR":{"average":7,"count":1}},"window":1}', d::text;
+  assert wm.card_sales_summary(pg_temp.card('Résumé vide marché')) = '{"summary":{},"window":200}', 'carte sans vente';
   d := pg_temp.err(format('select wm.card_sales_summary(%L)', gen_random_uuid()));
   assert d = '{"status":404,"error":"Carte introuvable","message":"Carte introuvable"}', coalesce(d::text, 'carte inconnue acceptée');
   perform pg_temp.inv('résumé des ventes');

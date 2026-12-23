@@ -1,10 +1,9 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test } from './fixtures'
+import { balance, cookieFor, expect, giveCopies, hydrated, makePlayer, press, sql, test, titleOf, toasts } from './fixtures'
 
 // Sélecteurs repris de friends.spec.ts, trades.spec.ts, notifications.spec.ts et market-journey.spec.ts.
 const section = (page: Page, title: string) =>
   page.locator('main section').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // Une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const tab = (page: Page, name: string) => page.getByRole('tab', { name })
@@ -14,17 +13,16 @@ const offerPanel = (page: Page) => page.getByRole('region', { name: /^Tu offres/
 const askPanel = (page: Page) => page.getByRole('region', { name: /^Tu demandes/ })
 const tiles = (page: Page) => page.locator('div.flex.flex-wrap.justify-center.gap-3 > div.relative.isolate.group')
 const tile = (page: Page, t: string) => tiles(page).filter({ has: page.locator('h3').getByText(t, { exact: true }) })
-const balance = (page: Page) => page.locator('header button[title="Ouvrir la boutique"]')
 const bell = (page: Page) => page.locator('button[aria-label="Notifications"]')
 const badge = (page: Page) => page.locator('button[aria-label="Notifications"] + span')
 const bellLinks = (page: Page) => page.getByRole('dialog', { name: 'Notifications' }).getByRole('list', { name: 'Notifications récentes' }).getByRole('link')
 const TRADE_URL = /\/trades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const titleOf = (copy: string) => sql(`select c.wikipedia_title from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 
-// Clavier seul : focus, puis Entrée, ou tout sélectionner et saisir.
-async function press(target: Locator) {
+// Case cochée au clavier (Espace), comme une case native.
+async function tick(target: Locator) {
   await target.focus()
-  await target.press('Enter')
+  await target.press('Space')
+  await expect(target).toBeChecked()
 }
 async function typeIn(target: Locator, text: string) {
   await target.focus()
@@ -37,7 +35,8 @@ async function openBell(page: Page) {
 }
 
 // Critère du jalon (M4-17) : A cherche B et l'ajoute, B accepte ; A propose, B contre-propose, A accepte ; copies, soldes et cloches des
-// deux côtés. Un contexte de navigateur par joueur ; seules écritures SQL : les joueurs et leurs copies (étape 1).
+// deux côtés. Un contexte de navigateur par joueur ; seules écritures SQL : les joueurs, leurs copies et l'heure de leur vérification des succès
+// (étape 1).
 test('parcours M4a au clavier : demande d\'ami → acceptation → échange → contre-offre → acceptation ; copies, soldes et cloches', async ({ browser, baseURL }) => {
   // 0.
   test.setTimeout(120_000)
@@ -53,6 +52,10 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     const [x, y] = giveCopies(b, 'PC', 2)
     const [Z, X, Y] = [z, x, y].map(titleOf)
     const [cz, cx, cy] = [z, x, y].map((copy) => sql(`select card_id from public.user_cards where id = :'copy'`, { copy }))
+    // Succès vérifiés à l'instant : la vérification de la coquille (une par 5 min) n'ajoute aucun « Succès atteint » (O7, Task 23) aux comptes
+    // de la cloche que ce parcours lit.
+    sql(`insert into wm.user_state (user_id, achievements_checked_at) values (:'a', now()), (:'b', now())
+on conflict (user_id) do update set achievements_checked_at = excluded.achievements_checked_at`, { a: a.uid, b: b.uid })
     for (const u of [a, b]) {
       const ctx = await browser.newContext()
       contexts.push(ctx)
@@ -71,11 +74,13 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(results.getByRole('button', { name: 'Ajouter' }))
     await expect(toasts(ap)).toContainText(`Demande envoyée à ${b.username}.`)
     // Le toast part avant la relecture : la demande sous « Demandes envoyées » en est le signe.
+    await press(ap.getByRole('tab', { name: /^Demandes/ }))
     await expect(section(ap, 'Demandes envoyées').getByRole('listitem')).toContainText(b.username)
 
-    // 3. B accepte.
+    // 3. B accepte, sous l'onglet « Demandes ».
     await bp.goto('/friends')
     await ready(bp)
+    await press(bp.getByRole('tab', { name: /^Demandes/ }))
     const received = section(bp, 'Demandes reçues')
     await press(received.getByRole('listitem').filter({ hasText: a.username }).getByRole('button', { name: 'Accepter', exact: true }))
     await expect(toasts(bp)).toContainText(`${a.username} fait maintenant partie de tes amis.`)
@@ -89,8 +94,8 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(trade)
     await expect(ap).toHaveURL(`/trades/new?with=${b.uid}`)
     await ready(ap)
-    await typeIn(offerPanel(ap).getByLabel(`Quantité de ${Z}`, { exact: true }), '1')
-    await typeIn(askPanel(ap).getByLabel(`Quantité de ${X}`, { exact: true }), '1')
+    await tick(askPanel(ap).getByRole('checkbox', { name: `Demander ${X}`, exact: true }))
+    await tick(offerPanel(ap).getByRole('checkbox', { name: `Donner ${Z}`, exact: true }))
     await typeIn(ap.getByLabel('Wikibidous offerts'), '10')
     await press(ap.getByRole('button', { name: 'Proposer l\'échange' }))
     await expect(ap).toHaveURL(TRADE_URL)
@@ -112,11 +117,11 @@ test('parcours M4a au clavier : demande d\'ami → acceptation → échange → 
     await press(counter)
     await expect(bp).toHaveURL(`/trades/new?with=${a.uid}&parent=${t1}`)
     await ready(bp)
-    await expect(askPanel(bp).getByLabel(`Quantité de ${Z}`, { exact: true })).toHaveValue('1')
-    await expect(offerPanel(bp).getByLabel(`Quantité de ${X}`, { exact: true })).toHaveValue('1')
+    await expect(askPanel(bp).getByRole('checkbox', { name: `Demander ${Z}`, exact: true })).toBeChecked()
+    await expect(offerPanel(bp).getByRole('checkbox', { name: `Donner ${X}`, exact: true })).toBeChecked()
     await expect(bp.getByLabel('Wikibidous demandés')).toHaveValue('10')
-    await typeIn(offerPanel(bp).getByLabel(`Quantité de ${Y}`, { exact: true }), '1')
-    await expect(offerPanel(bp).getByRole('heading')).toHaveText('Tu offres (2/100)')
+    await tick(offerPanel(bp).getByRole('checkbox', { name: `Donner ${Y}`, exact: true }))
+    await expect(offerPanel(bp).getByRole('heading', { level: 2 })).toHaveText('Tu offres (2/100)')
     await press(bp.getByRole('button', { name: 'Envoyer la contre-offre' }))
     await expect(bp).toHaveURL(TRADE_URL)
     const t2 = new URL(bp.url()).pathname.split('/')[2]

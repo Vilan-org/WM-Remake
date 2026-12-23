@@ -11,7 +11,7 @@ const Message = z.strictObject({
 })
 const Conversation = z.strictObject({
   peer_id: z.uuid(), peer_username: z.string(), peer_avatar_url: z.string().nullable(), last_message: z.string(), last_message_at: Iso,
-  unread_count: z.int(),
+  unread_count: z.int(), last_sender_id: z.uuid(),
 })
 const Conversations = z.strictObject({ conversations: z.array(Conversation) })
 const Thread = z.strictObject({
@@ -43,7 +43,8 @@ export const chatList: RouteSpec = {
   cases: [
     noSession('GET', '/api/chat'),
     {
-      name: 'A a écrit à B et reçu de C (psql) → deux conversations, la plus récente d\'abord, unread_count exact ; celles de deux autres absentes',
+      name: 'A a écrit à B et reçu de C (psql) → deux conversations, la plus récente d\'abord, unread_count exact, last_sender_id l\'auteur du '
+        + 'dernier message (2480, O9) ; celles de deux autres absentes',
       run: async (env) => {
         const [a, b, c, x, y] = Array.from({ length: 5 }, () => player(env))
         say(env, a.uid, b.uid, 'b1', 1)
@@ -53,8 +54,8 @@ export const chatList: RouteSpec = {
         say(env, x.uid, y.uid, 'ailleurs', 5)
         const { conversations } = await ok(await api(env, '/api/chat', { uid: a.uid }), Conversations)
         assert.deepEqual(conversations.map((r) => ({ ...r, last_message_at: new Date(r.last_message_at).toISOString() })), [
-          { peer_id: c.uid, peer_username: c.username, peer_avatar_url: null, last_message: 'c3', last_message_at: T(4), unread_count: 2 },
-          { peer_id: b.uid, peer_username: b.username, peer_avatar_url: null, last_message: 'b1', last_message_at: T(1), unread_count: 0 },
+          { peer_id: c.uid, peer_username: c.username, peer_avatar_url: null, last_message: 'c3', last_message_at: T(4), unread_count: 2, last_sender_id: c.uid },
+          { peer_id: b.uid, peer_username: b.username, peer_avatar_url: null, last_message: 'b1', last_message_at: T(1), unread_count: 0, last_sender_id: a.uid },
         ])
       },
     },

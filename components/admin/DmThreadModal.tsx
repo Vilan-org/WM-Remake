@@ -4,9 +4,9 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ghost, primary } from '@/components/ui/button'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce } from '@/lib/api'
+import { api, apiOnce, writeError } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
-import { actionError, ActionModal } from './ActionModal'
+import { ActionModal } from './ActionModal'
 import { ReasonField } from './ReasonField'
 import type { DmMessage, Who } from './types'
 
@@ -40,10 +40,10 @@ export function DmThreadModal({ a, b, keys, onClose }: { a: Who; b: Who; keys: M
         method: 'POST',
         body: JSON.stringify({ user_a: a.id, user_b: b.id, reason: reason.trim() }),
       })
-      if (!Array.isArray(r?.messages)) setError('La lecture n\'a pas pu être confirmée : elle a peut-être été enregistrée au journal. Réessaie.')
+      if (!Array.isArray(r?.messages)) setError('La lecture n\'a pas pu être confirmée\u00a0: elle a peut-être été enregistrée au journal. Réessaie.')
       else setMessages(r.messages)
     } catch (err) {
-      setError(actionError(err))
+      setError(writeError(err))
     } finally {
       inflight.current = false
       setBusy(false)
@@ -96,7 +96,7 @@ export function DmThreadModal({ a, b, keys, onClose }: { a: Who; b: Who; keys: M
       </Modal>
       {doomed && (
         <ActionModal
-          title="Supprimer ce message ?"
+          title={'Supprimer ce message\u202f?'}
           consequence="Le message disparaît pour les deux joueurs."
           action="Supprimer"
           tone="danger"

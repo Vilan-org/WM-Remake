@@ -1,6 +1,9 @@
 import type { CardFace } from '@/components/card/Card'
 import type { RarityCode } from '@/lib/rarity'
 
+// Durées de wm.config auction_durations (M3-24), en minutes : la boîte de vente (SellBox) et l'accueil public.
+export const DURATIONS = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], [360, '6 h'], [720, '12 h']] as const
+
 // Objet Auction de wm.auction_json (M3-19, contract/spec/market.ts) ; owned, my_last_bid et my_state viennent des réponses par joueur.
 export type Auction = {
   id: string
@@ -24,8 +27,8 @@ export type Auction = {
   created_at: string
   settled_at: string | null
   winner_id: string | null
-  seller: { id: string; username: string }
-  current_bidder: { username: string } | null
+  seller: { id: string; username: string; avatar_url: string | null }
+  current_bidder: { username: string; avatar_url: string | null } | null
   card: {
     id: string
     wikipedia_title: string
@@ -49,7 +52,7 @@ export type Auction = {
   my_state?: 'leading' | 'outbid' | 'won' | 'lost'
 }
 
-// ?mine=1&page=n (wm.market_mine_lists) : bidding, won et history par pages de 50, selling entier.
+// ?mine=1&page=n (wm.market_mine_lists) : bidding, won et history par pages de 50, selling entier ; reserved : mes mises en tête, toutes pages.
 export type MineLists = {
   mine: true
   selling: Auction[]
@@ -61,7 +64,11 @@ export type MineLists = {
   historyHasMore: boolean
   sellingCount: number
   maxConcurrentAuctions: number
+  reserved: number
 }
+
+// GET /api/marketplace/mine (wm.market_mine) : ventes en cours du joueur (carte et pile vendue) et son plafond (gratuit ou Pro).
+export type Mine = Pick<MineLists, 'sellingCount' | 'maxConcurrentAuctions'> & { auctions: Pick<Auction, 'id' | 'card_id' | 'user_card_id'>[] }
 
 // Face figée à la mise en vente (P30, R§4.2) : card.rarity est la rareté du catalogue, que catalog_merge réécrit.
 export const auctionFace = (a: Auction): CardFace => ({ ...a.card, rarity: a.snapshot_rarity, atk: a.snapshot_atk, def: a.snapshot_def })

@@ -133,6 +133,13 @@ create temp table ach_before as select a.*, r.metric, r.threshold r_threshold, r
 update public.achievements set wikibidous_reward = 999 where id = md5('wm-ach:first_l')::uuid;
 update wm.achievement_rules set threshold = 7 where achievement_id = md5('wm-ach:wins_5')::uuid;
 \ir ../migrations/2050_wm_achievements.sql
+-- Puis 2470 (M6c, Task 23, O7), qui redéfinit achievements_check (notification de déblocage) : la suite exerce le corps de l'ordre lexical.
+\ir ../migrations/2470_wm_progress_extras.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit guild_board_me de 2470 (« ta part » lue des statistiques par membre).
+\ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select count(*) from public.achievements) = 51 and (select count(*) from wm.achievement_rules) = 51, 'rejeu : 51';
   assert (select wikibidous_reward from public.achievements where id = md5('wm-ach:first_l')::uuid) = 999, 'récompense modifiée survit';

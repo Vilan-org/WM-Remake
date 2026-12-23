@@ -20,8 +20,9 @@ export const MAILPIT_URL = 'http://127.0.0.1:54324'
 const MAILPIT_SMTP_PORT = 54325
 const STARTUP_MS = 120_000
 // Clés de test uniquement (build:test) ; la passerelle les échange contre un JWT du rôle, comme Supabase.
+export const PUBLISHABLE_KEY = 'sb_publishable_test'
 export const SECRET_KEY = 'sb_secret_test'
-const KEY_ROLES = new Map([['sb_publishable_test', 'anon'], [SECRET_KEY, 'service_role']])
+const KEY_ROLES = new Map([[PUBLISHABLE_KEY, 'anon'], [SECRET_KEY, 'service_role']])
 export const GATE = { password: 'test-gate', secret: 'test-secret' }
 export const CRON_SECRET = 'test-cron'
 // Faux service de push de la passerelle (M4b-32) : endpoints `${PUSH_SINK}/<id>`, ou `${PUSH_SINK}/gone/<id>` pour un 410.
@@ -130,8 +131,8 @@ function gateway(privateJwk: JsonWebKey): Server {
   return createServer((req, res) => {
     const json = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     const url = req.url ?? '/'
-    // Modèles d'e-mail lus par GoTrue (GOTRUE_MAILER_TEMPLATES_*) ; nom restreint, donc aucun `..`.
-    const template = req.method === 'GET' && /^\/templates\/([a-z]+)\.html$/.exec(url)
+    // Modèles d'e-mail lus par GoTrue (GOTRUE_MAILER_TEMPLATES_*) ; nom restreint (lettres et _), donc aucun `..`.
+    const template = req.method === 'GET' && /^\/templates\/([a-z_]+)\.html$/.exec(url)
     if (template) {
       const file = `${root}supabase/templates/${template[1]}.html`
       if (!existsSync(file)) return json(404, { message: 'modèle inconnu' })
@@ -274,10 +275,14 @@ export async function startBackend(): Promise<Backend> {
       // Liens d'e-mail résolus sur l'hôte d'API_EXTERNAL_URL sans son chemin (comme le docker-compose de Supabase).
       GOTRUE_MAILER_URLPATHS_CONFIRMATION: '/auth/v1/verify',
       GOTRUE_MAILER_URLPATHS_RECOVERY: '/auth/v1/verify',
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: '/auth/v1/verify',
       GOTRUE_MAILER_TEMPLATES_CONFIRMATION: `${templates}/confirmation.html`,
       GOTRUE_MAILER_TEMPLATES_RECOVERY: `${templates}/recovery.html`,
+      GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: `${templates}/email_change.html`,
       GOTRUE_MAILER_SUBJECTS_CONFIRMATION: 'Ton code de confirmation',
       GOTRUE_MAILER_SUBJECTS_RECOVERY: 'Choisis un nouveau mot de passe',
+      // « Secure email change » garde son réglage d'origine (activé) : un lien à l'adresse actuelle et un à la nouvelle (O10).
+      GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE: 'Confirme ta nouvelle adresse courriel',
       GOTRUE_SECURITY_CAPTCHA_ENABLED: 'false',
       GOTRUE_LOG_LEVEL: 'warn',
     }, `${cache}/gotrue`) // lit ./migrations
@@ -308,7 +313,7 @@ export async function startNext(name: 'plain' | 'gated', backend: Backend): Prom
     NODE_ENV: 'production', // vitest exporte NODE_ENV=test
     NEXT_TELEMETRY_DISABLED: '1',
     NEXT_PUBLIC_SUPABASE_URL: backend.supabaseUrl,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
     SUPABASE_SECRET_KEY: SECRET_KEY,
     DEMO_GATE_PASSWORD: name === 'gated' ? GATE.password : undefined, // undefined : variable absente du processus
     GATE_COOKIE_SECRET: name === 'gated' ? GATE.secret : undefined,

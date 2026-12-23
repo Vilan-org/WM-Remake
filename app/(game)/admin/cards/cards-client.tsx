@@ -128,12 +128,12 @@ export function CardsClient({ role }: { role: StaffRole }) {
             <div className="min-w-0 flex-1 basis-48 space-y-2">
               <h2 ref={heading} id={`${id}-name`} tabIndex={-1} className="text-xl font-bold outline-none wrap-anywhere">{c.wikipedia_title}</h2>
               <ul className="space-y-1 text-sm">
-                <li>{`Rareté : ${c.rarity}`}</li>
+                <li>{`Rareté\u00a0: ${c.rarity}`}</li>
                 {c.hide_image && <li className="font-medium">Image masquée</li>}
                 {c.nsfw_image && <li className="font-medium">Image sensible</li>}
-                {d.removal && <li className="font-medium wrap-anywhere">{`Retirée le ${formatShortDate(d.removal.removed_at)} : ${d.removal.reason}`}</li>}
+                {d.removal && <li className="font-medium wrap-anywhere">{`Retirée le ${formatShortDate(d.removal.removed_at)}\u00a0: ${d.removal.reason}`}</li>}
                 <li>{count(d.image_reports, 'signalement d\'image', 'signalements d\'image')}</li>
-                <li>{`Banque de quiz : ${d.quiz_bank ? 'oui' : 'non'}`}</li>
+                <li>{`Banque de quiz\u00a0: ${d.quiz_bank ? 'oui' : 'non'}`}</li>
               </ul>
               <h3 className="pt-1 text-sm font-bold">Engagements en cours</h3>
               <ul className="space-y-1 text-sm">
@@ -186,7 +186,7 @@ export function CardsClient({ role }: { role: StaffRole }) {
       )}
       {d && c && (modal === 'hide' || modal === 'nsfw') && (
         <ActionModal
-          title={modal === 'hide' ? (c.hide_image ? 'Afficher l\'image ?' : 'Masquer l\'image ?') : (c.nsfw_image ? 'Retirer « sensible » ?' : 'Marquer l\'image comme sensible ?')}
+          title={modal === 'hide' ? (c.hide_image ? 'Afficher l\'image\u202f?' : 'Masquer l\'image\u202f?') : (c.nsfw_image ? 'Retirer « sensible »\u202f?' : 'Marquer l\'image comme sensible\u202f?')}
           consequence={flagsConsequence(c, { hide_image: modal === 'hide' ? !c.hide_image : c.hide_image, nsfw_image: modal === 'nsfw' ? !c.nsfw_image : c.nsfw_image })}
           action={modal === 'hide' ? (c.hide_image ? 'Afficher l\'image' : 'Masquer l\'image') : (c.nsfw_image ? 'Retirer « sensible »' : 'Marquer sensible')}
           tone={modal === 'hide' && !c.hide_image ? 'danger' : 'primary'}
@@ -201,14 +201,14 @@ export function CardsClient({ role }: { role: StaffRole }) {
       )}
       {d && c && modal === 'remove' && (
         <ActionModal
-          title="Retirer cette carte ?"
+          title={'Retirer cette carte\u202f?'}
           consequence="La carte sort du catalogue et des tirages. Ses ventes actives sont annulées et les mises rendues, ses échanges en attente annulés, ses demandes de guilde, vitrines et avatars retirés, sa banque de quiz effacée. Les copies restent chez leurs propriétaires."
           action="Retirer la carte"
           tone="danger"
           onClose={() => setModal(null)}
           onConfirm={async (reason) => {
             const res = await post<{ voided_auctions?: number; cancelled_trades?: number }>(`remove:${c.id}`, `${base}/removal`, 'POST', reason)
-            toast(`Carte retirée : ${count(res.voided_auctions ?? 0, 'vente annulée', 'ventes annulées')}, ${count(res.cancelled_trades ?? 0, 'échange annulé', 'échanges annulés')}.`)
+            toast(`Carte retirée\u00a0: ${count(res.voided_auctions ?? 0, 'vente annulée', 'ventes annulées')}, ${count(res.cancelled_trades ?? 0, 'échange annulé', 'échanges annulés')}.`)
             done()
           }}
         >
@@ -220,7 +220,7 @@ export function CardsClient({ role }: { role: StaffRole }) {
       )}
       {d && c && modal === 'restore' && (
         <ActionModal
-          title="Remettre cette carte ?"
+          title={'Remettre cette carte\u202f?'}
           consequence="La carte revient au catalogue. Les ventes et échanges annulés ne reviennent pas."
           action="Remettre la carte"
           tone="primary"
@@ -234,7 +234,7 @@ export function CardsClient({ role }: { role: StaffRole }) {
       )}
       {d && c && modal === 'quiz' && (
         <ActionModal
-          title="Effacer la banque de quiz ?"
+          title={'Effacer la banque de quiz\u202f?'}
           consequence="La banque sera recréée par modèles à la prochaine bataille, et par le générateur au prochain passage."
           action="Effacer la banque de quiz"
           tone="danger"

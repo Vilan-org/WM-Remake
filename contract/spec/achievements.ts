@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { failed, giveCards, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, failed, giveCards, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 
 const Check = z.strictObject({ ok: z.literal(true), unlocked: z.int().min(0) })
 const Ok = z.strictObject({ ok: z.literal(true) })
+// wm.achievements_progress (2470) : valeur bornée au seuil de chaque succès, par id.
+const Progress = z.strictObject({ progress: z.record(z.guid(), z.strictObject({ value: z.int().min(0), threshold: z.int().min(1) })) })
 
 const sql = (env: ContractEnv, query: string, vars: Record<string, string> = {}) => psql(env.backend.databaseUrl, query, vars)
 const post = (env: ContractEnv, path: string, uid: string, body: unknown, headers?: Record<string, string>) =>
@@ -14,6 +16,29 @@ const FIRST_C = `md5('wm-ach:first_c')::uuid`
 const FIRST_UR = `md5('wm-ach:first_ur')::uuid`
 
 export const achievements: RouteSpec[] = [
+  {
+    method: 'GET',
+    path: '/api/achievements/progress',
+    source: 'M6c 23 (O7)',
+    confidence: 'ajouté',
+    cases: [
+      noSession('GET', '/api/achievements/progress'),
+      {
+        name: '51 succès, valeur bornée au seuil : 3 C → « Première commune » 1 / 1, « Débutant » 3 / 50 ; corps = wm.achievements_progress en psql ; '
+          + 'aucun succès débloqué par la lecture',
+        run: async (env) => {
+          const me = makeUser(env.backend.databaseUrl)
+          giveCards(env.backend.databaseUrl, me.uid, 'C', 3)
+          const body = await ok(await api(env, '/api/achievements/progress', { uid: me.uid }), Progress)
+          assert.equal(Object.keys(body.progress).length, 51)
+          assert.deepEqual(body.progress[sql(env, `select ${FIRST_C}`)], { value: 1, threshold: 1 })
+          assert.deepEqual(body.progress[sql(env, `select md5('wm-ach:cards_50')::uuid`)], { value: 3, threshold: 50 })
+          assert.deepEqual(body, JSON.parse(sql(env, `select wm.achievements_progress(:'u')`, { u: me.uid })))
+          assert.equal(sql(env, `select count(*) from public.user_achievements where user_id = :'u'`, { u: me.uid }), '0')
+        },
+      },
+    ],
+  },
   {
     method: 'POST',
     path: '/api/achievements/check',

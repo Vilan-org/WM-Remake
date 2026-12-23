@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
-import { AuctionTile } from './AuctionTile'
+import { AuctionRow, AuctionTile } from './AuctionTile'
 import type { Auction } from './types'
 
 // Sans DOM (R18) : on lit le HTML rendu, préférences simulées comme Card.test.tsx.
@@ -13,7 +13,7 @@ const base: Auction = {
   id: ID, seller_id: 'a1', card_id: 'c1', user_card_id: 'k1', snapshot_rarity: 'UR', snapshot_atk: 12, snapshot_def: 34,
   snapshot_search_document: 'Chat', is_shiny: false, base_amount: 10, listing_base_amount: 10, base_repriced_at: null, current_bid: null,
   current_bidder_id: null, bids_count: 0, final_price: null, status: 'active', end_at: END, created_at: END, settled_at: null, winner_id: null,
-  seller: { id: 'a1', username: 'Alice' }, current_bidder: null,
+  seller: { id: 'a1', username: 'Alice', avatar_url: null }, current_bidder: null,
   card: {
     id: 'c1', wikipedia_title: 'Chat', wikipedia_url: 'https://fr.wikipedia.org/wiki/Chat', rarity: 'C', category: 'Félin', image_url: null,
     hide_image: false, nsfw_image: false, atk: 1, def: 2, q_score: null, pageviews: 0,
@@ -22,6 +22,8 @@ const base: Auction = {
 }
 const html = (a: Partial<Auction> = {}) => renderToStaticMarkup(<AuctionTile auction={{ ...base, ...a }} />)
 const linkOf = (h: string) => h.match(new RegExp(`^<div id="marketplace-auction-${ID}"><a ([^>]*)>(.*)</a></div>$`))
+// Texte rendu, balises retirées, apostrophe décodée.
+const text = (h: string) => h.replace(/<[^>]*>/g, '').replaceAll('&#x27;', '\'')
 
 describe('AuctionTile (DOM du contrat, R§6.8)', () => {
   test('div#marketplace-auction-<id>, premier enfant a.card-frame.block.p-3 vers /marketplace/<id>', () => {
@@ -43,7 +45,17 @@ describe('AuctionTile (DOM du contrat, R§6.8)', () => {
     const h = html()
     expect(h).toContain('Durée')
     expect(h.toLowerCase()).toContain(`<time datetime="${END.toLowerCase()}" class="text-amber-600 tabular-nums">`)
-    expect(h).toContain('<p class="truncate">Vendu par Alice</p>')
+    // « Vendu par » plus petit, sur la même ligne que le pseudo : aucune boîte de bloc dans le p.truncate, dont le texte (innerText compris,
+    // e2e/selectors.spec.ts) reste « Vendu par Alice » ; l'initiale à côté, décorative.
+    expect(h).toMatch(/<p class="truncate\b[^"]*"><span class="[^"]*">Vendu par <\/span>Alice<\/p>/)
+    expect(h).not.toMatch(/<p class="truncate\b[^"]*"><span class="[^"]*\b(block|flex|grid)\b/)
+    expect(h).toMatch(/<span aria-hidden="true" [^>]*>A<\/span><p class="truncate\b/)
+  })
+
+  test('avatar du vendeur (2460) : son image, décorative (alt vide), à la place de l\'initiale, le p.truncate du contrat juste après', () => {
+    const h = html({ seller: { id: 'a1', username: 'Alice', avatar_url: 'https://upload.wikimedia.org/a.png' } })
+    expect(h).toMatch(/<img src="https:\/\/upload\.wikimedia\.org\/a\.png" alt="" class="[^"]*"\/><p class="truncate\b/)
+    expect(h).not.toMatch(/>A<\/span>/)
   })
 
   test('enchère qui n\'est plus active (retirée, end_at encore futur) : « Terminée », jamais un compte à rebours', () => {
@@ -83,11 +95,52 @@ describe('AuctionTile (DOM du contrat, R§6.8)', () => {
     expect(html({ status: 'settled_sold', current_bid: 1, final_price: 1 })).toContain('<p>Vendue pour 1 wikibidou</p>')
   })
 
-  test('« Mes enchères » : l\'état de la tuile (P21)', () => {
-    expect(html({ my_state: 'leading' })).toContain('En tête')
-    expect(html({ my_state: 'outbid' })).toContain('Surenchéri')
-    expect(html({ my_state: 'won' })).toContain('Gagnée')
+  test('« Mes enchères » : l\'état de la tuile (P21), en ruban au-dessus de la carte (M .mk-flag) ; liseré de la tuile à sa teinte', () => {
+    expect(html({ my_state: 'leading' })).toMatch(/<span class="ribbon tile-new [^"]*">.*En tête<\/span>/)
+    expect(html({ my_state: 'leading' })).toMatch(/class="card-frame block p-3 [^"]*border-\[var\(--color-accent\)\]\/60/)
+    expect(html({ my_state: 'outbid' })).toMatch(/<span class="ribbon tile-new [^"]*bg-red-400\b[^"]*">.*Surenchéri<\/span>/)
+    expect(html({ my_state: 'outbid' })).toMatch(/class="card-frame block p-3 [^"]*border-red-400\/60/)
+    expect(html({ my_state: 'won' })).toMatch(/<span class="ribbon tile-new [^"]*bg-green-400\b[^"]*">.*Gagnée<\/span>/)
     expect(html({ my_state: 'lost' })).toContain('Perdue')
-    expect(html()).not.toMatch(/En tête|Surenchéri|Gagnée|Perdue/)
+    expect(html()).not.toMatch(/En tête|Surenchéri|Gagnée|Perdue|ribbon/)
+  })
+
+  test('« Ta mise : N » seulement avec my_last_bid (« Mes enchères »)', () => {
+    expect(text(html({ my_state: 'leading', my_last_bid: 1234 }))).toContain('Ta mise\u00a0: 1\u202f234 wikibidous')
+    expect(html()).not.toContain('Ta mise')
+  })
+})
+
+const row = (a: Partial<Auction> = {}) => renderToStaticMarkup(<AuctionRow auction={{ ...base, ...a }} />)
+
+describe('AuctionRow (historique et enchères terminées en lignes, M6c)', () => {
+  test('div#marketplace-auction-<id> > a.card-frame vers /marketplace/<id> (R§6.8), cadre effacé ; ni tuile du contrat, ni compte à rebours, ni classe glow- (vignette)', () => {
+    const h = row({ status: 'cancelled' })
+    expect(h).toMatch(new RegExp(`^<div id="marketplace-auction-${ID}"><a class="card-frame border-0 bg-transparent [^>]*href="/marketplace/${ID}"`))
+    expect(h).not.toContain('block p-3')
+    expect(h).not.toContain('text-amber-600')
+    expect(h).not.toContain('glow-')
+    expect(h).toContain('role="img" aria-label="Chat, Ultra rare"')
+  })
+
+  test('vendue : « Vendue », prix final, « Achetée par » l\'acheteur · date', () => {
+    const h = row({ status: 'settled_sold', current_bid: 1234, final_price: 1234, current_bidder: { username: 'Bob', avatar_url: null }, settled_at: END })
+    expect(text(h)).toMatch(/Achetée par Bob · 21 oct\.Vendue1\u202f234 wikibidous$/)
+    expect(h.toLowerCase()).toContain('<time datetime="2026-10-21t12:00:00.000z">21 oct.</time>')
+  })
+
+  test('invendue : sa phrase et la date ; retirée : « Retirée », revenue, sans date ni « Invendue »', () => {
+    expect(text(row({ status: 'settled_unsold', settled_at: END }))).toContain('Personne n\'a misé\u00a0: revenue dans ta collection · 21 oct.Invendue')
+    const cancelled = text(row({ status: 'cancelled' }))
+    expect(cancelled).toContain('Revenue dans ta collectionRetirée')
+    expect(cancelled).not.toContain('Invendue')
+    expect(row({ status: 'cancelled' })).not.toContain('<time')
+  })
+
+  test('mes enchères terminées : « Gagnée » et le vendeur ; « Perdue », ma mise et le gagnant', () => {
+    expect(text(row({ status: 'settled_sold', my_state: 'won', my_last_bid: 20, final_price: 20, settled_at: END })))
+      .toMatch(/Vendu par Alice · 21 oct\.Gagnée20 wikibidous$/)
+    expect(text(row({ status: 'settled_sold', my_state: 'lost', my_last_bid: 40, final_price: 48, current_bidder: { username: 'Zoé', avatar_url: null }, settled_at: END })))
+      .toMatch(/Ta mise\u00a0: 40\u202fW · remportée par Zoé · 21 oct\.Perdue48 wikibidous$/)
   })
 })

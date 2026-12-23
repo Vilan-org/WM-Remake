@@ -4,7 +4,8 @@ import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { resetStripeRequests, SECRET_KEY, stripeRequests } from '../harness.ts'
 import { forbiddenKeys } from '../leak.ts'
-import { api, failed, giveCards, idem, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { latestLink, latestMail } from '../mail.ts'
+import { api, created, failed, giveCards, gotrue, idem, login, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 import { befriend } from './friends.ts'
 import { guildWith } from './guilds.ts'
 import { listed } from './market.ts'
@@ -14,12 +15,15 @@ const sql = (env: ContractEnv, query: string, vars: Record<string, string> = {})
 const UNAUTHORIZED = 'Session expirée, reconnecte-toi.'
 const EXPORT = '/api/settings/export'
 const DELETE = '/api/settings/delete-account'
+const EMAIL = '/api/account/email'
+const CONTACT = '/api/contact'
 
-// Clés de premier niveau de wm.account_export (Task 7, 2260 ; paiements Stripe, 2320).
-const EXPORT_KEYS = ['account', 'achievements', 'auctions_sold', 'battles', 'bids', 'cards', 'format', 'friends', 'generated_at', 'grace_grants',
-  'guild', 'image_reports', 'ledger', 'messages', 'notification_prefs', 'notifications', 'preferences', 'pro_daily_claims', 'purchases',
-  'push_subscriptions', 'reports_filed', 'sanctions', 'showcase', 'special_pack_claims', 'staff_role', 'state', 'stats', 'stripe_customer_id',
-  'subscriptions', 'tags', 'trades', 'version', 'wishlist']
+// Clés de premier niveau de wm.account_export (Task 7, 2260 ; paiements Stripe, 2320 ; dernier paquet, 2420 ; objectifs du jour, 2440 ;
+// messages de contact et demandes comptées, 2490).
+const EXPORT_KEYS = ['account', 'achievements', 'auctions_sold', 'battles', 'bids', 'cards', 'contact_messages', 'format', 'friends', 'generated_at',
+  'grace_grants', 'guild', 'image_reports', 'last_pack', 'ledger', 'messages', 'notification_prefs', 'notifications', 'preferences', 'pro_daily_claims',
+  'purchases', 'push_subscriptions', 'quests', 'rate_events', 'reports_filed', 'sanctions', 'showcase', 'special_pack_claims', 'staff_role', 'state',
+  'stats', 'stripe_customer_id', 'subscriptions', 'tags', 'trades', 'version', 'wishlist']
 
 // Clés des abonnements push jamais exportées (G10), cherchées à toute profondeur.
 const PUSH_SECRETS = new Set(['p256dh', 'auth'])
@@ -41,21 +45,13 @@ const Deleted = z.strictObject({
   guild: z.enum(['left', 'transferred', 'dissolved']).nullable(), auth_pending: z.boolean(), stripe_pending: z.boolean(),
 })
 
-// Connexion GoTrue par mot de passe (comme supabase-js), via la passerelle.
-const login = (env: ContractEnv, email: string, password: string) =>
-  fetch(`${env.backend.supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST', headers: { apikey: 'sb_publishable_test', 'content-type': 'application/json' }, body: JSON.stringify({ email, password }),
-  })
-
 // Joueur inscrit par l'API admin de GoTrue (identité et métadonnées comme une vraie inscription), vérifié humain comme makeUser.
 async function gotrueUser(env: ContractEnv, created: string[], email = `${randomUUID()}@test.local`):
   Promise<{ uid: string; username: string; email: string; password: string }> {
   const username = `d_${randomUUID().slice(-12)}`
   const password = 'mot-de-passe-de-test'
-  const res = await fetch(`${env.backend.supabaseUrl}/auth/v1/admin/users`, {
-    method: 'POST', headers: { apikey: SECRET_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { username, age_confirmed: true, terms_version: 'test' } }),
-  })
+  const res = await gotrue(env.backend.supabaseUrl, '/admin/users',
+    { email, password, email_confirm: true, user_metadata: { username, age_confirmed: true, terms_version: 'test' } }, { key: SECRET_KEY })
   const text = await res.text()
   assert.equal(res.status, 200, text.slice(0, 500))
   const uid = (JSON.parse(text) as { id: string }).id
@@ -76,6 +72,9 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
 // Pierres tombales et lignes GoTrue des cas de suppression (la garde levée pour cette session psql seulement, Task 6a).
 const dropUsers = (env: ContractEnv, ids: string[]) => sql(env, `select set_config('wm.allow_tombstone_delete', 'on', false);
 delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, { ids: ids.join(',') })
+// Demandes déjà comptées (wm.rate_events) : le débit atteint sans passer par GoTrue.
+const spent = (env: ContractEnv, uid: string, kind: string, n: number) =>
+  sql(env, `insert into wm.rate_events (user_id, kind) select :'u', :'k' from generate_series(1, :'n'::int)`, { u: uid, k: kind, n: String(n) })
 const tombstone = (env: ContractEnv, uid: string) => sql(env, `select (select deleted_at is not null from auth.users where id = :'u')
   || '|' || (select stripe_pending from wm.deleted_accounts where user_id = :'u')`, { u: uid })
 
@@ -165,12 +164,12 @@ export const account: RouteSpec[] = [
                 { u, b: battle, cards: giveCards(db(env), u, 'C', 3).join(',') })
             }
             assert.equal(sql(env, `select status from public.battles where id = :'b'`, { b: battle }), 'active')
-            assert.equal((await login(env, x.email, x.password)).status, 200)
+            assert.equal((await login(env.backend.supabaseUrl, x.email, x.password)).status, 200)
             const audit = (u: { uid: string; email: string }) => sql(env, `select count(*) from auth.audit_log_entries a
               where a::text like '%' || :'e' || '%' or a::text like '%' || :'u' || '%'`, { e: u.email, u: u.uid })
             const xAudit = audit(x)
             assert.ok(Number(xAudit) >= 2, xAudit) // user_signedup et login
-            const session = await login(env, d.email, d.password)
+            const session = await login(env.backend.supabaseUrl, d.email, d.password)
             assert.equal(session.status, 200)
             const { refresh_token: refreshToken } = (await session.json()) as { refresh_token: string }
             // Témoin : l'e-mail d'origine est bien là où une vraie inscription le garde (ligne et identité).
@@ -200,13 +199,10 @@ export const account: RouteSpec[] = [
             // G1 : le journal GoTrue de D (user_signedup, login, user_deleted) purgé par account_auth_done, celui de X intact.
             assert.equal(audit(d), '0') // ni l'e-mail d'origine ni l'id de D
             assert.equal(audit(x), xAudit)
-            const denied = await login(env, d.email, d.password)
+            const denied = await login(env.backend.supabaseUrl, d.email, d.password)
             assert.equal(denied.status, 400)
             assert.equal(((await denied.json()) as { error_code: string }).error_code, 'invalid_credentials')
-            const refreshed = await fetch(`${env.backend.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
-              method: 'POST', headers: { apikey: 'sb_publishable_test', 'content-type': 'application/json' },
-              body: JSON.stringify({ refresh_token: refreshToken }),
-            })
+            const refreshed = await gotrue(env.backend.supabaseUrl, '/token?grant_type=refresh_token', { refresh_token: refreshToken })
             assert.equal(refreshed.status, 400)
             assert.equal(((await refreshed.json()) as { error_code: string }).error_code, 'refresh_token_not_found')
             assert.match(sql(env, `select username from public.profiles where id = :'d'`, { d: d.uid }), /^Joueur supprimé [0-9a-f]{8}$/)
@@ -266,7 +262,7 @@ export const account: RouteSpec[] = [
             assert.ok(calls.length >= 1)
             assert.deepEqual(new Set(calls.map((r) => `${r.method} ${r.path}`)), new Set([`DELETE /v1/subscriptions/${sub}`]))
             assert.equal(tombstone(env, d.uid), 'true|true')
-            assert.equal((await login(env, d.email, d.password)).status, 400)
+            assert.equal((await login(env.backend.supabaseUrl, d.email, d.password)).status, 400)
             assert.equal(sql(env, `select wm.check_invariants()`), '[]')
           } finally {
             dropUsers(env, created)
@@ -285,7 +281,7 @@ export const account: RouteSpec[] = [
             assert.equal(sql(env, `select count(*) from wm.banned_emails where user_id = :'d'`, { d: d.uid }), '1')
             const again = await gotrueUser(env, created, d.email)
             assert.equal(sql(env, `select count(*) from wm.sanctions where user_id = :'u' and kind = 'ban' and revoked_at is null`, { u: again.uid }), '1')
-            const denied = await login(env, again.email, again.password)
+            const denied = await login(env.backend.supabaseUrl, again.email, again.password)
             const body = (await denied.json()) as { error_code?: string }
             assert.equal(denied.status, 400, JSON.stringify(body))
             assert.equal(body.error_code, 'user_banned')
@@ -294,6 +290,110 @@ export const account: RouteSpec[] = [
 delete from wm.banned_emails where user_id = any (string_to_array(:'ids', ',')::uuid[]);
 delete from auth.users where id = any (string_to_array(:'ids', ',')::uuid[])`, { ids: created.join(',') })
           }
+        },
+      },
+    ],
+  },
+  {
+    method: 'POST',
+    path: EMAIL,
+    source: 'M6c 25 (O10)',
+    confidence: 'ajouté',
+    cases: [
+      noSession('POST', EMAIL),
+      {
+        name: 'nouvelle adresse → { ok: true } ; liens à l\'actuelle et à la nouvelle (Secure email change d\'origine), adresse inchangée avant, '
+          + 'changée après les deux ; l\'ancienne refusée à la connexion, la nouvelle acceptée',
+        timeout: 60_000,
+        run: async (env) => {
+          const users: string[] = []
+          try {
+            const d = await gotrueUser(env, users)
+            const to = `${randomUUID()}@test.local`
+            // Origin : celui que le navigateur joint à tout POST (la page de /settings).
+            assert.deepEqual(await ok(await send(env, 'POST', EMAIL, d.uid, { email: to }, { origin: env.plain }), z.strictObject({ ok: z.literal(true) })),
+              { ok: true })
+            const email = () => sql(env, `select email from auth.users where id = :'u'`, { u: d.uid })
+            assert.equal(email(), d.email)
+            assert.equal((await latestMail(to)).subject, 'Confirme ta nouvelle adresse courriel')
+            for (const link of [await latestLink(to), await latestLink(d.email)]) {
+              const res = await fetch(link, { redirect: 'manual' })
+              assert.ok([302, 303].includes(res.status), `${res.status} ${link}`)
+              // Retour sur /settings (emailRedirectTo), qui relit l'adresse : pas l'accueil de SITE_URL.
+              assert.ok(res.headers.get('location')?.startsWith(`${env.plain}/settings`), `${res.headers.get('location')}`)
+            }
+            assert.equal(email(), to)
+            assert.equal((await login(env.backend.supabaseUrl, d.email, d.password)).status, 400)
+            assert.equal((await login(env.backend.supabaseUrl, to, d.password)).status, 200)
+          } finally {
+            dropUsers(env, users)
+          }
+        },
+      },
+      {
+        name: 'adresse invalide → 400 ; adresse d\'un autre compte → 422 « Cette adresse courriel est déjà utilisée. » (GoTrue email_exists) ; '
+          + 'la sienne → 400, non comptée',
+        timeout: 60_000,
+        run: async (env) => {
+          const users: string[] = []
+          try {
+            const [d, other] = [await gotrueUser(env, users), await gotrueUser(env, users)]
+            await refused(await send(env, 'POST', EMAIL, d.uid, { email: 'pas-une-adresse' }), 400, 'Adresse courriel invalide', 'invalid_request')
+            await refused(await send(env, 'POST', EMAIL, d.uid, { email: other.email }), 422, 'Cette adresse courriel est déjà utilisée.')
+            // L'adresse actuelle (casse comprise) : GoTrue n'enverrait rien ; refusée avant le débit.
+            await refused(await send(env, 'POST', EMAIL, d.uid, { email: d.email.toUpperCase() }), 400, 'C\'est déjà ton adresse courriel.',
+              'invalid_request')
+            assert.equal(sql(env, `select count(*) from wm.rate_events where user_id = :'u'`, { u: d.uid }), '1')
+          } finally {
+            dropUsers(env, users)
+          }
+        },
+      },
+      {
+        name: 'débit : 3 demandes dans l\'heure (rate_limits.email_change) → la 4e en 429, Retry-After, rien demandé à GoTrue',
+        run: async (env) => {
+          const { uid } = makeUser(db(env))
+          spent(env, uid, 'email_change', 3)
+          const res = await send(env, 'POST', EMAIL, uid, { email: `${randomUUID()}@test.local` })
+          const after = Number(res.headers.get('retry-after'))
+          const body = await failed(res, 429)
+          // retry_after : la fin de la plus ancienne demande de la fenêtre (wm.rate_take), aussi en Retry-After.
+          assert.deepEqual([body.error, body.retry_after], ['Le site demande de ralentir', after])
+          assert.ok(after >= 3500 && after <= 3600, String(after))
+          assert.equal(sql(env, `select coalesce(email_change, '') from auth.users where id = :'u'`, { u: uid }), '')
+        },
+      },
+    ],
+  },
+  {
+    method: 'POST',
+    path: CONTACT,
+    source: 'M6c 25 (O10)',
+    confidence: 'ajouté',
+    cases: [
+      noSession('POST', CONTACT),
+      {
+        name: '{ subject, body } → 201 { ok, id }, le message dans la file ; même Idempotency-Key → même corps, un seul message',
+        run: async (env) => {
+          const { uid } = makeUser(db(env))
+          const key = idem()
+          const body = { subject: 'bug', body: 'La carte ne s\'ouvre pas.' }
+          const first = await created(await send(env, 'POST', CONTACT, uid, body, key), z.strictObject({ ok: z.literal(true), id: z.uuid() }))
+          assert.deepEqual(await created(await send(env, 'POST', CONTACT, uid, body, key), z.strictObject({ ok: z.literal(true), id: z.uuid() })), first)
+          assert.equal(sql(env, `select string_agg(subject || '|' || body, ',') from wm.contact_messages where user_id = :'u'`, { u: uid }),
+            'bug|La carte ne s\'ouvre pas.')
+        },
+      },
+      {
+        name: 'sujet inconnu → 400 « Sujet inconnu » ; texte vide → 400 « Message invalide » ; 3 demandes dans l\'heure → la 4e en 429',
+        run: async (env) => {
+          const { uid } = makeUser(db(env))
+          await refused(await send(env, 'POST', CONTACT, uid, { subject: 'autre', body: 'x' }, idem()), 400, 'Sujet inconnu', 'invalid_request')
+          await refused(await send(env, 'POST', CONTACT, uid, { subject: 'game', body: '  ' }, idem()), 400, 'Message invalide', 'invalid_request')
+          spent(env, uid, 'contact', 3)
+          const body = await failed(await send(env, 'POST', CONTACT, uid, { subject: 'game', body: 'Quatre' }, idem()), 429)
+          assert.equal(body.error, 'Le site demande de ralentir')
+          assert.equal(sql(env, `select count(*) from wm.contact_messages where user_id = :'u'`, { u: uid }), '0')
         },
       },
     ],

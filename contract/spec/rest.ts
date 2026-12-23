@@ -2,19 +2,18 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
+import { PUBLISHABLE_KEY } from '../harness.ts'
 import { accessToken, giveCards, makeUser, psql } from '../users.ts'
 import { Card, CARD_COLUMNS } from './catalog.ts'
 import { befriend } from './friends.ts'
 import { listed, seller } from './market.ts'
 import { pair, proposed } from './trades.ts'
 
-const KEY = 'sb_publishable_test'
-
 export function rest(env: ContractEnv, path: string, init: { method?: string; uid?: string; body?: unknown; headers?: Record<string, string> } = {}) {
   return fetch(`${env.backend.supabaseUrl}/rest/v1/${path}`, {
     method: init.method ?? 'GET',
     headers: {
-      apikey: KEY,
+      apikey: PUBLISHABLE_KEY,
       ...(init.uid && { authorization: `Bearer ${accessToken(env.backend, init.uid)}` }),
       'content-type': 'application/json',
       ...init.headers,

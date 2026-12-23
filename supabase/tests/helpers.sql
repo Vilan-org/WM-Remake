@@ -22,6 +22,20 @@ begin
   return v_id;
 end $$;
 
+-- Inscription en attente telle que GoTrue l'écrit (le trigger crée le profil), sans mot de passe ni courriel envoyé ; p_key : clé du
+-- formulaire, dont les métadonnées gardent l'empreinte (Task 27), null : sans empreinte.
+create or replace function tests.signup(p_username text, p_email text, p_key text default null) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v_id uuid := gen_random_uuid();
+begin
+  insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, raw_user_meta_data,
+    confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', p_email, now(), now(),
+    jsonb_strip_nulls(jsonb_build_object('username', p_username, 'age_confirmed', true, 'terms_version', 'test',
+      'release_hash', encode(sha256(convert_to(p_key, 'UTF8')), 'hex'))), '', '', '', '');
+  return v_id;
+end $$;
+
 -- Pas de security definer ci-dessous : SET ROLE y est interdit. Tout est local à la transaction.
 create or replace function tests.login(p_uid uuid) returns void language plpgsql as $$
 begin

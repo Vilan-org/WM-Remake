@@ -1,11 +1,14 @@
-import { CheckSquare } from 'lucide-react'
+import { CheckSquare, Clock } from 'lucide-react'
+import { PageOf } from '@/components/ui/Pagination'
 import { RarityChips } from '@/components/ui/RarityChips'
+import { pill } from '@/components/ui/button'
+import { control } from '@/components/ui/field'
 import type { RarityCode } from '@/lib/rarity'
 
 export type TagCount = { id: string; name: string; color: string | null; count: number }
 
 // Ordre du relevé (R§2.2) ; « Rareté » par défaut. Valeurs de `sort` de /api/my-collection.
-const SORTS = [['obtained_at', 'Date d\'ajout'], ['name', 'Nom'], ['rarity', 'Rareté'], ['atk', 'ATK'], ['def', 'DEF'], ['starred', 'Favoris']] as const
+export const SORTS = [['obtained_at', 'Date d\'ajout'], ['name', 'Nom'], ['rarity', 'Rareté'], ['atk', 'ATK'], ['def', 'DEF'], ['starred', 'Favoris']] as const
 
 type Props = {
   text: string
@@ -20,12 +23,16 @@ type Props = {
   onRarity: (rarity: RarityCode[]) => void
   selecting: boolean
   onSelecting: (on: boolean) => void
+  // « Nouvelles · n » : n lu avant la visite (null : compte inconnu, la pastille n'en montre aucun) ; pressée, vue exclusive des arrivées.
+  news: boolean
+  newsCount: string | null
+  onNews: () => void
+  // Pagination du haut en texte (J17) : « Page x sur y », rien sur une seule page.
+  pages: { page: number; total: number } | null
 }
 
-const control = 'min-h-11 rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
-
-// Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, raretés et mode sélection.
-export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting }: Props) {
+// Recherche (autofocus, R§2.2), étiquettes avec leur nombre de copies, tri, mode sélection ; puis « Nouvelles », raretés et page.
+export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed, sort, onSort, rarity, onRarity, selecting, onSelecting, news, newsCount, onNews, pages }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -57,7 +64,14 @@ export function CollectionToolbar({ text, onText, tagId, onTag, tags, tagsFailed
           Sélectionner
         </button>
       </div>
-      <RarityChips value={rarity} onChange={onRarity} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" aria-pressed={news} onClick={onNews} className={pill}>
+          <Clock aria-hidden="true" className="size-4 text-[var(--color-accent-light)]" />
+          {newsCount === null ? 'Nouvelles' : `Nouvelles · ${newsCount}`}
+        </button>
+        <RarityChips value={rarity} onChange={onRarity} />
+        {pages && pages.total > 1 && <PageOf page={pages.page} total={pages.total} />}
+      </div>
     </div>
   )
 }

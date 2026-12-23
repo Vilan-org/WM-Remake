@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 const cancelSubscriptionsFor = vi.fn()
 vi.mock('@/lib/stripe', () => ({ cancelSubscriptionsFor }))
 
-const { banDuration, applyAuthState, withAuthSync, withStripeCancel, deleteAccountCall } = await import('@/lib/admin-auth')
+const { banDuration, applyAuthState, withAuthSync, withStripeCancel, deleteAccountCall, signupReleaseCall } = await import('@/lib/admin-auth')
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const state = (s: Partial<{ deleted: boolean; forever: boolean; ban_until: string | null }> = {}) =>
@@ -170,5 +170,33 @@ describe('withStripeCancel', () => {
     expect(await withStripeCancel('admin_stripe_cancel')({})).toBe(err)
     expect(await withStripeCancel('admin_stripe_cancel')({})).toEqual({ data: { ok: true }, error: null })
     expect(cancelSubscriptionsFor).not.toHaveBeenCalled()
+  })
+})
+
+describe('signupReleaseCall', () => {
+  const args = { p_user_id: ID, p_key: 'ab'.repeat(32) }
+
+  it('libéré → deleteUser(uid, true) puis account_auth_done ; le client reçoit released et auth_pending, jamais l\'id, et rien de Stripe', async () => {
+    rpcs({ data: { released: true, user_id: ID }, error: null }, { data: { ok: true }, error: null })
+    expect(await signupReleaseCall(args)).toEqual({ data: { released: true, auth_pending: false }, error: null })
+    expect(rpc.mock.calls).toEqual([['signup_release', args], ['account_auth_done', { p_uid: ID }]])
+    expect(deleteUser).toHaveBeenCalledWith(ID, true)
+    expect(cancelSubscriptionsFor).not.toHaveBeenCalled()
+  })
+
+  it('GoTrue en erreur → auth_pending vrai, aucun account_auth_done', async () => {
+    deleteUser.mockResolvedValueOnce({ data: null, error: { status: 500 } })
+    rpcs({ data: { released: true, user_id: ID }, error: null })
+    expect((await signupReleaseCall(args)).data).toEqual({ released: true, auth_pending: true })
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('rien à libérer → { released: false }, sans GoTrue ; erreur SQL → rendue telle quelle', async () => {
+    rpcs({ data: { released: false }, error: null })
+    expect(await signupReleaseCall(args)).toEqual({ data: { released: false }, error: null })
+    const err = { data: null, error: { code: 'P0001', details: '{"status":503}' } }
+    rpcs(err)
+    expect(await signupReleaseCall(args)).toBe(err)
+    expect(deleteUser).not.toHaveBeenCalled()
   })
 })

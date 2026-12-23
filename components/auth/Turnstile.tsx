@@ -36,8 +36,13 @@ function loadTurnstile(): Promise<void> {
   return api
 }
 
-// Sans clé de site (banc, dev) : rien à afficher, jeton 'dev-bypass' (ruling R2 ; le serveur réel le refuse).
-export function Turnstile({ onToken }: { onToken: (t: string) => void }) {
+// Emplacement neutre de la vérification humaine (M .verif-slot) : le service y dessine son contrôle. Sans rôle de statut : un second
+// role=status rendrait ambigus ceux des formulaires d'accès (e2e/auth.spec.ts).
+export const verifSlot = 'flex flex-wrap items-center gap-3 rounded-[14px] border border-dashed border-[var(--color-foreground)]/40 p-3.5'
+
+// Sans clé de site (banc, dev) : rien à afficher, jeton 'dev-bypass' (ruling R2 ; le serveur réel le refuse). framed : dans son
+// emplacement (formulaires d'accès) ; HumanCheck pose le sien autour.
+export function Turnstile({ onToken, framed }: { onToken: (t: string) => void; framed?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const widget = useRef<string | null>(null)
   // Dernier onToken sans relancer l'effet : un rappel en ligne ne doit pas recréer le widget.
@@ -87,7 +92,7 @@ export function Turnstile({ onToken }: { onToken: (t: string) => void }) {
   if (!SITE_KEY) return null
   return (
     <>
-      <div ref={box} />
+      <div ref={box} className={framed ? verifSlot : undefined} />
       {failed && <FormError>La vérification anti-bot n&apos;a pas pu se charger, recharge la page.</FormError>}
     </>
   )
@@ -99,7 +104,7 @@ export function useCaptcha() {
   const [round, setRound] = useState(0)
   return {
     token,
-    widget: <Turnstile key={round} onToken={setToken} />,
+    widget: <Turnstile key={round} onToken={setToken} framed />,
     take(): string {
       setToken('')
       setRound((r) => r + 1)

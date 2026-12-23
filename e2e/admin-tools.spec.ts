@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { cookieFor, expect, makeGuild, makePlayer, makeStaff, routeOnce, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Espace admin (Task 16) : joueurs et sanctions, signalements, images, messages privés. Chaque test crée ses joueurs, son staff, ses cartes
 // et ses lignes, supprimés dans un finally (les sanctions, signalements et signalements d'image suivent les profils en cascade ; l'audit, par son staff).
-const MIN_TARGET = 44 - 0.01
 const REASON = 'Motif de test'
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const wipe = (...ids: string[]) => {
@@ -37,7 +36,7 @@ async function openUser(page: Page, uid: string) {
 }
 const row = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
 
-test('joueurs : recherche, fiche, sanction « Restriction » (refus 403 dit, puis posée), levée', async ({ page }) => {
+test('joueurs : recherche, fiche, sanction « Restriction » (refus 403 dit, réponse perdue dite, puis posée une fois), levée', async ({ page }) => {
   const staff = await asStaff(page)
   const a = target()
   try {
@@ -77,6 +76,13 @@ test('joueurs : recherche, fiche, sanction « Restriction » (refus 403 dit, pui
     await routeOnce(page, '**/api/admin/users/*/sanctions', (r) => r.fulfill({ status: 403, json: { error: 'Action réservée aux administrateurs', message: 'Action réservée aux administrateurs' } }))
     await go.click()
     await expect(dialog(page).getByRole('alert')).toHaveText('Action réservée aux administrateurs')
+    // Réponse perdue : l'issue incertaine ; la relance ne pose pas une seconde sanction (comptée plus bas).
+    await routeOnce(page, '**/api/admin/users/*/sanctions', async (r) => {
+      await r.fetch()
+      await r.fulfill({ status: 500 })
+    })
+    await go.click()
+    await expect(dialog(page).getByRole('alert')).toHaveText('L\'action n\'a pas été confirmée : elle a peut-être eu lieu.')
     await go.click()
     await expect(page.getByRole('status').filter({ hasText: 'Sanction enregistrée.' })).toBeVisible()
     await expect(dialog(page)).toHaveCount(0)
@@ -276,7 +282,7 @@ test('lectures en échec : joueurs (recherche et fiche), signalements, images �
   const staff = await asStaff(page)
   const a = target()
   try {
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    for (const [label, reply] of FAILS) {
       await page.goto('/admin/users')
       await routeOnce(page, '**/api/admin/users*', (r) => r.fulfill(reply))
       await page.getByRole('searchbox', { name: 'Rechercher un joueur' }).fill('zq')
@@ -316,23 +322,19 @@ test('360 px : aucun défilement horizontal (message de 2 000 caractères sans e
     say(a.uid, c.uid, 'm'.repeat(2000))
     sql(`insert into wm.sanctions (user_id, kind, reason, ends_at) values (:'a', 'restriction', :'r', now() + interval '1 day')`, { a: a.uid, r: 'y'.repeat(100) })
     await page.setViewportSize({ width: 360, height: 740 })
-    const fits = async () => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    }
     await openUser(page, a.uid)
     await expect(page.getByRole('table')).toBeVisible()
-    await fits()
+    await noSideScroll(page)
     await page.goto('/admin/reports')
     await page.locator('main [data-ready]').waitFor()
     const line = row(page, `${c.username} a signalé ${a.username}`)
-    await fits()
+    await noSideScroll(page)
     for (const b of await line.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
     await line.getByRole('button', { name: 'Lire les messages' }).click()
     await fillReason(dialog(page))
     await dialog(page).getByRole('button', { name: 'Lire les messages' }).click()
     await expect(dialog(page).getByRole('log')).toContainText('m'.repeat(50))
-    await fits()
+    await noSideScroll(page)
     expect(await dialog(page).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
     for (const b of await dialog(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
   } finally {
@@ -418,7 +420,7 @@ select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
     await dialog(page).getByRole('button', { name: 'Retirer la carte' }).click()
     await expect(toastOf(page, 'Carte retirée : 1 vente annulée, 0 échange annulé.')).toBeVisible()
     await expect(dialog(page)).toHaveCount(0)
-    await expect(page.getByText(new RegExp(`^Retirée le .* : ${REASON}$`))).toBeVisible()
+    await expect(page.getByText(new RegExp(`^Retirée le .*\\s: ${REASON}$`))).toBeVisible()
     await expect(name).toBeFocused()
     const table = page.getByRole('table', { name: 'Cartes retirées' })
     await expect(table.getByRole('row').filter({ hasText: title })).toContainText(REASON)
@@ -563,7 +565,7 @@ test('lectures en échec : cartes (fiche), cartes retirées, guildes (recherche 
   try {
     card = newCard(title)
     gid = makeGuild(lead, [], name)
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    for (const [label, reply] of FAILS) {
       await routeOnce(page, '**/api/admin/removals*', (r) => r.fulfill(reply))
       await page.goto('/admin/cards')
       await expect(page.getByText('Les cartes retirées n\'ont pas pu être chargées.'), label).toBeVisible()
@@ -610,27 +612,23 @@ test('360 px : aucun défilement horizontal (nom de guilde de 40 caractères san
     sql(`insert into wm.card_removals (card_id, reason) values (:'c', :'r')`, { c: card, r: 'y'.repeat(100) })
     sql(`insert into public.guild_chat_messages (guild_id, user_id, content) values (:'g', :'u', :'m')`, { g: gid, u: lead.uid, m: 'm'.repeat(900) })
     await page.setViewportSize({ width: 360, height: 740 })
-    const fits = async () => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-    }
     const targets = async (scope: Locator) => {
       for (const b of await scope.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
     }
     await page.goto(`/admin/guilds?guild=${gid}`)
     await expect(page.getByRole('heading', { name })).toBeVisible()
-    await fits()
+    await noSideScroll(page)
     await targets(page.locator('main'))
     await page.getByRole('button', { name: 'Dissoudre la guilde' }).click()
     await expect(dialog(page)).toBeVisible()
-    await fits()
+    await noSideScroll(page)
     expect(await dialog(page).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
     await targets(dialog(page))
     await page.keyboard.press('Escape')
     await page.goto(`/admin/cards?card=${card}`)
     await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible()
     await expect(page.getByRole('table', { name: 'Cartes retirées' })).toBeVisible()
-    await fits()
+    await noSideScroll(page)
     await targets(page.locator('main'))
   } finally {
     dropCard(card)

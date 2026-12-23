@@ -1,15 +1,16 @@
 'use client'
 
 import { Bell as BellIcon } from 'lucide-react'
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { NotificationPanel } from '@/components/shell/NotificationPanel'
 import { unreadStore } from '@/lib/notifications'
 
 // `aria-label="Notifications"` est un sélecteur d'extension (R§6.8) : nom figé, le compte passe par aria-describedby (M4-13).
-export function BellButton({ unread, onClick, describedBy }: { unread: number; onClick: () => void; describedBy: string }) {
+// anchor : le span, ancre du panneau des notifications au bureau.
+export function BellButton({ unread, onClick, describedBy, anchor }: { unread: number; onClick: () => void; describedBy: string; anchor?: Ref<HTMLSpanElement> }) {
   // Badge à côté du bouton, pas dedans : un chiffre visible absent du nom figé ferait lever label-content-name-mismatch (WCAG 2.5.3).
   return (
-    <span className="relative inline-flex">
+    <span ref={anchor} className="relative inline-flex">
       <button
         type="button"
         aria-label="Notifications"
@@ -36,12 +37,13 @@ export function Bell() {
   // Rendu serveur : 0, sans abonnement ni client Supabase (P14).
   const unread = useSyncExternalStore(store.subscribe, store.get, () => 0)
   const id = useId()
+  const anchor = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   return (
     <>
-      <BellButton unread={unread} onClick={() => setOpen(true)} describedBy={id} />
+      <BellButton unread={unread} onClick={() => setOpen(true)} describedBy={id} anchor={anchor} />
       <span id={id} className="sr-only">{said(unread)}</span>
-      {open && <NotificationPanel onClose={() => setOpen(false)} />}
+      {open && <NotificationPanel onClose={() => setOpen(false)} anchor={anchor} />}
     </>
   )
 }

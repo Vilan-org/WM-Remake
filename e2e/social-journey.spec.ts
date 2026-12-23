@@ -1,10 +1,9 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, sql, test } from './fixtures'
+import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, press, sql, test, toasts } from './fixtures'
 
 // Sélecteurs repris de trade-journey.spec.ts, profile.spec.ts et dms.spec.ts.
 const section = (page: Page, title: string) =>
   page.locator('main section').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 // Une page quittée reste dans le DOM, masquée (Activity) : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
 const badge = (page: Page) => page.locator('button[aria-label="Notifications"] + span')
@@ -20,11 +19,7 @@ const cardOf = (copy: string, col: 'wikipedia_title' | 'image_url') =>
   sql(`select c.${col} from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 const isMarkRead = (method: string, url: string) => method === 'PATCH' && new URL(url).pathname === '/rest/v1/chat_messages'
 
-// Clavier seul : focus, puis Entrée, ou tout sélectionner et saisir.
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
+// Clavier seul : tout sélectionner et saisir.
 async function typeIn(target: Locator, text: string) {
   await target.focus()
   await target.press('ControlOrMeta+A')
@@ -47,6 +42,10 @@ test('parcours M4b au clavier : profil → amitié → message → réponse lue 
     const i = imageCopy(a)
     const [z] = giveCopies(a, 'C', 1)
     const [I, Z] = [i, z].map((copy) => cardOf(copy, 'wikipedia_title'))
+    // Succès vérifiés à l'instant : la vérification de la coquille (une par 5 min) n'ajoute aucun « Succès atteint » (O7, Task 23) aux comptes
+    // de la cloche que ce parcours lit.
+    sql(`insert into wm.user_state (user_id, achievements_checked_at) values (:'a', now()), (:'b', now())
+on conflict (user_id) do update set achievements_checked_at = excluded.achievements_checked_at`, { a: a.uid, b: b.uid })
     for (const u of [a, b]) {
       const ctx = await browser.newContext()
       contexts.push(ctx)
@@ -61,9 +60,10 @@ test('parcours M4b au clavier : profil → amitié → message → réponse lue 
     await expect(toasts(ap)).toContainText(`Demande envoyée à ${b.username}.`)
     await expect(ap.getByText('Demande envoyée', { exact: true })).toBeFocused()
 
-    // 3. B accepte.
+    // 3. B accepte, sous l'onglet « Demandes ».
     await bp.goto('/friends')
     await ready(bp)
+    await press(bp.getByRole('tab', { name: /^Demandes/ }))
     const received = section(bp, 'Demandes reçues')
     await press(received.getByRole('listitem').filter({ hasText: a.username }).getByRole('button', { name: 'Accepter', exact: true }))
     await expect(toasts(bp)).toContainText(`${a.username} fait maintenant partie de tes amis.`)
@@ -117,19 +117,24 @@ where sender_id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: uids.join
     await bp.goto('/pulls')
     await expect(badge(bp)).toHaveText('1')
 
-    // 7. A : avatar I, puis Z à l'emplacement 1 de la vitrine.
-    await ap.goto('/profile')
-    await ready(ap)
-    await press(region(ap, 'Avatar').getByRole('button', { name: 'Changer l\'avatar', exact: true }))
+    // 7. A : avatar I dans /settings (E11), puis Z à l'emplacement 1 de la vitrine, par la modale « Ma vitrine » de /profile.
+    await ap.goto('/settings')
+    await press(region(ap, 'Profil').getByRole('button', { name: 'Changer l\'avatar', exact: true }))
     const avatars = ap.getByRole('dialog', { name: 'Choisir ton avatar' })
     await press(avatars.getByRole('button', { name: I, exact: true }))
     await expect(toasts(ap)).toContainText('Avatar changé.')
     await expect(avatars).toHaveCount(0)
-    await press(ap.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1', exact: true }))
-    const cards = ap.getByRole('dialog', { name: 'Choisir une carte pour la vitrine' })
+    await ap.goto('/profile')
+    await ready(ap)
+    await press(ap.getByRole('button', { name: 'Modifier la vitrine', exact: true }))
+    const cards = ap.getByRole('dialog', { name: 'Ma vitrine' })
+    // Premier emplacement libre choisi d'emblée.
+    await expect(cards.getByRole('button', { name: 'Emplacement 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await press(cards.getByRole('button', { name: Z, exact: true }))
+    await press(cards.getByRole('button', { name: 'Enregistrer la vitrine', exact: true }))
     await expect(toasts(ap)).toContainText('Vitrine mise à jour.')
     await expect(cards).toHaveCount(0)
+    await expect(region(ap, 'Vitrine (1/4)').getByText(Z, { exact: true })).toBeVisible()
 
     // 8. B voit l'avatar et la vitrine de A, et ses actions d'ami.
     await bp.goto(profileOf(a.username))

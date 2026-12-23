@@ -76,8 +76,8 @@ do $$ begin
     = array['stripe_apply:t:v:{"search_path=\"\""}', 'stripe_uid:t:s:{"search_path=\"\""}'], 'réglages des fonctions';
 end $$;
 
--- Rejeu de 2250, 2260 et 2240 suivi de 2320 (M5b-18), puis 2320 une seconde fois : les trois fonctions redéfinies retrouvent le corps de
--- 2320 ; réglages des six fonctions de 2320.
+-- Rejeu de 2250, 2260 et 2240 suivi de 2320 (M5b-18), puis 2320 une seconde fois : staff_dashboard retrouve le corps de 2320 ;
+-- réglages des six fonctions de 2320.
 create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
   where pronamespace = 'wm'::regnamespace and proname in ('check_invariants', 'account_export', 'staff_dashboard');
 \ir ../migrations/2250_wm_account_delete.sql
@@ -85,6 +85,18 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2240_wm_guild_moderation.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+-- Rejeu de 2400 après ceux de 2300 (M5b-18) : shop_state retrouve sa clé nav ; puis 2410 : nav_state retrouve counts.collection ; puis
+-- 2420 : shop_state retrouve rules.antisnipe, check_invariants et account_export leur corps de 2420 (pack_log).
+\ir ../migrations/2400_wm_nav.sql
+\ir ../migrations/2410_wm_collection.sql
+\ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit account_export (statistiques par membre) et guild_score_add (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -103,7 +115,7 @@ do $$ declare bad text; begin
   select string_agg(v.t, ', ') into bad from (values
     ('stripe_events', 'id text NO , type text NO , created timestamptz NO , livemode bool NO , outcome text NO ''applied''::text, received_at timestamptz NO now()'),
     ('stripe_customers', 'customer_id text NO , user_id uuid NO , created_at timestamptz NO now()'),
-    ('subscriptions', 'id text NO , user_id uuid NO , customer_id text NO , status text NO , price_id text YES , current_period_end timestamptz YES , cancel_at_period_end bool NO false, cancel_at timestamptz YES , canceled_at timestamptz YES , latest_invoice_status text YES , latest_invoice_at timestamptz YES , event_created timestamptz NO , updated_at timestamptz NO now()'),
+    ('subscriptions', 'id text NO , user_id uuid NO , customer_id text NO , status text NO , price_id text YES , current_period_end timestamptz YES , cancel_at_period_end bool NO false, cancel_at timestamptz YES , canceled_at timestamptz YES , latest_invoice_status text YES , latest_invoice_at timestamptz YES , event_created timestamptz NO , updated_at timestamptz NO now(), started_at timestamptz YES now()'),
     ('purchases', 'session_id text NO , user_id uuid NO , item text NO , amount int4 NO , currency text NO , consent text YES , wb int4 NO 0, created_at timestamptz NO now()'),
     ('stripe_disputes', 'id text NO , charge_id text YES , amount int4 NO , currency text NO , reason text YES , status text NO , created_at timestamptz NO , event_created timestamptz NO , updated_at timestamptz NO now()')) v (t, cols)
   where v.cols is distinct from (select string_agg(format('%s %s %s %s', column_name, udt_name, is_nullable, coalesce(column_default, '')), ', '
@@ -180,10 +192,10 @@ end $$;
 do $$ declare u uuid := tests.make_user('StrShop', 120); o uuid := tests.make_user('StrShopO'); d uuid := tests.make_user('StrShopD');
   r jsonb; begin
   r := wm.shop_state(u);
-  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['maintenance', 'me', 'purchase', 'rules'], 'clés';
+  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['maintenance', 'me', 'nav', 'purchase', 'rules'], 'clés';
   assert r -> 'rules' = '{"pack_size": 5, "pack_period_s": {"free": 600, "pro": 180}, "pro_daily_size": 15,
     "max_concurrent_auctions": {"free": 5, "pro": 10}, "battle_quota": {"free": 3, "pro": 10}, "sales_detail_days": 30,
-    "wb_2500": 2500}'::jsonb, r -> 'rules';
+    "wb_2500": 2500, "antisnipe": {"window_s": 10, "extend_s": 60}}'::jsonb, r -> 'rules';
   assert r -> 'me' = jsonb_build_object('balance', 120, 'is_pro', false, 'is_vip', false,
     'pack_cap', (select pack_cap from public.profiles where id = u), 'has_customer', false, 'subscription', null), r -> 'me';
   assert r -> 'purchase' = 'null' and r -> 'maintenance' = 'false', r::text;
@@ -199,7 +211,7 @@ do $$ declare u uuid := tests.make_user('StrShop', 120); o uuid := tests.make_us
   insert into wm.stripe_customers (customer_id, user_id) values ('cus_bench_shop', u);
   r := wm.shop_state(u) -> 'me';
   assert r -> 'subscription' = jsonb_build_object('status', 'active', 'current_period_end', now() + interval '30 days',
-    'cancel_at_period_end', true, 'cancel_at', now() + interval '30 days'), r::text;
+    'cancel_at_period_end', true, 'cancel_at', now() + interval '30 days', 'started_at', now()), r::text;  -- started_at : 2490 (O10)
   assert r -> 'has_customer' = 'true' and r -> 'is_pro' = 'true', r::text;
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k)
     = array['balance', 'has_customer', 'is_pro', 'is_vip', 'pack_cap', 'subscription'], 'clés de me';
@@ -296,14 +308,14 @@ do $$ declare u uuid := tests.make_user('StrPo'); d uuid := tests.make_user('Str
     = '{"status":401,"code":"unauthorized","error":"Session expirée, reconnecte-toi.","message":"Session expirée, reconnecte-toi."}', 'profil absent';
 end $$;
 
--- grace_status (C6) : dotations non réclamées, taille de la plus ancienne (celle que claim_grace prend).
+-- grace_status (C6) : dotations non réclamées, taille et motif (reason, 2440) de la plus ancienne (celle que claim_grace prend).
 do $$ declare u uuid := tests.make_user('StrGrace'); begin
-  assert wm.grace_status(u) = '{"available": 0, "size": null}', 'aucune';
+  assert wm.grace_status(u) = '{"available": 0, "size": null, "reason": null}', 'aucune';
   insert into wm.grace_grants (user_id, size) values (u, 7);
   insert into wm.grace_grants (user_id, size) values (u, 5);
-  assert wm.grace_status(u) = '{"available": 2, "size": 7}', 'deux';
+  assert wm.grace_status(u) = '{"available": 2, "size": 7, "reason": null}', 'deux';
   update wm.grace_grants set claimed_at = now() where id = (select min(id) from wm.grace_grants where user_id = u);
-  assert wm.grace_status(u) = '{"available": 1, "size": 5}', 'une réclamée';
+  assert wm.grace_status(u) = '{"available": 1, "size": 5, "reason": null}', 'une réclamée';
 end $$;
 
 -- S:75 (VIP = Pro) : un VIP sans is_pro a le paquet Pro du jour, la régénération Pro et la limite Pro des ventes (dette S:247).
@@ -394,7 +406,7 @@ do $$ declare a uuid := tests.make_user('StrOnA'); b uuid := tests.make_user('St
   assert (select to_jsonb(s) - 'updated_at' from wm.subscriptions s where id = 'sub_bench_p1') = jsonb_build_object('id', 'sub_bench_p1',
     'user_id', a, 'customer_id', pg_temp.cus(a), 'status', 'active', 'price_id', 'price_test_bench_pro', 'current_period_end',
     to_timestamp(P), 'cancel_at_period_end', false, 'cancel_at', null, 'canceled_at', null, 'latest_invoice_status', null,
-    'latest_invoice_at', null, 'event_created', to_timestamp(T)), 'ligne subscriptions';
+    'latest_invoice_at', null, 'event_created', to_timestamp(T), 'started_at', now()), 'ligne subscriptions';  -- started_at : défaut de 2490
   assert (select user_id from wm.stripe_customers where customer_id = pg_temp.cus(a)) = a, 'lien Customer posé';
   -- Le Checkout arrive ensuite : achat, Pro gardé, aucune notification de plus.
   assert pg_temp.ap(pg_temp.ev('evt_bench_p1b', 'checkout.session.completed', T + 1, pg_temp.cs('cs_test_bench_p1', a, 'subscription')))
@@ -775,7 +787,7 @@ do $$ declare a uuid := tests.make_user('StrExp'); b uuid := tests.make_user('St
   assert x -> 'stripe_customer_id' = to_jsonb(pg_temp.cus(a)), 'stripe_customer_id';
   assert x -> 'subscriptions' = jsonb_build_array(jsonb_build_object('id', 'sub_bench_e3', 'status', 'active',
     'current_period_end', to_timestamp(P), 'cancel_at_period_end', true, 'cancel_at', to_timestamp(P), 'canceled_at', null,
-    'latest_invoice_status', null, 'updated_at', now())), x -> 'subscriptions';
+    'latest_invoice_status', null, 'updated_at', now(), 'started_at', now())), x -> 'subscriptions';  -- started_at : 2490 (O10)
   assert x -> 'purchases' = jsonb_build_array(
     jsonb_build_object('session_id', 'cs_test_bench_e1', 'item', 'wb_2500', 'amount', 499, 'currency', 'cad', 'consent', 'accepted',
       'wb', 2500, 'created_at', now()),
@@ -809,8 +821,8 @@ do $$ declare st uuid := tests.make_user('StrDashM'); dl uuid := tests.make_user
     = 'applied', 'achat sur pierre tombale';
   r := wm.staff_dashboard(st);
   assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['active_sanctions', 'auth_pending', 'auto_hidden_cards',
-    'health', 'image_reports', 'open_reports', 'purchases_on_deleted', 'purchases_on_deleted_list', 'removed_cards', 'stripe_disputes',
-    'stripe_disputes_open', 'stripe_pending', 'stripe_pending_users'], 'clés';
+    'contact_messages', 'contact_open', 'health', 'image_reports', 'open_reports', 'purchases_on_deleted', 'purchases_on_deleted_list',
+    'removed_cards', 'stripe_disputes', 'stripe_disputes_open', 'stripe_pending', 'stripe_pending_users'], 'clés';  -- contact_* : 2490
   assert jsonb_build_object('stripe_disputes_open', (r ->> 'stripe_disputes_open')::int - (r0 ->> 'stripe_disputes_open')::int,
     'stripe_pending', (r ->> 'stripe_pending')::int - (r0 ->> 'stripe_pending')::int,
     'purchases_on_deleted', (r ->> 'purchases_on_deleted')::int - (r0 ->> 'purchases_on_deleted')::int)
@@ -827,23 +839,23 @@ do $$ declare st uuid := tests.make_user('StrDashM'); dl uuid := tests.make_user
   assert (select count(*) from jsonb_array_elements(r -> 'purchases_on_deleted_list') e where e ->> 'session_id' = 'cs_test_bench_dash') = 1
     and not exists (select from jsonb_array_elements(r -> 'purchases_on_deleted_list') e where e ->> 'session_id' = 'cs_test_bench_dash_old'),
     'achat d''avant la suppression listé';
-  -- 21 litiges ouverts dans le futur : les 20 plus récents, du plus récent au plus ancien.
+  -- 21 litiges ouverts dans le futur (1 h : now() est figé, la transaction peut durer) : les 20 plus récents, du plus récent au plus ancien.
   insert into wm.stripe_disputes (id, amount, currency, status, created_at, event_created)
-  select 'dp_bench_many_' || lpad(i::text, 2, '0'), 1, 'cad', 'needs_response', now() + make_interval(secs => i), now()
+  select 'dp_bench_many_' || lpad(i::text, 2, '0'), 1, 'cad', 'needs_response', now() + make_interval(hours => 1, secs => i), now()
   from generate_series(1, 21) i;
   assert (select array_agg(e ->> 'id') from jsonb_array_elements(wm.staff_dashboard(st) -> 'stripe_disputes') e)
     = (select array_agg('dp_bench_many_' || lpad(i::text, 2, '0') order by i desc) from generate_series(2, 21) i), 'les 20 litiges les plus récents';
   -- 21 achats dans le futur sur une pierre tombale (pro_monthly, wb 0 : aucune ligne de grand livre attendue) : les 20 plus récents.
   insert into wm.deleted_accounts (user_id) values (dm);
   insert into wm.purchases (session_id, user_id, item, amount, currency, wb, created_at)
-  select 'cs_test_bench_many_' || lpad(i::text, 2, '0'), dm, 'pro_monthly', 999, 'cad', 0, now() + make_interval(secs => i)
+  select 'cs_test_bench_many_' || lpad(i::text, 2, '0'), dm, 'pro_monthly', 999, 'cad', 0, now() + make_interval(hours => 1, secs => i)
   from generate_series(1, 21) i;
   r := wm.staff_dashboard(st);
   assert (r ->> 'purchases_on_deleted')::int - (r0 ->> 'purchases_on_deleted')::int = 22, 'compte non plafonné';
   assert (select array_agg(e ->> 'session_id') from jsonb_array_elements(r -> 'purchases_on_deleted_list') e)
     = (select array_agg('cs_test_bench_many_' || lpad(i::text, 2, '0') order by i desc) from generate_series(2, 21) i), 'les 20 achats les plus récents';
   assert r -> 'purchases_on_deleted_list' -> 0 = jsonb_build_object('session_id', 'cs_test_bench_many_21', 'user_id', dm, 'item', 'pro_monthly',
-    'amount', 999, 'currency', 'cad', 'created_at', now() + interval '21 seconds'), 'forme d''un achat listé';
+    'amount', 999, 'currency', 'cad', 'created_at', now() + interval '1 hour 21 seconds'), 'forme d''un achat listé';
   -- Résiliations en attente : la plus ancienne d'abord ; admin.page plafonne la liste, pas le compte.
   update public.profiles set is_pro = true where id = d0;
   perform pg_temp.sub('sub_bench_dash_0', d0, 'active');

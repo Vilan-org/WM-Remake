@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makeStaff, sql, test } from './fixtures'
+import { latestOtp } from '../contract/mail.ts'
+import {
+  balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
+  makePrivate, makeStaff, noSideScroll, signUp, sql, test,
+} from './fixtures'
 import { stubPush } from './push-stub'
 
 type Known = { rule: string; selector: string }
@@ -30,6 +34,8 @@ const TAG_OPTION: Known = { rule: 'nested-interactive', selector: '[role=listbox
 
 // Contenu rendu après l'hydratation (sessionStorage, session lue par le client) : attendu avant l'analyse.
 const READY: Record<string, string> = {
+  // Accueil : cartes du catalogue lues (ou l'échec), tapis rendu (Task 17).
+  '/': 'main [data-ready]',
   '/reset-password': 'main [role=alert]', '/verify-email': '#signup-otp-code', '/pulls': '[data-stock-bar]',
   '/collection': 'main a[href="/pulls"]', '/global-collection': 'main nav[aria-label="Pagination"]',
   // Les lectures de /settings finies : pseudo, préférences, abonnement et notifications push (avec le renvoi de l'abonnement de l'appareil).
@@ -64,18 +70,55 @@ const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnim
   .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
   .map((a) => a.finished.catch(() => null))))
 
-for (const path of ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits',
-  'http://127.0.0.1:3101/gate', '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
+const PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits',
+  'http://127.0.0.1:3101/gate']
+
+// Page publique ouverte sans session, prête (READY) ; /verify-email lit l'adresse posée par /login (compte non confirmé) dans
+// sessionStorage, jamais dans l'URL.
+async function openPublic(page: Page, path: string) {
+  if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
+  await page.goto(path)
+  if (READY[path]) await page.locator(READY[path]).waitFor()
+}
+
+for (const path of [...PUBLIC, '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
   test(`axe ${path}`, async ({ page, login }) => {
-    if (['/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard'].includes(path)) await login()
-    // Adresse posée par /login (compte non confirmé) dans sessionStorage, jamais dans l'URL.
-    if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
-    await page.goto(path)
-    if (READY[path]) await page.locator(READY[path]).waitFor()
+    if (!PUBLIC.includes(path)) await login()
+    await openPublic(page, path)
     await settled(page)
     await expectNoSeriousViolations(page)
   })
 }
+
+// Pages publiques et 404 au téléphone (Task 17, règle 13) : axe à 360 px, où l'échelle des raretés de l'accueil défile (région
+// joignable au clavier), et aucun défilement horizontal.
+for (const path of [...PUBLIC, '/page-introuvable']) {
+  test(`axe ${path} à 360 px, sans défilement horizontal`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await openPublic(page, path)
+    await expectNoSeriousViolations(page)
+    await noSideScroll(page)
+  })
+}
+
+// Suites de la confirmation d'une adresse (Task 27b) : « Adresse confirmée » avec ses deux avis, puis le choix du mot de passe.
+test('axe après la confirmation d\'une adresse, à 360 px : « Adresse confirmée », puis /reset-password?confirmed', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const { email } = await signUp(page)
+  await confirmedAs(page, longUsername())
+  await page.route('**/api/settings/username', (r) => r.fulfill({ status: 409, json: { code: 'username_taken', error: 'Ce pseudo est déjà pris' } }))
+  await cutPassword(page)
+  await enterCode(page, await latestOtp(email), '/signup')
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(2)
+  await expectNoSeriousViolations(page)
+  await noSideScroll(page)
+  await page.getByRole('link', { name: 'Choisir mon mot de passe' }).click()
+  await expect(page).toHaveURL('/reset-password?confirmed')
+  await page.reload() // la page quittée, gardée par Activity, a aussi un main
+  await expect(page.getByLabel('Nouveau mot de passe')).toBeVisible()
+  await expectNoSeriousViolations(page)
+  await noSideScroll(page)
+})
 
 for (const path of ['/admin', '/admin/audit']) {
   test(`axe ${path} (staff)`, async ({ page, context, baseURL }) => {
@@ -183,12 +226,22 @@ test('axe /admin/guilds (staff) : fiche ouverte', async ({ page, context, baseUR
   }
 })
 
-test('axe /pulls mobile, feuille « Plus » ouverte', async ({ page, login }) => {
-  await login(); await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/pulls')
-  await page.getByRole('button', { name: 'Plus' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expectNoSeriousViolations(page)
+test('axe /pulls mobile, menu d\'avatar ouvert (compteurs Succès, Amis et Messages, pastille)', async ({ page, login }) => {
+  const me = await login(); await page.setViewportSize({ width: 390, height: 844 })
+  const bob = makePlayer()
+  try {
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'u', md5('wm-ach:first_c')::uuid);
+insert into public.friendships (requester_id, addressee_id) values (:'b', :'u');
+insert into public.chat_messages (sender_id, recipient_id, content) values (:'b', :'u', 'bonjour')`, { u: me.uid, b: bob.uid })
+    await page.goto('/pulls')
+    const menu = page.getByRole('button', { name: 'Menu' })
+    await expect(menu).toHaveAccessibleDescription('1 succès à réclamer, 1 message non lu, 1 demande d\'ami reçue')
+    await menu.click()
+    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id = any(array[:'u', :'b']::uuid[])`, { u: me.uid, b: bob.uid })
+  }
 })
 
 test('axe /pulls, panneau des notifications ouvert (3 notifications, dont une lue)', async ({ page, login }) => {
@@ -207,11 +260,45 @@ from generate_series(1, 3) i`, { uid })
   }
 })
 
+test('axe /pulls, « Ton dernier paquet » (vignettes, « Nouvelle », bilan, lien) — Task 18', async ({ page, login }) => {
+  const { uid } = await login()
+  try {
+    sql(`select wm.draw_cards(:'uid', 5)`, { uid })
+    await page.goto('/pulls')
+    await page.locator('section[data-ready]').filter({ hasText: 'Ton dernier paquet' }).waitFor()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id = :'uid'`, { uid })
+  }
+})
+
+test.describe(() => {
+  // Jour des progressions posées ici : celui du navigateur, quelle que soit l'heure du banc.
+  test.use({ timezoneId: 'Europe/Paris' })
+  test('axe /pulls, « Objectifs du jour » (à réclamer, réclamé, en cours, bonus) — Task 20', async ({ page, login }) => {
+    const { uid } = await login()
+    try {
+      sql(`insert into wm.quest_progress (user_id, day, quest_id, progress) select :'uid', (now() at time zone 'Europe/Paris')::date, q, 1
+        from unnest(array['open', 'sr', 'win']) q; select wm.quest_claim(:'uid', 'sr', 'Europe/Paris')`, { uid })
+      await page.goto('/pulls')
+      const p = page.getByRole('region', { name: 'Objectifs du jour' })
+      await expect(p).toHaveAttribute('data-ready', '')
+      // Les trois états sont rendus : à réclamer (ligne émeraude et « Réclamer »), réclamé, en cours.
+      await expect(p.getByRole('button', { name: 'Réclamer 30 wikibidous' })).toBeVisible()
+      await expect(p.getByText('Réclamé', { exact: true })).toBeVisible()
+      await expect(p.getByRole('listitem').filter({ hasText: 'Ouvre 3 paquets' })).toContainText('1 / 3')
+      await expectNoSeriousViolations(page)
+    } finally {
+      sql(`delete from auth.users where id = :'uid'`, { uid })
+    }
+  })
+})
+
 test('axe /pulls, boutique ouverte (offre Pro et paquet de wikibidous)', async ({ page, login }) => {
   const { uid } = await login({ balance: 120 })
   try {
     await page.goto('/pulls')
-    await page.locator('header button[title="Ouvrir la boutique"]').click()
+    await balance(page).click()
     await expect(page.getByRole('dialog', { name: 'Boutique' }).getByRole('button', { name: /^Acheter/ })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
@@ -231,7 +318,7 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
       await r.fulfill({ response: res, json: { ...(await res.json()), maintenance: true } })
     })
     await page.goto('/pulls')
-    await page.locator('header button[title="Ouvrir la boutique"]').click()
+    await balance(page).click()
     const dialog = page.getByRole('dialog', { name: 'Boutique' })
     await expect(dialog.getByText('Tu es membre Pro.')).toBeVisible()
     await expect(dialog.getByRole('status').filter({ hasText: 'La boutique est fermée pendant la maintenance.' })).toBeVisible()
@@ -251,7 +338,7 @@ insert into wm.grace_grants (user_id, size, reason) values (:'uid', 3, 'a11y')`,
     await expect(page.getByText('Avec Pro, un paquet revient toutes les 3 minutes.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Paquets offerts' }).getByRole('button', { name: 'Récupérer le paquet offert' })).toBeVisible()
     await expectNoSeriousViolations(page)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+    await noSideScroll(page)
     // Cibles de 44 px.
     for (const b of [page.getByRole('button', { name: 'Voir l\'abonnement' }).first(), page.getByRole('button', { name: 'Récupérer le paquet offert' })]) {
       expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.99)
@@ -267,6 +354,24 @@ test('axe /pulls en révélation', async ({ page, login }) => {
   await page.getByRole('button', { name: 'Ouvrir', exact: true }).click()
   await expect(page.getByText('Carte 1 / 5', { exact: true })).toBeVisible()
   await settled(page)
+  await expectNoSeriousViolations(page)
+})
+
+test('axe /pulls : aide illustrée (une carte par palier), puis récapitulatif « Ton paquet »', async ({ page, login }) => {
+  await login({ humanVerified: true })
+  await page.goto('/pulls')
+  await page.locator('[data-stock-bar]').waitFor()
+  await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
+  // Vignettes de l'échelle : role=img nommée « titre, Rareté ».
+  await expect(help.locator('ol[data-ready]').getByRole('img', { name: /, (Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)$/ })).toHaveCount(6)
+  await expectNoSeriousViolations(page)
+  await help.getByRole('button', { name: 'Compris' }).click()
+  await page.getByRole('button', { name: 'Ouvrir', exact: true }).click()
+  await expect(page.getByText('Carte 1 / 5', { exact: true })).toBeVisible()
+  for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await expect(page.getByRole('heading', { name: 'Ton paquet' })).toBeFocused()
   await expectNoSeriousViolations(page)
 })
 
@@ -302,6 +407,16 @@ test('axe /collection, modale de carte ouverte', async ({ page, login }) => {
   await collection(page, login)
   await page.locator('div.relative.isolate.group h3 button').first().click()
   await expect(page.getByRole('dialog')).toBeVisible()
+  await settled(page)
+  await expectNoSeriousViolations(page)
+})
+
+test('axe /collection, confirmation de la défausse dans la modale de carte', async ({ page, login }) => {
+  await collection(page, login)
+  await page.locator('div.relative.isolate.group h3 button').first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: /^Défausser/ }).click()
+  await expect(dialog.getByRole('group', { name: /^Défausser/ })).toBeVisible()
   await settled(page)
   await expectNoSeriousViolations(page)
 })
@@ -351,6 +466,21 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   }
 })
 
+// Téléphone (M6c, Task 13c) : bandeau des totaux avec « n à toi » (scrollable-region-focusable : aucune rangée qui défile sans élément
+// focalisable), puis le bandeau de « Pas encore à moi », compté depuis la Task 22 (ses raretés, sans « à toi »).
+test('axe /global-collection à 360 px : bandeau des totaux, « Pas encore à moi »', async ({ page, login }) => {
+  await login()
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/global-collection')
+  const rarities = page.locator('main ul[aria-label="Cartes par rareté"]')
+  await expect(rarities).toHaveAttribute('data-ready', '')
+  await expectNoSeriousViolations(page)
+  await page.getByRole('button', { name: 'Pas encore à moi', exact: true }).click()
+  await expect(page.locator('main .card-frame').filter({ hasText: 'cartes pas encore à toi' }).locator('ul[aria-label="Cartes par rareté"]'))
+    .toHaveAttribute('data-ready', '')
+  await expectNoSeriousViolations(page)
+})
+
 // Tuile du contrat (R§6.8) attendue avant l'analyse : une enchère d'une carte neuve, filtrée par son titre ; tout est supprimé à la fin.
 test('axe /marketplace : tuile d\'une enchère créée par sql', async ({ page, login }) => {
   const { uid } = await login()
@@ -394,7 +524,7 @@ delete from public.cards where id = :'card'`, { uid, s: seller.uid, b: bidder.ui
   }
 })
 
-test('axe /friends : une demande reçue et un ami, puis la modale de retrait', async ({ page, login }) => {
+test('axe /friends : un ami, son menu « … » ouvert, l\'onglet « Demandes » (une reçue), la recherche avec statut, puis la modale de retrait', async ({ page, login }) => {
   const me = await login()
   const [asker, friend] = [makePlayer(), makePlayer()]
   try {
@@ -402,9 +532,23 @@ test('axe /friends : une demande reçue et un ami, puis la modale de retrait', a
     befriend(friend, me)
     await page.goto('/friends')
     await page.locator(READY['/friends']).waitFor()
-    await expect(page.locator('main section li')).toHaveCount(2)
+    await expect(page.getByRole('tabpanel').locator('section li')).toHaveCount(1)
     await expectNoSeriousViolations(page)
-    await page.locator('main section li').filter({ hasText: friend.username }).getByRole('button', { name: 'Retirer' }).click()
+    const more = page.getByRole('button', { name: `Autres actions pour ${friend.username}`, exact: true })
+    await more.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('tab', { name: /^Demandes/ }).click()
+    await expect(page.getByRole('tabpanel').locator('section li')).toHaveCount(1)
+    const field = page.locator('#friend-list-search')
+    await field.fill(asker.username)
+    await field.press('Enter')
+    await expect(page.getByRole('list', { name: 'Résultats de la recherche' }).getByRole('listitem')).toContainText('Te demande en ami')
+    await expectNoSeriousViolations(page)
+    await page.getByRole('tab', { name: /^Mes amis/ }).click()
+    await more.click()
+    await page.getByRole('menuitem', { name: 'Retirer de mes amis' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
@@ -418,11 +562,14 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
   try {
     befriend(me, friend)
     sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', 0, :'copy')`, { uid: friend.uid, copy: imageCopy(friend) })
-    sql(`update public.profiles set is_public = false where id = :'uid'`, { uid: hidden.uid })
+    makePrivate(hidden)
+    // Statistiques et succès récents de l'ami (O10, Task 25).
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'uid', md5('wm-ach:first_c')::uuid)`, { uid: friend.uid })
     for (const u of [me, friend, hidden]) {
       await page.goto(`/profile/${encodeURIComponent(u.username)}`)
       await page.locator(READY['/profile/[username]']).waitFor()
       await expect(page.locator('main h1')).toHaveText(u.username)
+      if (u === friend) await expect(page.getByRole('region', { name: 'Succès récents' }).getByRole('listitem')).toHaveCount(1)
       await expectNoSeriousViolations(page)
     }
     await page.getByRole('button', { name: 'Signaler' }).click()
@@ -433,17 +580,27 @@ test('axe /profile/<pseudo> : soi, un ami à la vitrine garnie, un profil privé
   }
 })
 
-test('axe /profile : deux emplacements remplis, puis le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
+test('axe /profile : deux emplacements remplis, un succès à réclamer ; la modale « Ma vitrine » ouverte ; /settings : le sélecteur d\'avatar ouvert (une copie à image, une « Sans image »)', async ({ page, login }) => {
   const me = await login()
   try {
     for (const position of ['0', '1']) {
       sql(`insert into public.showcase (user_id, position, user_card_id) values (:'uid', :'p'::int, :'copy')`, { uid: me.uid, p: position, copy: imageCopy(me) })
     }
     giveCopies(me, 'C')
+    sql(`insert into public.user_achievements (user_id, achievement_id) values (:'u', md5('wm-ach:first_c')::uuid)`, { u: me.uid })
     await page.goto('/profile')
     await page.locator(READY['/profile']).waitFor()
     await expect(page.getByRole('region', { name: 'Vitrine (2/4)' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Succès récents' }).getByRole('button', { name: 'Réclamer' }).first()).toBeVisible()
     await expectNoSeriousViolations(page)
+    await page.getByRole('button', { name: 'Modifier la vitrine' }).click()
+    const showcase = page.getByRole('dialog', { name: 'Ma vitrine' })
+    await expect(showcase.getByRole('button', { name: 'Emplacement 3', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(showcase.locator('div[class*="glow-"]')).toHaveCount(3)
+    await expectNoSeriousViolations(page)
+    // L'avatar se choisit dans /settings (E11).
+    await page.goto('/settings')
+    await page.locator(READY['/settings']).waitFor()
     await page.getByRole('button', { name: 'Changer l\'avatar' }).click()
     const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
     await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(3)
@@ -471,45 +628,82 @@ test('axe /dms : deux conversations, l\'une à deux non lus', async ({ page, log
   }
 })
 
-// Le fil : div[role=log] et son ol sans rôle (un ol au rôle log perdrait sa sémantique de liste, et chaque li lèverait listitem).
-test('axe /dms?with=<ami> : dix messages', async ({ page, login }) => {
+// Le fil : div[role=log] et ses ol sans rôle (un ol au rôle log perdrait sa sémantique de liste, et chaque li lèverait listitem) ; les
+// séparateurs de jour et « nouveaux messages » hors des li (le log ne compte que les messages) ; l'en-tête (Échanger, Défier), les
+// pastilles de contexte ; puis le fil d'un joueur qui demande à être ami (Accepter, Refuser).
+test('axe /dms?with=<ami> : dix messages, séparateurs, en-tête et pastilles ; puis une demande d\'ami reçue', async ({ page, login }) => {
   const me = await login()
-  const friend = makePlayer()
+  const [friend, asker] = [makePlayer(), makePlayer()]
   try {
     befriend(me, friend)
     sql(`insert into public.chat_messages (sender_id, recipient_id, content)
 select case when i % 2 = 0 then :'me' else :'f' end::uuid, case when i % 2 = 0 then :'f' else :'me' end::uuid, 'Message ' || i
 from generate_series(1, 10) i`, { me: me.uid, f: friend.uid })
+    sql(`select wm.battle_create(:'f', :'me')`, { me: me.uid, f: friend.uid })
+    sql(`insert into public.friendships (requester_id, addressee_id) values (:'a', :'me')`, { a: asker.uid, me: me.uid })
     await page.goto(`/dms?with=${friend.uid}`)
     await page.locator(READY['/dms']).waitFor()
-    await expect(page.getByRole('log').getByRole('listitem').filter({ hasText: 'Message ' })).toHaveCount(10)
+    await expect(page.getByRole('log').getByRole('listitem')).toHaveCount(10)
+    await expect(page.getByRole('log').getByText(/nouveaux messages$/)).toHaveCount(1)
+    await expect(page.getByRole('list', { name: `En cours avec ${friend.username}` }).getByRole('link')).toHaveCount(1)
+    await expectNoSeriousViolations(page)
+    await page.goto(`/dms?with=${asker.uid}`)
+    await page.locator(READY['/dms']).waitFor()
+    await expect(page.getByRole('button', { name: `Accepter la demande de ${asker.username}` })).toBeVisible()
+    await expectNoSeriousViolations(page)
+  } finally {
+    sql(`delete from auth.users where id in (:'me', :'f', :'a')`, { me: me.uid, f: friend.uid, a: asker.uid })
+  }
+})
+
+test('axe /dms sans conversation : un ami à qui écrire', async ({ page, login }) => {
+  const me = await login()
+  const friend = makePlayer()
+  try {
+    befriend(me, friend)
+    await page.goto('/dms')
+    await page.locator(READY['/dms']).waitFor()
+    await expect(page.getByRole('list', { name: 'Écrire à un ami' }).getByRole('listitem')).toHaveCount(1)
     await expectNoSeriousViolations(page)
   } finally {
     sql(`delete from auth.users where id in (:'me', :'f')`, { me: me.uid, f: friend.uid })
   }
 })
 
-test('axe /battle : une bataille par onglet (en attente, retirée), puis l\'aide ouverte', async ({ page, login }) => {
+test('axe /battle : en attente, défi reçu et duel sous « En cours », retirée sous « Terminées » ; la modale « Défier un ami », le défi reçu, l\'aide', async ({ page, login }) => {
   const me = await login()
-  const [a, b] = [makePlayer(), makePlayer()]
+  const [a, b, c, d] = [makePlayer(), makePlayer(), makePlayer(), makePlayer()]
   try {
-    befriend(me, a)
-    befriend(me, b)
+    for (const f of [a, b, c, d]) befriend(me, f)
     sql(`select wm.battle_create(:'me', :'a') \\g /dev/null
 select wm.battle_create(:'me', :'b') ->> 'id' as id \\gset
-select from wm.battle_action(:'me', :'id', 'withdraw_invite')`, { me: me.uid, a: a.uid, b: b.uid })
+select from wm.battle_action(:'me', :'id', 'withdraw_invite') \\g /dev/null
+select wm.battle_create(:'c', :'me')`, { me: me.uid, a: a.uid, b: b.uid, c: c.uid })
+    // Le duel mis en scène : d attaque, je défends.
+    duel(d, me, 'quiz')
     await page.goto('/battle')
     await page.locator(READY['/battle']).waitFor()
-    for (const name of ['En cours', 'Terminées']) {
+    // En cours : la ligne vers a et « Répondre » du duel (le défi de c ouvre son dialogue) ; Terminées : la bataille retirée.
+    for (const [name, links] of [['En cours', 2], ['Terminées', 1]] as const) {
       await page.getByRole('tab', { name }).click()
-      await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(1)
+      await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(links)
       await expectNoSeriousViolations(page)
     }
+    await page.getByRole('tab', { name: 'En cours' }).click()
+    await expect(page.getByRole('article', { name: `Contre ${d.username}` })).toBeVisible()
+    await page.getByRole('button', { name: 'Défier un ami' }).click()
+    await expect(page.getByRole('dialog', { name: 'Défier un ami' }).getByRole('radio')).toHaveCount(1)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('tabpanel').getByRole('button', { name: `Contre ${c.username}` }).click()
+    await expect(page.getByRole('dialog', { name: `Défi de ${c.username}` })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
     await expect(page.getByRole('dialog', { name: 'Comment ça marche ?' })).toBeVisible()
     await expectNoSeriousViolations(page)
   } finally {
-    sql(`delete from auth.users where id in (:'me', :'a', :'b')`, { me: me.uid, a: a.uid, b: b.uid })
+    sql(`delete from auth.users where id in (:'me', :'a', :'b', :'c', :'d')`, { me: me.uid, a: a.uid, b: b.uid, c: c.uid, d: d.uid })
   }
 })
 
@@ -531,7 +725,7 @@ select from wm.battle_action(:'b', :'id', 'accept') \\g /dev/null
   return id
 }
 
-test('axe /battle/<id> : choix des cartes, sélecteur ouvert ; quiz ; fin', async ({ page, login }) => {
+test('axe /battle/<id> : choix des cartes, une carte cochée ; quiz ; fin', async ({ page, login }) => {
   const me = await login()
   const [a, b, c] = [makePlayer(), makePlayer(), makePlayer()]
   try {
@@ -542,9 +736,9 @@ test('axe /battle/<id> : choix des cartes, sélecteur ouvert ; quiz ; fin', asyn
       await page.locator(READY['/battle/[id]']).waitFor()
     }
     await arena(deck)
-    await page.getByRole('button', { name: 'Ajouter une carte à l\'emplacement 1' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Choisir une carte pour ton deck' })
-    await expect(dialog.locator('div[class*="glow-"]').first()).toBeVisible()
+    const picker = page.getByRole('region', { name: 'Choisis tes 3 cartes' })
+    await picker.getByRole('checkbox').first().check()
+    await expect(picker.locator('div[class*="glow-"]').first()).toBeVisible()
     await expectNoSeriousViolations(page)
     await arena(quiz)
     await expect(page.getByRole('heading', { level: 3, name: 'Question 1 / 3' })).toBeVisible()
@@ -567,11 +761,21 @@ const trade = (from: { uid: string; username: string }, to: { uid: string; usern
   sql(`select wm.create_trade(:'a', :'b', (select jsonb_agg(jsonb_build_object('user_card_id', id, 'card_id', card_id, 'offered_by', user_id))
 from public.user_cards where id in (:'x', :'y'))) ->> 'id'`, { a: from.uid, b: to.uid, x: giveCopies(from, 'SR')[0], y: giveCopies(to, 'C')[0] })
 
-test('axe /trades : une offre par onglet (reçue, envoyée, refusée)', async ({ page, login }) => {
+test('axe /trades : aucun échange, l\'aide « Comment ça marche ? » ; puis une offre par onglet (reçue, envoyée, refusée), ses actions en ligne', async ({ page, login }) => {
   const me = await login()
   const friend = makePlayer()
   try {
     befriend(me, friend)
+    // Aucun échange (M echanges--vide), la colonne « Proposer à un ami » garnie.
+    await page.goto('/trades')
+    await page.locator('main [data-ready]').waitFor()
+    await expect(page.getByRole('tabpanel').getByText('Aucun échange en cours', { exact: true })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
+    await expect(page.getByRole('dialog', { name: 'Comment ça marche ?' }).getByRole('listitem')).toHaveCount(6)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
+
     trade(friend, me)
     trade(me, friend)
     sql(`select wm.trade_action(:'me', :'t', 'decline')`, { me: me.uid, t: trade(friend, me) })
@@ -601,18 +805,31 @@ test('axe /trades/<id> : détail d\'une offre reçue, ses actions', async ({ pag
   }
 })
 
-test('axe /trades/new?with=<id> : deux panneaux garnis, une copie engagée, un choix', async ({ page, login }) => {
+test('axe /trades/new : l\'ami à choisir ; ?with=<id> : deux panneaux garnis, une copie engagée, un choix, puis les onglets du téléphone ; la contre-offre (bandeau, ami figé)', async ({ page, login }) => {
   const me = await login()
   const friend = makePlayer()
   try {
     befriend(me, friend)
     trade(me, friend)
+    await page.goto('/trades/new')
+    await page.locator(READY['/trades/new']).waitFor()
+    await expect(page.getByRole('combobox', { name: 'Ami à qui proposer l\'échange' })).toHaveValue('')
+    await expectNoSeriousViolations(page)
     await page.goto(`/trades/new?with=${friend.uid}`)
     await page.locator(READY['/trades/new']).waitFor()
     await expect(page.locator('main').getByText('Déjà dans un échange')).toBeVisible()
     await expectNoSeriousViolations(page)
-    await page.getByRole('region', { name: /^Tu demandes/ }).getByRole('spinbutton').fill('1')
+    await page.getByRole('region', { name: /^Tu demandes/ }).getByRole('checkbox').check()
     await expect(page.getByRole('list', { name: 'Tes choix' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('tablist', { name: 'Côté de l\'échange' })).toBeVisible()
+    await expectNoSeriousViolations(page)
+    // Taille par défaut de Playwright.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto(`/trades/new?with=${friend.uid}&parent=${trade(friend, me)}`)
+    await page.locator(READY['/trades/new']).waitFor()
+    await expect(page.locator('main')).toContainText(`En réponse à l'offre de ${friend.username}`)
     await expectNoSeriousViolations(page)
   } finally {
     sql(`delete from auth.users where id in (:'me', :'f')`, { me: me.uid, f: friend.uid })
@@ -643,11 +860,25 @@ test('axe /settings : erreurs affichées (pseudo pris, mots de passe différents
   await page.getByLabel('Pseudo', { exact: true }).fill(username)
   await page.getByLabel('Pseudo', { exact: true }).blur()
   await expect(page.getByText('Ce pseudo est déjà pris', { exact: true })).toBeVisible()
+  await page.locator('main summary', { hasText: 'Mot de passe' }).click()
   await page.getByLabel('Nouveau mot de passe', { exact: true }).fill('abcdef')
   await page.getByLabel('Confirme le nouveau mot de passe').fill('abcdeg')
   await page.getByRole('button', { name: 'Changer le mot de passe' }).click()
   await expect(page.getByText('Les deux mots de passe ne correspondent pas.', { exact: true })).toBeVisible()
   await expect(page.locator('input[name="sounds"]')).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
+test('axe /settings : « Modifier » l\'adresse courriel ouvert, adresse saisie ; formulaire de contact rempli (O10)', async ({ page, login }) => {
+  await login()
+  await page.goto('/settings')
+  await page.locator(READY['/settings']).waitFor()
+  const account = page.getByRole('region', { name: 'Compte', exact: true })
+  await account.getByText('Modifier', { exact: true }).click()
+  await account.getByLabel('Nouvelle adresse courriel').fill('nouvelle@test.local')
+  const contact = page.getByRole('region', { name: 'Contact', exact: true })
+  await contact.getByLabel('Message').fill('Une question sur les enchères.')
+  await expect(account.getByRole('button', { name: 'Envoyer le lien de confirmation' })).toBeVisible()
   await expectNoSeriousViolations(page)
 })
 
@@ -675,7 +906,8 @@ test('axe /guild : sans guilde (une invitation), membre (onglet Membres, chef), 
     await expectNoSeriousViolations(page)
     await page.getByRole('button', { name: 'Rejoindre' }).click()
     await page.getByRole('tab', { name: 'Membres' }).click()
-    await expect(page.getByRole('tabpanel').getByRole('listitem')).toHaveCount(3)
+    // Membres en tableau (M .tbl) : trois lignes de cellules sous l'en-tête.
+    await expect(page.getByRole('tabpanel').getByRole('row').filter({ has: page.getByRole('cell') })).toHaveCount(3)
     await expectNoSeriousViolations(page)
     await page.getByRole('button', { name: 'Quitter la guilde' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -698,12 +930,21 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
     // Classement posé : le réel est partagé en cache entre les tests.
     await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
       entries: [{ rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
-      week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild } }))
+      week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: guild,
+      mine: { rank: 1, guild_id: guild, guild_name: 'Notre guilde', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507, my_wins: 1, my_wb: 0, my_score: 500, ahead: null } } }))
     await page.goto('/guild')
     await page.locator(READY['/guild']).waitFor()
-    // Deux messages et le séparateur du jour.
-    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByRole('listitem')).toHaveCount(3)
+    // Deux messages ; le séparateur du jour est hors des li (Task 15b).
+    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByRole('listitem')).toHaveCount(2)
+    await expect(page.getByRole('log', { name: 'Chat de la guilde' }).getByText('Aujourd\'hui', { exact: true })).toBeVisible()
+    // Accueil (Task 15c) : héros, chat, entraide en bref (le souhait de mate, « Donner »), « Inviter un ami ».
+    await expect(page.getByRole('region', { name: 'Entraide', exact: true }).getByRole('button', { name: 'Donner' })).toBeVisible()
     await expectNoSeriousViolations(page)
+    await page.locator('main').getByRole('button', { name: /^Comment ça marche/ }).click()
+    await expect(page.getByRole('dialog', { name: /^Comment ça marche/ })).toBeVisible()
+    await settled(page)
+    await expectNoSeriousViolations(page)
+    await page.keyboard.press('Escape')
     await page.getByRole('tab', { name: 'Entraide' }).click()
     await expect(page.getByRole('button', { name: 'Donner' })).toBeVisible()
     await expectNoSeriousViolations(page)
@@ -724,7 +965,7 @@ test('axe /guild : Chat (deux messages), Entraide (un souhait, modale « Donner 
   }
 })
 
-test('axe /achievements : un succès verrouillé, un à réclamer, un réclamé', async ({ page, login }) => {
+test('axe /achievements : un succès pas encore atteint, un à réclamer, un réclamé', async ({ page, login }) => {
   const me = await login()
   giveCopies(me, 'C', 50)
   sql(`select wm.achievements_check(:'u')`, { u: me.uid })
@@ -733,19 +974,21 @@ test('axe /achievements : un succès verrouillé, un à réclamer, un réclamé'
   await page.locator(READY['/achievements']).waitFor()
   await expect(page.getByRole('button', { name: 'Réclamer' }).first()).toBeVisible()
   await expect(page.getByText(/^Réclamé le /).first()).toBeVisible()
-  await expect(page.getByText('Verrouillé').first()).toBeVisible()
+  await expect(page.getByText('Pas encore atteint').first()).toBeVisible()
   await expectNoSeriousViolations(page)
 })
 
-test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur), Guildes', async ({ page, login }) => {
+test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur, ses défaites), Guildes (ta guilde au-delà du top, ta part)', async ({ page, login }) => {
   const me = await login()
   // Corps posé : le classement réel est partagé en cache entre les tests.
-  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: { board: 'battles', period: 'week', week_start: '2026-10-26T00:00:00.000Z', me: { rank: 2, value: 3 }, entries: [
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: { board: 'battles', period: 'week', week_start: '2026-10-26T00:00:00.000Z', me: { rank: 2, value: 3, losses: 1 }, entries: [
     { rank: 1, user_id: '00000000-0000-4000-8000-000000000001', username: 'Alice', avatar_url: null, value: 5 },
     { rank: 2, user_id: me.uid, username: me.username, avatar_url: null, value: 3 }] } }))
   await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: {
     entries: [{ rank: 1, guild_id: '00000000-0000-4000-8000-000000000002', guild_name: 'Les Sages', member_count: 2, score_battles: 500, score_wb: 7, total_score: 507 }],
-    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000, user_guild_id: null } }))
+    week_start: '2026-10-26T00:00:00.000Z', week_end: '2026-11-02T00:00:00.000Z', season: 'S53', reset_in_ms: 3_600_000,
+    user_guild_id: '00000000-0000-4000-8000-000000000003', mine: { rank: 7, guild_id: '00000000-0000-4000-8000-000000000003', guild_name: 'Les Petits',
+      member_count: 3, score_battles: 0, score_wb: 40, total_score: 40, my_wins: 0, my_wb: 40, my_score: 40, ahead: { guild_name: 'Les Moyens', total_score: 60 } } } }))
   await page.goto('/leaderboard')
   await page.locator(READY['/leaderboard']).waitFor()
   await expect(page.getByRole('table')).toBeVisible()
@@ -753,6 +996,7 @@ test('axe /leaderboard : Joueurs (corps posé, ligne du lecteur), Guildes', asyn
   await expectNoSeriousViolations(page)
   await page.getByRole('tab', { name: 'Guildes' }).click()
   await expect(page.getByRole('cell', { name: 'Les Sages' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Ta guilde' })).toContainText('ta part')
   await expectNoSeriousViolations(page)
 })
 
@@ -773,11 +1017,13 @@ values ('sub_bench_a11y' || :'h', :'u', 'cus_bench_a11y' || :'h', 'active', '202
   }
 })
 
-test('axe /admin (staff) : tuiles et listes Stripe (achat sur compte supprimé compris), ActionModal « Résilier » ouverte', async ({ page, context, baseURL }) => {
+test('axe /admin (staff) : tuiles et listes Stripe (achat sur compte supprimé compris), messages de contact, ActionModal « Résilier » ouverte', async ({ page, context, baseURL }) => {
   const u = makeStaff()
   const d = makePlayer()
+  const c = makePlayer()
   const h = randomUUID().replaceAll('-', '')
   try {
+    sql(`select wm.contact_send(:'c', 'bug', 'Une carte ne s''ouvre pas.')`, { c: c.uid })
     sql(`insert into wm.subscriptions (id, user_id, customer_id, status, event_created) values ('sub_bench_a11y' || :'h', :'u', 'cus_bench_a11y' || :'h', 'active', now());
 insert into wm.deleted_accounts (user_id, auth_done_at) values (:'u', now());
 insert into wm.stripe_disputes (id, charge_id, amount, currency, reason, status, created_at, event_created)
@@ -789,6 +1035,7 @@ insert into wm.purchases (session_id, user_id, item, amount, currency, wb, creat
     await page.locator(READY['/admin']).waitFor()
     await expect(page.getByRole('button', { name: /^Résilier/ }).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Paiements reçus après la suppression du compte' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Messages de contact', exact: true }).getByRole('listitem').filter({ hasText: c.username })).toBeVisible()
     await settled(page)
     await expectNoSeriousViolations(page)
     await page.getByRole('listitem').filter({ hasText: d.username }).getByRole('button', { name: /^Résilier/ }).click()
@@ -797,6 +1044,6 @@ insert into wm.purchases (session_id, user_id, item, amount, currency, wb, creat
   } finally {
     sql(`delete from wm.stripe_disputes where id = 'dp_bench_a11y' || :'h';
 select set_config('wm.allow_tombstone_delete', 'on', false);
-delete from auth.users where id in (:'u', :'s')`, { h, u: d.uid, s: u.uid })
+delete from auth.users where id in (:'u', :'s', :'c')`, { h, u: d.uid, s: u.uid, c: c.uid })
   }
 })

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format'
-import { befriend, makeGuild, expect, hydrated, makePlayer, routeOnce, sql, test } from './fixtures'
+import { rarityOf } from '../lib/rarity'
+import { befriend, makeGuild, expect, hydrated, makePlayer, routeOnce, sellCopy, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a son joueur, supprimé à la fin (ses notifications suivent en cascade).
 const trash: string[] = []
@@ -130,6 +131,35 @@ returning data ->> 'auction_id'`, { uid, t: title })
   await expect(panel(page).getByRole('link', { name: `Tu as été surenchéri sur ${title}`, exact: true })).toHaveAttribute('href', `/marketplace/${auction}`)
 })
 
+test('surenchère réelle (wm.place_bid) : la vignette de la carte vendue dans sa ligne, nommée « <titre>, <rareté> », son image retirée quand le staff la masque ensuite (O10)', async ({ page, login }) => {
+  const me = await login({ balance: 500, humanVerified: true })
+  const [seller, rival] = [makePlayer({ humanVerified: true }), makePlayer({ balance: 500, humanVerified: true })]
+  trash.push(me.uid, seller.uid, rival.uid)
+  const title = `Zz vignette e2e ${randomUUID().slice(-12)} z`
+  const card = sql(`select tests.image_card(:'t')`, { t: title })
+  try {
+    const auction = sellCopy(seller, card, 10)
+    sql(`select wm.place_bid(:'me', :'a', 10) \\g /dev/null
+select wm.place_bid(:'rival', :'a', 20) \\g /dev/null`, { me: me.uid, rival: rival.uid, a: auction })
+    const thumb = async () => {
+      await page.goto('/pulls')
+      await expect(badge(page)).toHaveText('1')
+      await bell(page).click()
+      const row = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: `Tu as été surenchéri sur ${title}`, exact: true }) })
+      const img = row.getByRole('img', { name: `${title}, ${rarityOf('R').label}`, exact: true })
+      await expect(img).toBeVisible()
+      return img.locator('img')
+    }
+    await expect(await thumb()).toHaveCount(1)
+    // Décision du staff après la notification (admin_card_flags) : la cloche relit la carte (notifications_list), plus d'image.
+    sql(`update public.cards set hide_image = true where id = :'card'`, { card })
+    await expect(await thumb()).toHaveCount(0)
+  } finally {
+    sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[]);
+delete from public.cards where id = :'card'`, { uids: trash.splice(0).join(','), card })
+  }
+})
+
 test('vente annulée par le staff : « La vente de <card_title> a été annulée », lien vers l\'enchère', async ({ page, login }) => {
   const { uid } = await login()
   trash.push(uid)
@@ -217,4 +247,34 @@ test('paiements (lignes de public.notifications posées par sql) : 2 500 wikibid
     'Ton abonnement Pro est suspendu : mets à jour ton moyen de paiement']) {
     await expect(link(name)).toHaveAttribute('href', '/settings')
   }
+})
+
+test('panneau ancré sous la cloche au bureau : « Fermer les notifications », « 2 non lues », icônes, puis « Tout est lu »', async ({ page, login }) => {
+  const { uid } = await login()
+  trash.push(uid)
+  sql(`insert into public.notifications (user_id, type, data, read)
+select :'uid', 'trade_received', jsonb_build_object('trade_id', gen_random_uuid(), 'user_id', gen_random_uuid(), 'username', 'Alice'), i = 3
+from generate_series(1, 3) i`, { uid })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/pulls')
+  await expect(badge(page)).toHaveText('2')
+  await hydrated(bell(page))
+  await bell(page).click()
+  await expect(panel(page).getByRole('listitem')).toHaveCount(3)
+  await expect(panel(page).getByText('2 non lues', { exact: true })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: 'Tout marquer comme lu' })).toBeVisible()
+  // Une icône par type, un repère par ligne non lue, la date relative dans time[datetime].
+  await expect(panel(page).locator('li svg.lucide-handshake')).toHaveCount(3)
+  await expect(panel(page).locator('li time[datetime]')).toHaveText(Array(3).fill('à l\'instant'))
+  // Ancré : sous la cloche, aligné sur elle (paquets--notifications-bureau.png).
+  const p = (await panel(page).boundingBox())!
+  const b = (await bell(page).boundingBox())!
+  expect(Math.abs(p.x - b.x)).toBeLessThanOrEqual(24)
+  expect(p.y).toBeGreaterThanOrEqual(b.y + b.height)
+  await expect(page.locator('[aria-label="Fermer"]')).toHaveCount(0)
+  await panel(page).getByRole('button', { name: 'Tout marquer comme lu' }).click()
+  await expect(panel(page).getByText('Tout est lu', { exact: true })).toBeVisible()
+  await panel(page).getByRole('button', { name: 'Fermer les notifications' }).click()
+  await expect(panel(page)).toBeHidden()
+  await expect(bell(page)).toBeFocused()
 })

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { formatInt } from '@/lib/format'
 import { SHOP, formatPrice, liveSubscription, stripeUrl } from '@/lib/shop'
 
 describe('lib/shop', () => {
@@ -16,6 +17,9 @@ describe('lib/shop', () => {
     expect(SHOP.wb_2500.wb).toBe(2500)
     expect(SHOP.wb_2500.cents).toBe(499)
     expect(SHOP.pro_monthly).toMatchObject({ mode: 'subscription', cents: 999, interval: 'month' })
+    // Libellé lu par l'administration (dashboard-client.tsx) : milliers par formatInt (V11), jamais un nombre écrit en dur.
+    expect(SHOP.wb_2500.label).toBe(`${formatInt(2500)} wikibidous`)
+    expect(SHOP.wb_2500.label).toBe('2\u202f500 wikibidous')
   })
 
   it('stripeUrl : seules les pages https de Checkout et du Portail passent (jamais un autre hôte, port, schéma ou sous-domaine piégé)', () => {

@@ -173,10 +173,10 @@ export function UsersClient({ role }: { role: StaffRole }) {
               {d.user.is_vip && <li>VIP</li>}
               <li>{`${formatInt(d.user.balance)} ${d.user.balance > 1 ? 'wikibidous' : 'wikibidou'}`}</li>
               <li>{d.user.is_public ? 'Profil public' : 'Profil privé'}</li>
-              <li className="wrap-anywhere">{d.guild ? `Guilde : ${d.guild.name}` : 'Aucune guilde'}</li>
-              <li>{`Signalements reçus : ${formatInt(d.reports_received)}`}</li>
-              <li>{`Signalements déposés : ${formatInt(d.reports_filed)}`}</li>
-              {d.staff_role && <li>{d.staff_role === 'admin' ? 'Rôle staff : administrateur' : 'Rôle staff : modérateur'}</li>}
+              <li className="wrap-anywhere">{d.guild ? `Guilde\u00a0: ${d.guild.name}` : 'Aucune guilde'}</li>
+              <li>{`Signalements reçus\u00a0: ${formatInt(d.reports_received)}`}</li>
+              <li>{`Signalements déposés\u00a0: ${formatInt(d.reports_filed)}`}</li>
+              {d.staff_role && <li>{d.staff_role === 'admin' ? 'Rôle staff\u00a0: administrateur' : 'Rôle staff\u00a0: modérateur'}</li>}
             </ul>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -185,7 +185,7 @@ export function UsersClient({ role }: { role: StaffRole }) {
             {/* Pour tout admin : un échec GoTrue signalé ailleurs (signalements, rechargement) n'est pas connu de cette page ; idempotent. */}
             {admin && <button type="button" onClick={() => setModal('sync')} className={ghost}>Resynchroniser la session</button>}
           </div>
-          {admin && (d.user.auth_pending || desync) && <p role="status" className="text-sm font-medium">La session GoTrue n&apos;a pas pu être mise à jour : resynchronise-la.</p>}
+          {admin && (d.user.auth_pending || desync) && <p role="status" className="text-sm font-medium">{'La session GoTrue n\'a pas pu être mise à jour\u00a0: resynchronise-la.'}</p>}
           <section aria-labelledby={`${id}-sanctions`} className="space-y-2">
             <h3 id={`${id}-sanctions`} className="text-lg font-bold">Sanctions</h3>
             {d.sanctions.length ? (
@@ -220,7 +220,7 @@ export function UsersClient({ role }: { role: StaffRole }) {
       )}
       {d && modal === 'recheck' && (
         <ActionModal
-          title="Rouvrir le check ?"
+          title={'Rouvrir le check\u202f?'}
           consequence="Les succès du joueur sont recalculés à sa prochaine connexion."
           action="Rouvrir le check"
           tone="primary"
@@ -234,7 +234,7 @@ export function UsersClient({ role }: { role: StaffRole }) {
       )}
       {d && modal === 'sync' && (
         <ActionModal
-          title="Resynchroniser la session ?"
+          title={'Resynchroniser la session\u202f?'}
           consequence="L'état de la session du joueur est recopié depuis ses sanctions."
           action="Resynchroniser"
           tone="primary"
@@ -248,7 +248,7 @@ export function UsersClient({ role }: { role: StaffRole }) {
       )}
       {d && modal && typeof modal === 'object' && (
         <ActionModal
-          title="Lever cette sanction ?"
+          title={'Lever cette sanction\u202f?'}
           consequence="Le joueur retrouve l'accès que cette sanction lui retirait."
           action="Lever"
           tone="danger"

@@ -30,7 +30,8 @@ describe('buildBody', () => {
 
 const item = (offered_by: string, user_card_id: string): TradeItem => ({
   offered_by, card_id: `card-${user_card_id}`, user_card_id, snapshot_rarity: 'C', is_shiny: false,
-  card: { id: `card-${user_card_id}`, wikipedia_title: user_card_id, image_url: null, rarity: 'C' },
+  card: { id: `card-${user_card_id}`, wikipedia_title: user_card_id, image_url: null, rarity: 'C', category: null, atk: 10, def: 10, hide_image: false,
+    nsfw_image: false },
 })
 
 test('invertTrade : vu par le destinataire, j\'offre ce que le parent me demandait et demande ce qu\'il m\'offrait, WB inversés', () => {
@@ -38,7 +39,7 @@ test('invertTrade : vu par le destinataire, j\'offre ce que le parent me demanda
   const parent: Trade = {
     id: 't1', status: 'pending', initiator_id: FRIEND, recipient_id: ME, initiator_wikibidous: 300, recipient_wikibidous: 0,
     parent_trade_id: null, created_at: AT, updated_at: AT, accepted_at: null, completed_at: null, closed_at: null, expires_at: AT,
-    initiator: { id: FRIEND, username: 'Alice' }, recipient: { id: ME, username: 'Bob' },
+    initiator: { id: FRIEND, username: 'Alice', avatar_url: null }, recipient: { id: ME, username: 'Bob', avatar_url: null },
     items: [item(FRIEND, 'a1'), item(FRIEND, 'a2'), item(FRIEND, 'a2'), item(ME, 'b1')], counter_trade_id: null,
   }
   expect(invertTrade(parent, ME)).toEqual({

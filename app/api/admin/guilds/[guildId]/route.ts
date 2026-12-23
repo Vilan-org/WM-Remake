@@ -8,5 +8,6 @@ export const DELETE = route({
   params: GuildParams,
   input: AdminReason,
   idem: true,
+  push: true,
   args: (i, { params }) => ({ p_guild_id: params.guildId, p_reason: i.reason }),
 })

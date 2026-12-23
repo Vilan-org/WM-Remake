@@ -152,7 +152,7 @@ describe('checkoutParams', () => {
       locale: 'fr',
       consent_collection: { terms_of_service: 'required' },
       custom_text: { terms_of_service_acceptance: { message:
-        'J\'accepte les [conditions d\'utilisation](https://x.test/terms) et je demande l\'accès immédiat au contenu numérique acheté : je renonce ainsi à mon droit de rétractation.' } },
+        'J\'accepte les [conditions d\'utilisation](https://x.test/terms) et je demande l\'accès immédiat au contenu numérique acheté\u00a0: je renonce ainsi à mon droit de rétractation.' } },
       success_url: 'https://x.test/pulls?shop=success&session={CHECKOUT_SESSION_ID}',
       cancel_url: 'https://x.test/pulls?shop=cancel',
       subscription_data: { metadata: { uid: UID } },

@@ -10,7 +10,7 @@ import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
 import { SHOP } from '../../lib/shop.ts'
 import { resetStripeRequests, STRIPE, stripeRequests } from '../harness.ts'
 import { benchHex, checkoutCompleted, disputeEvent, event, invoiceEvent, postRaw, sign, signedPost, subscriptionEvent } from '../stripe-events.ts'
-import { api, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, giveCards, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
 
 // Boutique, Checkout et Portail contre le faux Stripe de la passerelle (G36) : chaque appel du SDK est journalisé, remis à zéro par cas.
 // Joueurs supprimés dans le finally de chaque cas ; tout abonnement actif posé à la main l'est sur un joueur Pro (hygiène des invariants).
@@ -18,18 +18,24 @@ const FreePro = z.strictObject({ free: z.int(), pro: z.int() })
 const ShopState = z.strictObject({
   rules: z.strictObject({
     pack_size: z.int(), pack_period_s: FreePro, pro_daily_size: z.int(), max_concurrent_auctions: FreePro, battle_quota: FreePro,
-    sales_detail_days: z.int(), wb_2500: z.int(),
+    sales_detail_days: z.int(), wb_2500: z.int(), antisnipe: z.strictObject({ window_s: z.int(), extend_s: z.int() }),
   }),
   me: z.strictObject({
     balance: z.int(), is_pro: z.boolean(), is_vip: z.boolean(), pack_cap: z.int(), has_customer: z.boolean(),
-    subscription: z.strictObject({ status: z.string(), current_period_end: Iso.nullable(), cancel_at_period_end: z.boolean(), cancel_at: Iso.nullable() })
-      .nullable(),
+    // started_at : « Pro depuis » (2490, O10), nul pour une ligne d'avant 2490 sans pro_started.
+    subscription: z.strictObject({ status: z.string(), current_period_end: Iso.nullable(), cancel_at_period_end: z.boolean(), cancel_at: Iso.nullable(),
+      started_at: Iso.nullable() }).nullable(),
   }),
   purchase: z.strictObject({ item: z.enum(['pro_monthly', 'wb_2500']), created_at: Iso }).nullable(),
   maintenance: z.boolean(),
+  nav: z.strictObject({
+    username: z.string(), avatar_url: z.string().nullable(), packs: z.strictObject({ available: z.int(), cap: z.int() }),
+    counts: z.strictObject({ battle: z.int(), trades: z.int(), achievements: z.int(), friends: z.int(), dms: z.int(), collection: z.int() }),
+  }),
 })
 const UrlReply = z.strictObject({ url: z.url() })
-const Grace = z.strictObject({ available: z.int(), size: z.int().nullable() })
+// reason (M6c, Task 20) : motif de la plus ancienne, « quest:<jour> » pour le paquet bonus des objectifs du jour.
+const Grace = z.strictObject({ available: z.int(), size: z.int().nullable(), reason: z.string().nullable() })
 const Cards = z.object({ cards: z.array(z.object({ id: z.uuid() })) })
 
 const MAINTENANCE = 'Maintenance en cours, reviens dans quelques minutes.'
@@ -115,6 +121,25 @@ export const shop: RouteSpec = {
         const state = await ok(await api(env, `/api/shop?session=${session}`, { uid }), ShopState)
         assert.equal(state.purchase?.item, 'pro_monthly')
         assert.equal((await ok(await api(env, `/api/shop?session=${session}`, { uid: player() }), ShopState)).purchase, null)
+      }),
+    },
+    {
+      name: 'une offre reçue en attente → nav.counts.trades = 1 chez son destinataire, 0 chez son auteur (wm.nav_state)',
+      run: (env) => withPlayers(env, async (player) => {
+        const [from, to] = [player(), player()]
+        sql(env, `insert into public.trades (initiator_id, recipient_id, expires_at) values (:'a', :'b', now() + interval '1 hour')`, { a: from, b: to })
+        assert.equal((await ok(await api(env, '/api/shop', { uid: to }), ShopState)).nav.counts.trades, 1)
+        assert.equal((await ok(await api(env, '/api/shop', { uid: from }), ShopState)).nav.counts.trades, 0)
+      }),
+    },
+    {
+      name: 'une copie obtenue → nav.counts.collection = 1 ; après POST /api/my-collection/seen → 0 (wm.nav_state)',
+      run: (env) => withPlayers(env, async (player) => {
+        const uid = player()
+        giveCards(db(env), uid, 'C')
+        assert.equal((await ok(await api(env, '/api/shop', { uid }), ShopState)).nav.counts.collection, 1)
+        await ok(await send(env, 'POST', '/api/my-collection/seen', uid), z.unknown())
+        assert.equal((await ok(await api(env, '/api/shop', { uid }), ShopState)).nav.counts.collection, 0)
       }),
     },
     {
@@ -277,15 +302,15 @@ export const graceStatus: RouteSpec = {
   cases: [
     noSession('GET', '/api/packs/grace'),
     {
-      name: 'sans dotation → {available: 0, size: null} ; dotation de 5 → {1, 5} ; POST → 5 cartes, puis 0',
+      name: 'sans dotation → {available: 0, size: null, reason: null} ; dotation de 5 → {1, 5, \'contrat\'} ; POST → 5 cartes, puis 0',
       run: (env) => withPlayers(env, async (player) => {
         const uid = player({ humanVerified: true })
         const status = async () => ok(await api(env, '/api/packs/grace', { uid }), Grace)
-        assert.deepEqual(await status(), { available: 0, size: null })
+        assert.deepEqual(await status(), { available: 0, size: null, reason: null })
         sql(env, `insert into wm.grace_grants (user_id, size, reason) values (:'u', 5, 'contrat')`, { u: uid })
-        assert.deepEqual(await status(), { available: 1, size: 5 })
+        assert.deepEqual(await status(), { available: 1, size: 5, reason: 'contrat' })
         assert.equal((await ok(await send(env, 'POST', '/api/packs/grace', uid, undefined, { 'Idempotency-Key': randomUUID() }), Cards)).cards.length, 5)
-        assert.deepEqual(await status(), { available: 0, size: null })
+        assert.deepEqual(await status(), { available: 0, size: null, reason: null })
       }),
     },
     {

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
-import { expect, fresh, logIn, makePlayer, sql, test } from './fixtures'
+import { enterCode, expect, fillAccount, fresh, logIn, makePlayer, sql, submitSignup, test } from './fixtures'
 
 // Joueur confirmé avec un mot de passe (bcrypt de pgcrypto, lu par GoTrue) : connexion sans passer par Mailpit.
 function withPassword(): { email: string; password: string } {
@@ -26,18 +26,11 @@ const pullsVisible = (page: Page) => expect(page.locator('main h1').filter({ vis
 test('accueil (logo préchargé) → « Créer un compte » → code → /pulls', async ({ page }) => {
   const a = fresh()
   await homeAfterLogoPrefetch(page)
-  await page.getByRole('link', { name: 'Créer un compte' }).click()
+  // Celui de l'en-tête : le héros et l'appel final de l'accueil en portent un aussi (Task 17).
+  await page.getByRole('banner').getByRole('link', { name: 'Créer un compte' }).click()
   await expect(page).toHaveURL('/signup')
-  const form = page.locator('form#signup-form')
-  await form.locator('#username').fill(a.username)
-  await form.locator('#email').fill(a.email)
-  await form.locator('#password').fill(a.password)
-  await form.getByLabel(/^Je confirme avoir au moins 18 ans/).check()
-  await form.getByLabel(/^J'accepte les Conditions d'utilisation/).check()
-  await form.getByRole('button', { name: 'Créer mon compte' }).click()
-  await page.locator('#signup-otp-code').fill(await latestOtp(a.email))
-  await page.getByRole('button', { name: 'Valider le code' }).click()
-  await expect(page).toHaveURL('/pulls')
+  await submitSignup(await fillAccount(page, a))
+  await enterCode(page, await latestOtp(a.email))
   await pullsVisible(page)
 })
 

@@ -1,10 +1,10 @@
 import { brand } from '../lib/brand.ts'
-import { expect, test } from './fixtures'
+import { expect, hydrated, test } from './fixtures'
 
 const PAGES = [
   ['/terms', 'Conditions d\'utilisation', '2 novembre 2026'],
   ['/rules', 'Règles de la communauté', '31 octobre 2026'],
-  ['/privacy', 'Politique de confidentialité', '2 novembre 2026'],
+  ['/privacy', 'Politique de confidentialité', '23 décembre 2026'],
 ] as const
 
 for (const [path, h1, updated] of PAGES) {
@@ -28,6 +28,24 @@ for (const [path, h1, updated] of PAGES) {
   })
 }
 
+// Revue 0 de la Task 16a (Minor 4) : même ancre que le sommaire de /settings (components/ui/AnchorLink.tsx) ; une ancre native laissait,
+// au Retour, la page quittée à l'écran sous l'adresse de /terms.
+test('/terms : une ancre du sommaire, « Règles de la communauté » du pied, puis un seul Retour → /terms', async ({ page }) => {
+  await page.goto('/terms')
+  const h1 = page.locator('main h1').filter({ visible: true })
+  const first = page.getByRole('navigation', { name: 'Sommaire' }).getByRole('link').first()
+  await hydrated(first)
+  const href = (await first.getAttribute('href'))!
+  await first.click()
+  await expect(page).toHaveURL(new RegExp(`/terms${href}$`))
+  await expect(page.locator(href)).toBeFocused()
+  await page.locator('article footer').getByRole('link', { name: 'Règles de la communauté', exact: true }).click()
+  await expect(h1).toHaveText('Règles de la communauté')
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/terms${href}$`))
+  await expect(h1).toHaveText('Conditions d\'utilisation')
+})
+
 test('/rules : neuf sections', async ({ page }) => {
   await page.goto('/rules')
   await expect(page.locator('article h2')).toHaveCount(9)
@@ -41,8 +59,12 @@ test('/terms : mentions légales à compléter, marque et version', async ({ pag
   await expect(page.getByText('Version du 2026-11-02')).toBeVisible()
 })
 
-test('/privacy : responsable à compléter, CNIL, conservation et droits', async ({ page }) => {
+test('/privacy : responsable à compléter, CNIL, conservation et droits ; présence : relevée, montrée à qui, masquée où, effacée', async ({ page }) => {
   await page.goto('/privacy')
+  await expect(page.locator('#donnees')).toContainText('la date de ton dernier passage')
+  await expect(page.locator('#destinataires')).toContainText('montrée par défaut à tes amis et, si ton profil est public, aux membres de ta guilde')
+  await expect(page.locator('#destinataires')).toContainText('« Masquer ma présence »')
+  await expect(page.locator('#conservation')).toContainText('les dates de ton dernier passage et de tes visites de ta collection')
   const resp = page.locator('section', { has: page.getByRole('heading', { name: 'Responsable du traitement' }) })
   await expect(resp.getByText('à compléter').first()).toBeVisible()
   await expect(page.getByText('CNIL').first()).toBeVisible()

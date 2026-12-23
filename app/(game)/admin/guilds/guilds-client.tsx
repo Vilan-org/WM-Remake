@@ -145,7 +145,7 @@ export function GuildsClient({ role }: { role: StaffRole }) {
                   >
                     <span className="min-w-0 font-semibold wrap-anywhere">{g.name}</span>
                     <span className="text-sm text-[var(--color-foreground)]/70">{`${formatInt(g.member_count)} ${g.member_count > 1 ? 'membres' : 'membre'}`}</span>
-                    {g.leader_username && <span className="text-sm text-[var(--color-foreground)]/70 wrap-anywhere">{`Chef : ${g.leader_username}`}</span>}
+                    {g.leader_username && <span className="text-sm text-[var(--color-foreground)]/70 wrap-anywhere">{`Chef\u00a0: ${g.leader_username}`}</span>}
                   </Link>
                 </li>
               ))}
@@ -210,7 +210,7 @@ export function GuildsClient({ role }: { role: StaffRole }) {
 
       {d && modal === 'dissolve' && (
         <ActionModal
-          title="Dissoudre cette guilde ?"
+          title={'Dissoudre cette guilde\u202f?'}
           consequence="Les membres sont prévenus. Messages, demandes, dons et scores de la guilde disparaissent."
           action="Dissoudre la guilde"
           tone="danger"
@@ -234,7 +234,7 @@ export function GuildsClient({ role }: { role: StaffRole }) {
       )}
       {d && modal && typeof modal === 'object' && 'message' in modal && (
         <ActionModal
-          title="Supprimer ce message ?"
+          title={'Supprimer ce message\u202f?'}
           consequence="Le message disparaît pour toute la guilde."
           action="Supprimer"
           tone="danger"
@@ -248,7 +248,7 @@ export function GuildsClient({ role }: { role: StaffRole }) {
       )}
       {d && modal && typeof modal === 'object' && 'wish' in modal && (
         <ActionModal
-          title="Retirer cette demande ?"
+          title={'Retirer cette demande\u202f?'}
           consequence="La demande disparaît de la guilde."
           action="Retirer la demande"
           tone="danger"

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv } from '../lib/contract.ts'
-import type { Backend } from './harness.ts'
+import { PUBLISHABLE_KEY, type Backend } from './harness.ts'
 import { sessionCookie, signJwt } from './jwt.ts'
 
 // Variables psql (:'nom') : valeurs citées par psql, aucune concaténation SQL.
@@ -41,12 +41,36 @@ export function authCookie(backend: Pick<Backend, 'supabaseUrl' | 'privateJwk'>,
   return sessionCookie(backend.supabaseUrl, accessToken(backend, uid), uid)
 }
 
+// GoTrue derrière la passerelle, comme supabase-js : clé publiable en apikey (key : la clé secrète, API admin), jeton du joueur en Bearer.
+export function gotrue(supabaseUrl: string, path: string, body?: unknown,
+  { method = body === undefined ? 'GET' : 'POST', key = PUBLISHABLE_KEY, token }: { method?: string; key?: string; token?: string } = {}): Promise<Response> {
+  return fetch(`${supabaseUrl}/auth/v1${path}`, {
+    method,
+    headers: { apikey: key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+// Connexion par mot de passe.
+export const login = (supabaseUrl: string, email: string, password: string): Promise<Response> =>
+  gotrue(supabaseUrl, '/token?grant_type=password', { email, password })
+
 // n copies des n premières cartes du seed de cette rareté (ordre du titre) ; renvoie les ids des copies.
 export function giveCards(databaseUrl: string, uid: string, rarity: string, n = 1): string[] {
   return psql(databaseUrl, `insert into public.user_cards (user_id, card_id, snapshot_title, snapshot_rarity, snapshot_category, snapshot_atk, snapshot_def)
 select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards where rarity = :'rarity' order by wikipedia_title limit :'n'::int
 returning id`, { uid, rarity, n: String(n) }).split('\n')
 }
+
+// Présence (2500, O8) : dernière visite de `uid` il y a `ago` (intervalle SQL), sa date relue au format JSON, « Masquer ma présence ».
+export const seenAgo = (databaseUrl: string, uid: string, ago: string): string =>
+  psql(databaseUrl, `update public.profiles set last_seen_at = now() - :'ago'::interval where id = :'uid'`, { uid, ago })
+export const lastSeen = (databaseUrl: string, uid: string): string =>
+  psql(databaseUrl, `select to_json(last_seen_at) #>> '{}' from public.profiles where id = :'uid'`, { uid })
+export const hidePresence = (databaseUrl: string, uid: string): string => psql(databaseUrl, `select wm.set_pref(:'uid', 'hide_presence', true)`, { uid })
+// Profil privé (réservé à ses amis).
+export const makePrivate = (databaseUrl: string, uid: string): string =>
+  psql(databaseUrl, `update public.profiles set is_public = false where id = :'uid'`, { uid })
 
 // Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions).
 export function api(
@@ -70,6 +94,10 @@ export const idem = () => ({ 'Idempotency-Key': randomUUID() })
 export const RARITIES = ['C', 'PC', 'R', 'SR', 'UR', 'L'] as const
 export const Rarity = z.enum(RARITIES)
 export const Iso = z.iso.datetime({ offset: true })
+// PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9) : profil entier, amitiés, membres de guilde, classement.
+export const Tags = { pro: z.boolean(), guild: z.strictObject({ id: z.uuid(), name: z.string() }).nullable() }
+// Présence d'un joueur montrée à ses amis et aux membres de sa guilde (wm.presence, 2500, O8) ; absente ailleurs, ou s'il la masque.
+export const Seen = { last_seen_at: Iso.nullable().optional(), online: z.boolean().optional() }
 
 // Corps D§8.2 : error = message, code exact (absent si non donné) ; renvoie le corps pour ses clés en plus.
 // Statut vérifié avant JSON.parse : une page HTML (404, 500) s'affiche avec son statut.

@@ -1,3 +1,4 @@
+import { ownId } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // Liste de souhaits du joueur, sous RLS (P19) : modale de carte et bouton rond du détail d'une enchère.
@@ -7,13 +8,15 @@ export async function readWished(cardId: string): Promise<boolean | null> {
   return error ? null : !!data
 }
 
+// Écriture refusée ou perdue : modale de carte, bouton rond d'une enchère, signets du catalogue.
+export const WISH_FAILED = 'La liste de souhaits n\'a pas pu être mise à jour.'
+
 // true : l'état voulu (on = dans la liste) est atteint.
 export async function saveWished(cardId: string, on: boolean): Promise<boolean> {
   const sb = createBrowserSupabase()
-  const { data: auth } = await sb.auth.getSession()
   // select : une écriture que la RLS écarte ne renvoie aucune ligne, ce n'est pas un succès.
   const { data: rows, error } = on
-    ? await sb.from('wishlist_items').insert({ user_id: auth.session?.user.id, card_id: cardId }).select('card_id')
+    ? await sb.from('wishlist_items').insert({ user_id: await ownId(), card_id: cardId }).select('card_id')
     : await sb.from('wishlist_items').delete().eq('card_id', cardId).select('card_id')
   // 23505 : déjà dans la liste (autre onglet), l'état voulu est atteint.
   return error?.code === '23505' || (!error && !!rows?.length)

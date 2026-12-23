@@ -2,15 +2,18 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ContractEnv, RouteSpec } from '../../lib/contract.ts'
-import { api, failed, giveCards, idem, Iso, makeUser, noSession, ok, psql, refused, send } from '../users.ts'
+import { api, failed, giveCards, hidePresence, idem, Iso, lastSeen, makePrivate, makeUser, noSession, ok, psql, refused, Seen, seenAgo, send, Tags } from '../users.ts'
 
 // Formes strictes (comme trades.ts et notifications.ts) : une clé en plus ferait échouer le cas au lieu de disparaître avant le deepEqual.
 // Joueur de wm.friend_search et des deux côtés de wm.friendship_json (R§3.7).
 const UserHit = z.strictObject({ id: z.uuid(), username: z.string(), avatar_url: z.string().nullable() })
+// Joueur d'une amitié : pro et guild (2480, O9) quand elle est acceptée ou que son profil est public, absents sinon ; sa présence (2500, O8)
+// quand elle est acceptée.
+const Player = UserHit.extend({ pro: Tags.pro.optional(), guild: Tags.guild.optional(), ...Seen })
 // Objet Friendship de wm.friendship_json : les 5 colonnes de public.friendships (to_jsonb, aucune autre au miroir 0005) et ses deux joueurs.
 const Friendship = z.strictObject({
   id: z.uuid(), status: z.enum(['pending', 'accepted']), requester_id: z.uuid(), addressee_id: z.uuid(),
-  requester: UserHit, addressee: UserHit, created_at: Iso,
+  requester: Player, addressee: Player, created_at: Iso,
 })
 const One = z.strictObject({ friendship: Friendship })
 
@@ -56,6 +59,48 @@ export const friendsList: RouteSpec = {
           [sent, 'pending', me.uid, me.username, to.uid, to.username],
           [received, 'pending', from.uid, from.username, me.uid, me.username],
         ])
+      },
+    },
+    {
+      name: 'pro et guild des joueurs (2480, O9) : ami PRO dans une guilde → pro vrai, guild { id, name } ; demande reçue d\'un profil privé '
+        + '→ ni pro ni guild ; demande d\'un profil public → pro faux, guild nul',
+      run: async (env) => {
+        const [me, friend, shy, open] = Array.from({ length: 4 }, () => player(env))
+        sql(env, `update public.profiles set is_pro = true where id = :'u'`, { u: friend.uid })
+        makePrivate(db(env), shy.uid)
+        const g = sql(env, `select wm.guild_create(:'u', 'O9 ' || substr(gen_random_uuid()::text, 1, 8)) -> 'guild' ->> 'id'`, { u: friend.uid })
+        const name = sql(env, `select name from public.guilds where id = :'g'`, { g })
+        befriend(env, friend.uid, me.uid)
+        request(env, shy.uid, me.uid)
+        request(env, open.uid, me.uid)
+        const { friendships } = await ok(await api(env, '/api/friends', { uid: me.uid }), z.strictObject({ friendships: z.array(Friendship) }))
+        const side = (uid: string) => friendships.find((f) => f.requester_id === uid)!.requester
+        assert.deepEqual([side(friend.uid).pro, side(friend.uid).guild], [true, { id: g, name }])
+        assert.ok(!('pro' in side(shy.uid)) && !('guild' in side(shy.uid)), JSON.stringify(side(shy.uid)))
+        assert.deepEqual([side(open.uid).pro, side(open.uid).guild], [false, null])
+      },
+    },
+    {
+      name: 'présence (2500, O8) : ami vu il y a 1 min → online vrai et sa date ; vu il y a 2 h → online faux et sa date ; ami qui la masque, '
+        + 'demande reçue → aucune clé ; le lecteur relevé par sa lecture (access_seen), puis gardé sous 5 min',
+      run: async (env) => {
+        const [me, on, off, hidden, asking] = Array.from({ length: 5 }, () => player(env))
+        for (const f of [on, off, hidden]) befriend(env, f.uid, me.uid)
+        request(env, asking.uid, me.uid)
+        for (const u of [on, hidden, asking]) seenAgo(db(env), u.uid, '1 minute')
+        seenAgo(db(env), off.uid, '2 hours')
+        hidePresence(db(env), hidden.uid)
+        const seen = (uid: string) => lastSeen(db(env), uid)
+        const read = async () => (await ok(await api(env, '/api/friends', { uid: me.uid }), z.strictObject({ friendships: z.array(Friendship) }))).friendships
+        const friendships = await read()
+        const side = (uid: string) => friendships.find((f) => f.requester_id === uid)!.requester
+        assert.deepEqual([side(on.uid).online, side(on.uid).last_seen_at], [true, seen(on.uid)])
+        assert.deepEqual([side(off.uid).online, side(off.uid).last_seen_at], [false, seen(off.uid)])
+        for (const p of [side(hidden.uid), side(asking.uid)]) assert.ok(!('online' in p) && !('last_seen_at' in p), JSON.stringify(p))
+        const mine = seen(me.uid)
+        assert.equal(sql(env, `select :'t'::timestamptz > now() - interval '1 minute'`, { t: mine }), 't', mine)
+        await read()
+        assert.equal(seen(me.uid), mine)
       },
     },
   ],

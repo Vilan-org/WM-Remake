@@ -1,41 +1,64 @@
 'use client'
 
+import { ArrowLeft, ArrowRightLeft, MessageCircle, SendHorizontal, Swords } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { link, primary } from '@/components/ui/button'
+import { useShop } from '@/components/shop/ShopProvider'
+import { Avatar } from '@/components/ui/Avatar'
+import { ChefPill } from '@/components/ui/Badge'
+import { iconBtn, lineIcon, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
+import { Empty, EmptyIcon } from '@/components/ui/Empty'
+import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
+import { frameless } from '@/components/ui/panel'
+import { seenLine } from '@/components/ui/PlayerName'
+import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatLongDate, formatTime } from '@/lib/format'
+import { challengeToast } from '@/lib/challenge'
+import { formatDay, formatInt, profileHref } from '@/lib/format'
+import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { usePoll } from '@/lib/poll'
+import { reducedMotion } from '@/lib/prefs'
 import { PeerParams } from '@/lib/schemas'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
-import type { GuildChat, Message, Thread as Data } from './types'
+import { Bubble } from './Bubble'
+import { Pills, Stranger, usePeer } from './Peer'
+import { DM_MAX, type GuildChat, type Message, type Thread as Data } from './types'
 
-const MAX = 2000
 const GUILD_MAX = 1000
 // Réponse perdue, 5xx ou corps illisible : le message a pu être créé ; renvoyé tel quel, il garde sa clé et le serveur rejoue sa réponse.
-const UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. La conversation se met à jour.'
-const GUILD_UNSURE = 'Le message n\'a pas été confirmé : il a peut-être été envoyé. Le chat se met à jour.'
+const UNSURE = 'Le message n\'a pas été confirmé\u00a0: il a peut-être été envoyé. La conversation se met à jour.'
+const GUILD_UNSURE = 'Le message n\'a pas été confirmé\u00a0: il a peut-être été envoyé. Le chat se met à jour.'
 // En-tête d'un fil de guilde : lu comme un fil d'amis (champ de saisie, pas de pair).
 const GUILD_HEAD: Omit<Data, 'messages'> = { peer: { id: '', username: '', avatar_url: null }, isFriend: true }
 // Un message de guilde est rendu comme un message privé : l'auteur est l'expéditeur.
 const fromGuild = (m: GuildChat): Message => ({ id: m.id, sender_id: m.user_id, recipient_id: '', content: m.content, read: true, created_at: m.created_at, username: m.username })
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+// Séparateurs du fil (M .jour, .jour.neuf), hors des li : un trait de chaque côté du libellé.
+const SEP = 'my-2 flex items-center gap-3 text-xs font-semibold before:h-px before:flex-1 after:h-px after:flex-1'
+const DAY = `${SEP} text-[var(--color-foreground)]/60 before:bg-[var(--color-border)] after:bg-[var(--color-border)]`
+const FRESH = `${SEP} text-[var(--color-accent-light)] before:bg-[var(--color-accent)]/40 after:bg-[var(--color-accent)]/40`
 
 // Fil avec un pair (/dms?with=<id>), remonté pour chaque pair (key), ou chat de la guilde (G13 : même fil, autre canal). Lu à chaque
-// affichage (Activity compris), puis toutes les 5 s tant que la page est visible ; le main défile, jamais un conteneur du fil (R§6.3), la
-// saisie collée en bas. Aucun id fixe (useId). Chat de guilde : /api/guilds/chat, 1 000 caractères, pseudo au-dessus de la bulle d'un autre,
+// affichage (Activity compris), puis toutes les 5 s tant que la page est visible. Aucun id fixe (useId).
+// Fil privé (M messages) : panneau à la hauteur de la fenêtre (l'appelant le borne), le fil défile dans son conteneur et jamais main ;
+// en-tête (pseudo en h2, Échanger, Défier), pastilles de ce qui est en cours, séparateurs de jour et « nouveau message » ; hors amis, la
+// demande reçue, envoyée ou à faire (Peer.tsx) à la place de la saisie.
+// Chat de guilde : main défile, la saisie collée en bas ; /api/guilds/chat, 1 000 caractères, pseudo au-dessus de la bulle d'un autre,
 // ni pair, ni marquage lu, ni « Joueur introuvable » ; un 404 (plus de guilde) appelle onGone.
+// leaderId : le chef de la guilde, « Chef » à côté de son pseudo (M .auteur .chef).
 export function Thread({ channel, me, onSent, onSettled, onGone }: {
-  channel: { kind: 'dm'; peerId: string } | { kind: 'guild' }; me: string; onSent: () => void; onSettled: () => void; onGone?: () => void
+  channel: { kind: 'dm'; peerId: string } | { kind: 'guild'; leaderId?: string | null }; me: string; onSent: () => void; onSettled: () => void; onGone?: () => void
 }) {
   const guild = channel.kind === 'guild'
   const peerId = channel.kind === 'dm' ? channel.peerId : ''
   const path = guild ? '/api/guilds/chat' : `/api/chat/${encodeURIComponent(peerId)}`
-  const max = guild ? GUILD_MAX : MAX
+  const max = guild ? GUILD_MAX : DM_MAX
   const id = useId()
+  const router = useRouter()
+  const { reload } = useShop()
   const [head, setHead] = useState<Omit<Data, 'messages'> | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [failed, setFailed] = useState(false)
@@ -46,48 +69,71 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   const [sending, setSending] = useState(false)
   // Échec du dernier envoi (role=alert) : un refus reste jusqu'à l'envoi suivant, une issue incertaine jusqu'au premier message nouveau lu.
   const [error, setError] = useState<{ text: string; unsure: boolean } | null>(null)
+  // Premier message non lu du pair à la première lecture, et leur nombre : « Nouveau message » reste devant lui jusqu'à la sortie du fil,
+  // même une fois marqué lu.
+  const [fresh, setFresh] = useState<{ id: string; n: number } | null>(null)
+  // Défi, réponse à une demande ou demande d'ami en cours : aria-disabled et garde.
+  const [acting, setActing] = useState(false)
   const inflight = useRef(false)
-  // Faux une fois le fil caché (Activity) ou démonté (autre pair) : une lecture encore en vol ne marque plus rien lu.
+  const busy = useRef(false)
+  // Faux une fois le fil caché (Activity) ou démonté (autre pair) : une lecture encore en vol ne marque plus rien lu, un défi qui aboutit
+  // tard n'emmène pas ailleurs.
   const live = useRef(false)
   // Clés des envois (B15) : aucune relecture ne les oublie, seulement apiOnce (réponse lue) et toute modification du champ.
   const keys = useRef(new Map<string, string>())
+  // Clés des actions sur le pair (défi, demande d'ami), à part : modifier le champ ne les oublie pas.
+  const actKeys = useRef(new Map<string, string>())
   // Lectures ordonnées : seule la dernière partie s'applique ; celles parties avant la réponse d'un envoi sont jetées (hold).
   const gen = useRef(0)
   const hold = useRef(0)
+  const firstRead = useRef(true)
   // Messages affichés, à jour avant leur rendu : la nouveauté d'une lecture ou d'un envoi s'y mesure.
   const shown = useRef<Message[]>([])
   // Défilement au rendu suivant : à l'ouverture, puis pour un message nouveau quand le joueur était en bas.
   // Chat de guilde : la page garde son en-tête et ses onglets à l'ouverture, seuls les messages nouveaux défilent.
   const stick = useRef<ScrollBehavior | null>(guild ? null : 'instant')
   const root = useRef<HTMLDivElement>(null)
-  const items = useRef<HTMLOListElement>(null)
+  const log = useRef<HTMLDivElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const lost = useRef<HTMLHeadingElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const notFriend = useRef<HTMLParagraphElement>(null)
+  const peer = usePeer(peerId, me)
 
-  // En bas : le dernier message entier au-dessus de la saisie collée.
+  // En bas : le dernier message entier, au-dessus du bas de ce qui défile (le log du fil privé, main pour le chat de guilde) et de la
+  // saisie collée. Chat de guilde : main défile aussi les panneaux du dessous (accueil de /guild), le message doit être encore à l'écran.
   const atBottom = () => {
-    const last = items.current?.lastElementChild
-    return !last || !bottom.current || last.getBoundingClientRect().bottom <= bottom.current.getBoundingClientRect().top + 1
+    const items = log.current?.getElementsByTagName('li')
+    const last = items?.[items.length - 1]
+    const area = guild ? root.current?.closest('main') : log.current
+    if (!last || !area) return true
+    const view = area.getBoundingClientRect()
+    const { bottom: end } = last.getBoundingClientRect()
+    return end <= Math.min(view.bottom, bottom.current?.getBoundingClientRect().top ?? Infinity) + 1 && (!guild || end > view.top)
   }
   // Rend vrai si un message n'était pas encore affiché.
   const show = (next: Message[]) => {
     const old = new Set(shown.current.map((m) => m.id))
-    const fresh = next.some((m) => !old.has(m.id))
-    if (fresh && stick.current === null && atBottom()) stick.current = reduced() ? 'instant' : 'smooth'
+    const isNew = next.some((m) => !old.has(m.id))
+    // Chat de guilde : rien à la première lecture (la page garde son en-tête), seulement pour un message venu après.
+    if (isNew && stick.current === null && (!guild || shown.current.length > 0) && atBottom()) stick.current = reducedMotion() ? 'instant' : 'smooth'
     shown.current = next
     setMessages(next)
-    return fresh
+    return isNew
   }
 
-  // Lu par le destinataire seul (RLS) ; le trigger marque aussi la notification chat_message du couple, que la cloche relit. Un échec ne
-  // fait rien : le poll suivant réessaie.
+  // Lu par le destinataire seul (RLS) ; le trigger marque aussi la notification chat_message du couple, que la cloche relit, et la boutique
+  // est relue pour le compteur Messages de la coquille (J12 : même page, aucune navigation ne la relit). Un échec ne fait rien : le poll
+  // suivant réessaie.
   const markRead = () => void createBrowserSupabase().from('chat_messages').update({ read: true })
     .eq('sender_id', peerId).eq('recipient_id', me).eq('read', false)
-    .then(({ error: e }) => { if (!e) void unreadStore().refresh() }, () => {})
+    .then(({ error: e }) => {
+      if (e) return
+      void unreadStore().refresh()
+      void reload()
+    }, () => {})
 
   const read = () => {
     const g = ++gen.current
@@ -103,6 +149,11 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
       }
       const t = r as Data
       if (!t.peer) return setFailed(true)
+      if (firstRead.current) {
+        firstRead.current = false
+        const unread = t.messages.filter((m) => m.sender_id === peerId && !m.read)
+        setFresh(unread.length ? { id: unread[0].id, n: unread.length } : null)
+      }
       setHead({ peer: t.peer, isFriend: t.isFriend })
       if (show(t.messages)) setError((e) => (e?.unsure ? null : e))
       setFailed(false)
@@ -119,25 +170,49 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   }
   useEffect(() => {
     live.current = true
-    return () => { live.current = false }
+    return () => {
+      live.current = false
+      // Fil quitté : au retour (Activity le garde), le repère va devant ce qui est arrivé entre-temps.
+      firstRead.current = true
+    }
   }, [])
-  const onShow = useEffectEvent(() => { if (!missing) void read() })
+  // Le lien et le contexte du pair avec le fil, à chaque affichage ; pas dans le poll.
+  const onShow = useEffectEvent(() => {
+    if (missing) return
+    void read()
+    if (!guild) void peer.read()
+  })
   useEffect(() => onShow(), [])
   usePoll(read, 5_000, !missing)
+  // Amitié changée sous le fil (poll) : le lien est relu, jamais à la première lecture (déjà partie avec le fil).
+  const friend = head?.isFriend
+  const seenFriend = useRef(friend)
+  const onFriend = useEffectEvent(() => {
+    const was = seenFriend.current
+    seenFriend.current = friend
+    if (!guild && was !== undefined && was !== friend) void peer.read()
+  })
+  useEffect(() => onFriend(), [friend])
 
-  const settled = !!head || failed || missing
+  // Fil privé : prêt avec son lien et son contexte (lectures qui aboutissent toujours) ; tant qu'ils manquent, le chargement.
+  const loaded = !!head && (guild || peer.settled)
+  const settled = loaded || failed || missing
   const onReady = useEffectEvent(onSettled)
   useEffect(() => { if (settled) onReady() }, [settled])
 
   useLayoutEffect(() => {
-    if (!head || !stick.current) return
-    root.current?.closest('main')?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: stick.current })
+    if (!loaded || !stick.current) return
+    // Chat de guilde : le bas du fil (sa saisie) au bas de main, jamais le bas de la page (l'accueil de /guild a d'autres panneaux dessous).
+    if (guild) root.current?.scrollIntoView({ block: 'end', behavior: stick.current })
+    else log.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: stick.current })
     stick.current = null
-  }, [head, messages])
+  }, [guild, loaded, messages])
 
-  // Le contrôle focalisé disparaît (fil ouvert depuis la liste cachée, « Réessayer », saisie remplacée quand l'amitié change) : le focus
-  // tombé sur body va au titre du fil, au « Réessayer » revenu, à « Joueur introuvable », ou à ce qui remplace la saisie.
-  const kind = missing ? 'missing' : head ? (head.isFriend ? 'friend' : 'stranger') : failed ? 'failed' : null
+  // Le contrôle focalisé disparaît (fil ouvert depuis la liste cachée, « Réessayer », saisie remplacée quand l'amitié change, action sur
+  // une demande) : le focus tombé sur body va au titre du fil, au « Réessayer » revenu, à « Joueur introuvable », ou à ce qui remplace
+  // la saisie ou l'action.
+  const relation = head?.isFriend ? undefined : peer.relation
+  const kind = missing ? 'missing' : head && loaded ? (head.isFriend ? 'friend' : `stranger:${relation?.kind ?? '?'}`) : failed ? 'failed' : null
   const prev = useRef<typeof kind>(null)
   const retried = useRef(false)
   useEffect(() => {
@@ -148,7 +223,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
     if (document.activeElement !== document.body) return
     if (kind === 'missing') lost.current?.focus()
     else if (kind === 'failed') retryButton.current?.focus()
-    else if (from === 'friend' || from === 'stranger') (kind === 'friend' ? field : notFriend).current?.focus()
+    else if (from === 'friend' || from?.startsWith('stranger')) (kind === 'friend' ? field : notFriend).current?.focus()
     // Sans défilement : l'ouverture montre le dernier message.
     else title.current?.focus({ preventScroll: true })
   }, [kind])
@@ -198,71 +273,172 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
     }
   }
 
+  // Une action sur le pair à la fois, rendue même si elle lève. Défi : l'arène si le fil est encore affiché, et le toast ; un refus ou une
+  // issue inconnue en toast.
+  async function act(run: () => Promise<unknown>) {
+    if (busy.current) return
+    busy.current = true
+    setActing(true)
+    try {
+      await run()
+    } finally {
+      busy.current = false
+      setActing(false)
+    }
+  }
+  const challenge = (username: string) => act(() => challengeToast(router, actKeys.current, { id: peerId, username }, live))
+  // Demande reçue, acceptée ou refusée ; demande envoyée : en toast, puis le fil (la saisie) et le lien relus, et la boutique (compteur Amis).
+  const write = (intent: string, to: string, init: RequestInit, done: string) => act(async () => {
+    await toastWrite(actKeys.current, intent, to, init, done)
+    await read()
+    await peer.read()
+    void reload()
+  })
+
   if (missing) {
     return (
-      <div className="card-frame flex flex-col items-center gap-3 p-6 text-center">
+      // card-frame gardé (contrat R§6.8, règle 1), son cadre effacé : le panneau encadre déjà.
+      <div className={`${frameless} m-auto flex flex-col items-center gap-3 p-6 text-center`}>
         <h2 ref={lost} tabIndex={-1} className="text-lg font-bold outline-none">Joueur introuvable</h2>
         <Link href="/dms" className={link}>Retour aux messages</Link>
       </div>
     )
   }
-  if (!head) return failed ? <LoadError ref={retryButton} onRetry={retry} /> : <Loading label="Chargement des messages" />
-  const { peer } = head
+  if (!head || !loaded) {
+    if (!failed) return <Loading label="Chargement des messages" />
+    return guild ? <LoadError ref={retryButton} onRetry={retry} /> : <div className="m-auto p-4"><LoadError ref={retryButton} onRetry={retry} /></div>
+  }
+  const name = head.peer.username
   // Pseudo lu en clair : encodé dans le lien (pseudo hérité).
-  const profile = `/profile/${encodeURIComponent(peer.username)}`
+  const profile = profileHref(name)
   const off = sending || !value.trim()
+  const status = relation && RELATION_STATUS[relation.kind]
+  const presence = head.isFriend && seenLine(peer.seen)
+  // Log sans défilement propre : chat de guilde (main défile), ou fil vide hors amis.
+  const plain = guild || !(messages.length || head.isFriend)
+
+  // Tranches du fil : une à chaque jour, une au premier non lu de l'ouverture ; leur titre hors des li (le log ne compte que les messages).
+  const parts: { label: string; isNew: boolean; items: Message[] }[] = []
+  let day = ''
+  for (const m of messages) {
+    const d = formatDay(m.created_at)
+    const n = fresh && m.id === fresh.id ? (fresh.n > 1 ? `${formatInt(fresh.n)} nouveaux messages` : 'Nouveau message') : ''
+    if (d !== day || n) {
+      parts.push({ label: d === day ? n : n ? `${d} · ${n.toLowerCase()}` : d, isNew: !!n, items: [] })
+      day = d
+    }
+    parts[parts.length - 1].items.push(m)
+  }
+
   return (
-    <div ref={root} className="space-y-3">
+    <div ref={root} className={guild ? 'space-y-3' : 'flex min-h-0 flex-1 flex-col'}>
       {!guild && (
-        <h2 ref={title} tabIndex={-1} className="text-lg font-bold outline-none">
-          <Link href={profile} className="inline-flex min-h-11 items-center wrap-anywhere text-[var(--color-accent-light)] underline-offset-2 hover:underline">
-            {peer.username}
+        // En-tête du fil (M .fil-h) : retour au téléphone, qui (lien étiré vers son profil, pseudo en h2), Échanger et Défier entre amis
+        // (icônes sans contour au téléphone).
+        <div className="flex items-center gap-3 border-b border-[var(--color-border)] py-3 pr-4 pl-[18px] max-md:gap-2 max-md:py-1.5 max-md:pr-2 max-md:pl-1">
+          {/* « ← Conversations » gardé (J4) : son nom est celui du lien d'avant. */}
+          <Link href="/dms" className={`${iconBtn} shrink-0 md:hidden`}>
+            <ArrowLeft aria-hidden="true" className="size-5" />
+            <span className="sr-only">← Conversations</span>
           </Link>
-        </h2>
+          <div className="relative flex min-h-11 min-w-0 flex-1 items-center gap-3 max-md:gap-2.5">
+            <Avatar url={head.peer.avatar_url} name={name} size="ml" className="max-md:size-[38px] max-md:text-base" />
+            <div className="min-w-0">
+              <h2 ref={title} tabIndex={-1} className="text-[17px] leading-tight font-bold outline-none max-md:text-base">
+                <Link href={profile} className={`${stretched} wrap-anywhere hover:underline`}>{name}</Link>
+              </h2>
+              {/* Hors amis, le lien (« Demande envoyée ») ; entre amis, sa présence (« En ligne », « Vu il y a 2 h »). */}
+              {(status || presence) && <p className="mt-0.5 text-[12.5px] text-[var(--color-foreground)]/60">{status || presence}</p>}
+            </div>
+          </div>
+          {head.isFriend && (
+            <div className="flex shrink-0 gap-2 max-md:gap-0.5">
+              <Link href={`/trades/new?with=${head.peer.id}`} className={`${lineSm} max-md:border-transparent`}>
+                <ArrowRightLeft aria-hidden="true" className={lineIcon} />
+                <span className="max-md:sr-only">Échanger<span className="sr-only">{` avec ${name}`}</span></span>
+              </Link>
+              <button type="button" aria-disabled={acting || undefined} onClick={() => void challenge(name)} className={`${lineSm} max-md:border-transparent`}>
+                <Swords aria-hidden="true" className={lineIcon} />
+                <span className="max-md:sr-only">Défier<span className="sr-only">{` ${name}`}</span></span>
+              </button>
+            </div>
+          )}
+        </div>
       )}
-      {/* Sans rôle sur l'ol ni ses li : un ol au rôle log perdrait sa sémantique de liste (axe listitem). */}
-      <div role="log" aria-label={guild ? 'Chat de la guilde' : `Messages avec ${peer.username}`}>
-        {messages.length ? (
-          <ol ref={items} className="space-y-2">
-            {messages.map((m, i) => {
-              const mine = m.sender_id === me
-              const day = formatLongDate(m.created_at)
-              const name = guild ? m.username ?? '' : peer.username
-              return (
-                <Fragment key={m.id}>
-                  {(i === 0 || formatLongDate(messages[i - 1].created_at) !== day) && (
-                    <li className="py-2 text-center text-xs font-medium text-[var(--color-foreground)]/70">{day}</li>
-                  )}
-                  <li className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`min-w-0 max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'bg-[var(--color-accent)]/15' : 'bg-[var(--color-surface-light)]'}`}>
-                      {guild && !mine && (
-                        <Link href={`/profile/${encodeURIComponent(name)}`} className={`${link} wrap-anywhere`}>{name}</Link>
-                      )}
-                      <p className="whitespace-pre-wrap wrap-anywhere text-sm">
-                        <span className="sr-only">{mine ? 'Toi : ' : `${name} : `}</span>
-                        {m.content}
-                      </p>
-                      <time dateTime={m.created_at} className="mt-1 block text-right text-xs text-[var(--color-foreground)]/70">{formatTime(m.created_at)}</time>
-                    </div>
-                  </li>
-                </Fragment>
-              )
-            })}
-          </ol>
-        ) : (
-          <p className="card-frame p-6 text-center text-sm">Aucun message pour l&apos;instant.</p>
+      {!guild && <Pills name={name} pills={peer.pills} />}
+      {/* Sans rôle sur les ol ni leurs li : un ol au rôle log perdrait sa sémantique de liste (axe listitem). Fil privé : le log est ce
+          qui défile (M .dm-fil .fil), focalisable pour défiler au clavier (axe scrollable-region-focusable) ; hors amis et sans message, il
+          reste (« Messages avec X »), vide et sans place : l'état hors amis est seul au milieu du volet (M messages--<pseudo>). */}
+      <div
+        ref={log}
+        role="log"
+        aria-label={guild ? 'Chat de la guilde' : `Messages avec ${name}`}
+        tabIndex={plain ? undefined : 0}
+        className={plain ? undefined : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-3.5 pb-2 focus-visible:-outline-offset-2 md:px-[18px] md:pt-4'}
+      >
+        {messages.length ? parts.map((p) => (
+          <Fragment key={p.items[0].id}>
+            <p className={p.isNew ? FRESH : DAY}>{p.label}</p>
+            <ol className="flex flex-col gap-1.5">
+              {p.items.map((m) => {
+                const mine = m.sender_id === me
+                const who = guild ? m.username ?? '' : name
+                return (
+                  <Bubble key={m.id} mine={mine} name={who} content={m.content} at={m.created_at}>
+                    {guild && !mine && (
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <Link href={profileHref(who)} className={`${link} wrap-anywhere`}>{who}</Link>
+                        {channel.kind === 'guild' && m.sender_id === channel.leaderId && <ChefPill />}
+                      </span>
+                    )}
+                  </Bubble>
+                )
+              })}
+            </ol>
+          </Fragment>
+        )) : guild ? (
+          // card-frame gardé (règle 1), son cadre effacé : le panneau « Chat de la guilde » encadre déjà (Task 15c).
+          <p className={`${frameless} p-6 text-center text-sm`}>Aucun message pour l&apos;instant.</p>
+        ) : head.isFriend && (
+          <div className="m-auto"><Empty art={<EmptyIcon icon={MessageCircle} />} title="Aucun message pour l'instant." /></div>
         )}
       </div>
-      <div ref={bottom} className="sticky bottom-0 space-y-2 border-t border-[var(--color-border)] bg-[var(--color-background)] py-3">
-        {head.isFriend ? (
-          <form onSubmit={(e) => void send(e)} className="space-y-2">
+      {!head.isFriend && (
+        // Sous le fil d'un ancien ami, à la place de la saisie ; sans message, seul au milieu du volet.
+        <div className={messages.length ? 'border-t border-[var(--color-border)]' : 'flex min-h-0 flex-1 flex-col overflow-y-auto'}>
+          <div className={messages.length ? undefined : 'm-auto'}>
+            <Stranger
+              ref={notFriend}
+              name={name}
+              profile={profile}
+              relation={relation}
+              busy={acting}
+              onAnswer={(action) => {
+                if (relation?.kind === 'received') void write(...friendAnswer(relation.f.id, action, name))
+              }}
+              onAdd={() => void write(...friendAdd(head.peer))}
+            />
+          </div>
+        </div>
+      )}
+      {head.isFriend && (
+        <div
+          ref={bottom}
+          className={guild
+            // Collée en bas dès md ; au téléphone, à la fin du fil (M .chat-p) : collée, elle cacherait les messages du premier écran.
+            ? 'border-t border-[var(--color-border)] bg-[var(--color-surface)] py-3 md:sticky md:bottom-0'
+            : 'border-t border-[var(--color-border)] px-4 pt-2.5 pb-3 md:px-[18px] max-md:bg-[var(--color-surface)]'}
+        >
+          {/* Zone d'écriture (M .compose) : le champ et « Envoyer », puis le compteur et l'aide du clavier. */}
+          <form onSubmit={(e) => void send(e)} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-1.5">
             <textarea
               ref={field}
               aria-label="Ton message"
               aria-describedby={`${id}-help ${id}-count`}
+              placeholder={guild ? 'Écris à la guilde…' : `Écris à ${name}…`}
               value={value}
               maxLength={max}
-              rows={2}
+              rows={1}
               readOnly={sending}
               onChange={(e) => {
                 keys.current.clear()
@@ -275,25 +451,22 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
                 e.preventDefault()
                 if (!e.repeat) void send()
               }}
-              className="block w-full resize-y rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 py-2.5 text-sm"
+              // Hauteur suivant le texte jusqu'à 144 px (field-sizing, Baseline 2026) ; ailleurs, une ligne qui défile.
+              className={`${control} block max-h-36 w-full resize-none rounded-[14px] py-3 placeholder:text-[var(--color-foreground)]/60 field-sizing-content`}
             />
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <p id={`${id}-help`} className="text-xs text-[var(--color-foreground)]/70">Entrée pour envoyer, Maj+Entrée pour aller à la ligne.</p>
-              <div className="flex items-center gap-3">
-                {/* value.length : unités UTF-16, plus strict que les caractères comptés par le serveur, jamais plus large. */}
-                <span id={`${id}-count`} className="text-xs tabular-nums text-[var(--color-foreground)]/70">{`${formatInt(value.length)} / ${formatInt(max)}`}</span>
-                <button type="submit" aria-disabled={off || undefined} className={`${primary} justify-center`}>Envoyer</button>
-              </div>
+            <button type="submit" aria-disabled={off || undefined} className={sendBtn}>
+              <SendHorizontal aria-hidden="true" className="size-5" />
+              <span className="sr-only">Envoyer</span>
+            </button>
+            <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-foreground)]/70">
+              {/* value.length : unités UTF-16, plus strict que les caractères comptés par le serveur, jamais plus large. */}
+              <span id={`${id}-count`} className="tabular-nums">{`${formatInt(value.length)} / ${formatInt(max)}`}</span>
+              <p id={`${id}-help`}>Entrée pour envoyer, Maj+Entrée pour aller à la ligne.</p>
             </div>
-            {error && <p role="alert" className="text-sm font-medium text-red-400">{error.text}</p>}
+            {error && <p role="alert" className="col-span-2 text-sm font-medium text-red-400">{error.text}</p>}
           </form>
-        ) : (
-          <>
-            <p ref={notFriend} tabIndex={-1} className="text-sm font-medium outline-none">Vous devez être amis pour vous écrire</p>
-            <Link href={profile} className={`${link} wrap-anywhere`}>{`Profil de ${peer.username}`}</Link>
-          </>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

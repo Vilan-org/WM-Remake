@@ -54,12 +54,20 @@ do $$ begin
   assert not exists (select from wm.config where key in ('guild', 'achievements') and coalesce(note, '') = ''), 'note manquante';
 end $$;
 
--- Rejeu de 2000, suivi de 2250 puis 2320 qui redéfinissent check_invariants (M5b-18) : mêmes valeurs, et une valeur déjà posée garde la sienne.
+-- Rejeu de 2000, suivi de 2250, 2320 puis 2420 qui redéfinissent check_invariants (M5b-18) : mêmes valeurs, et une valeur déjà posée garde la sienne.
 create temp table progress_config as select pg_temp.progress_config() v;
 update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 \ir ../migrations/2000_wm_progress_core.sql
 \ir ../migrations/2250_wm_account_delete.sql
 \ir ../migrations/2320_wm_stripe_ops.sql
+\ir ../migrations/2420_wm_pack_extras.sql
+-- Puis 2440 (Task 20, O2), qui redéfinit draw_cards, battle_finish, grace_status, check_invariants et account_export (M5b-18).
+\ir ../migrations/2440_wm_daily_quests.sql
+-- Puis 2480 (Task 24, O9), qui redéfinit guild_score_add (statistiques par membre) et account_export (M5b-18).
+\ir ../migrations/2480_wm_social_extras.sql
+\ir ../migrations/2490_wm_profile_extras.sql
+\ir ../migrations/2500_wm_presence.sql
+\ir ../migrations/2530_wm_recent_day.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;
@@ -238,14 +246,15 @@ do $$ declare a uuid := pg_temp.player('GuiCreA'); b uuid := pg_temp.player('Gui
   r := wm.guild_create(a, '  Les Archivistes ', 'Une guilde.');
   select * into g from public.guilds where leader_id = a;
   select * into m from public.guild_members where user_id = a;
-  assert r = jsonb_build_object('guild', jsonb_build_object('id', g.id, 'name', 'Les Archivistes', 'description', 'Une guilde.',
+  -- week_members (2480, O9) : vérifiée par 49_social_extras ; online_count (2500, O8) : par 51_presence.
+  assert r - array['week_members', 'online_count'] = jsonb_build_object('guild', jsonb_build_object('id', g.id, 'name', 'Les Archivistes', 'description', 'Une guilde.',
       'leader_id', a, 'created_at', g.created_at),
     'membership', jsonb_build_object('guild_id', g.id, 'user_id', a, 'role', 'leader', 'joined_at', m.joined_at),
     'member_count', 1, 'invites', '[]'::jsonb), r::text;
   assert g.name = 'Les Archivistes' and m.guild_id = g.id, 'lignes';
   assert wm.guild_get(a) = r, 'guild_get';
   -- Sans guilde : guild et membership nuls, 0 membre, invitations en tableau.
-  assert wm.guild_get(b) = '{"guild": null, "membership": null, "member_count": 0, "invites": []}', wm.guild_get(b)::text;
+  assert wm.guild_get(b) = '{"guild": null, "membership": null, "member_count": 0, "invites": [], "week_members": [], "online_count": 0}', wm.guild_get(b)::text;
   -- Même clé deux fois : même corps, une seule guilde (sans clé, le second appel serait un 409).
   r := wm.guild_create(b, 'Clé', p_idem => 'k-gcreate');
   assert wm.guild_create(b, 'Clé', p_idem => 'k-gcreate') = r, 'rejeu de la clé';
@@ -288,7 +297,7 @@ do $$ declare a uuid := pg_temp.player('GuiInvA'); b uuid := pg_temp.player('Gui
     'notification';
   select created_at into t from wm.guild_invites where guild_id = g and user_id = b;
   assert wm.guild_get(b) -> 'invites' = jsonb_build_array(jsonb_build_object('guild_id', g, 'guild_name', 'Les Archivistes',
-    'inviter_username', 'GuiInvA', 'created_at', t)), wm.guild_get(b)::text;
+    'inviter_username', 'GuiInvA', 'created_at', t, 'inviter_avatar_url', null, 'member_count', 2, 'rank', null)), wm.guild_get(b)::text;
   -- Réinvité par un autre membre : une ligne, réécrite (inviteur et instant), deux notifications.
   perform pg_temp.friends(m, b);
   assert wm.guild_invite(m, b) = '{"ok": true}', 'réinvitation';
@@ -532,7 +541,12 @@ do $$ declare a uuid := pg_temp.player('GuiMeA'); b uuid := pg_temp.player('GuiM
   update public.guild_members set joined_at = '2026-01-05' where user_id = a;
   update public.guild_members set joined_at = '2026-01-03' where user_id = b;
   update public.guild_members set joined_at = '2026-01-02' where user_id = c;
+  -- Clés de 2480 (O9 : avatar, pro, guild, statistiques, karma) et de 2500 (O8 : présence) retirées : vérifiées par 49_social_extras et
+  -- 51_presence.
   r := wm.guild_members(a);
+  r := jsonb_set(r, '{members}', (select jsonb_agg(k - array['avatar_url', 'pro', 'guild', 'rank', 'wins', 'wb', 'points', 'karma', 'online',
+      'last_seen_at'] order by n)
+    from jsonb_array_elements(r -> 'members') with ordinality t(k, n)));
   assert r = jsonb_build_object('members', jsonb_build_array(
       jsonb_build_object('user_id', a, 'id', a, 'username', 'GuiMeA', 'profile', '{"username": "GuiMeA"}'::jsonb,
         'user', '{"username": "GuiMeA"}'::jsonb, 'role', 'leader', 'joined_at', (select joined_at from public.guild_members where user_id = a)),
@@ -541,7 +555,7 @@ do $$ declare a uuid := pg_temp.player('GuiMeA'); b uuid := pg_temp.player('GuiM
       jsonb_build_object('user_id', b, 'id', b, 'username', 'GuiMeB', 'profile', '{"username": "GuiMeB"}'::jsonb,
         'user', '{"username": "GuiMeB"}'::jsonb, 'role', 'member', 'joined_at', (select joined_at from public.guild_members where user_id = b))),
     'hasMore', false), r::text;
-  assert wm.guild_members(b) = r, 'même liste pour un membre';
+  assert wm.guild_members(b) = wm.guild_members(a), 'même liste pour un membre';
   -- Égalité de joined_at : départage par user_id.
   update public.guild_members set joined_at = '2026-01-03' where user_id = c;
   assert (select jsonb_agg(m ->> 'user_id') from jsonb_array_elements(wm.guild_members(a) -> 'members') m)

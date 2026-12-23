@@ -1,5 +1,10 @@
-import { toast } from '@/components/ui/toast'
-import { ApiError, apiOnce, calendarTz } from './api'
+import type { BattleList } from '@/components/battle/types'
+import { toast, toastFailure } from '@/components/ui/toast'
+import { api, ApiError, apiOnce, calendarTz } from './api'
+
+// Batailles du joueur, avec son quota de défis et les règles (lobby, arène, aides du classement), dans le fuseau du navigateur : sans
+// l'en-tête, le quota suivrait Paris. À chaque appelant de tenir un 2xx illisible pour un échec.
+export const readBattleList = () => api<BattleList | null>('/api/battles', { headers: calendarTz() })
 
 // « Défier » un ami (lobby, profil, C17) : une Idempotency-Key par ami, gardée tant que l'issue est inconnue (apiOnce), le quota suivant le
 // fuseau du navigateur. Une bataille déjà ouverte avec lui (409 + battle_id) n'est pas un échec : on y mène. Un 2xx au corps illisible ou
@@ -27,4 +32,15 @@ export function afterChallenge(router: { push: (href: string) => void }, res: { 
   onScreen: boolean): void {
   if (onScreen) router.push(`/battle/${res.id}`)
   toast(res.existing ? `Une bataille est déjà en cours avec ${username}.` : `Défi envoyé à ${username}.`)
+}
+
+// « Défier » dit en toast (menu d'un ami de /friends, en-tête d'un fil de /dms) : la suite d'un défi abouti, la page lue après la réponse
+// (onScreen), ou son refus ou son issue incertaine.
+export async function challengeToast(router: { push: (href: string) => void }, keys: Map<string, string>, p: { id: string; username: string },
+  onScreen: { current: boolean }): Promise<void> {
+  try {
+    afterChallenge(router, await challengeFriend(keys, p.id), p.username, onScreen.current)
+  } catch (e) {
+    toastFailure(e, 'Le défi n\'a pas abouti.')
+  }
 }
