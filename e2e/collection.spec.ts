@@ -1054,14 +1054,19 @@ test('chargement complet : l\'en-tête n\'est inséré qu\'une fois (pas de seco
   expect(await page.evaluate(() => (window as unknown as { h1s: Set<Element> }).h1s.size)).toBe(1)
 })
 
-test('lien « Voir l\'article sur Wikipédia → » de la modale : cible de 44 px', async ({ page, login }) => {
+test('modale : lien « Voir l\'article sur Wikipédia → » (cible de 44 px), licence du texte, Q-Score, Exemplaires et Vues (30j)', async ({ page, login }) => {
   const { uid } = await login()
   give60(uid)
   await page.goto('/collection')
   await opener(page, 6).click()
-  const link = page.getByRole('dialog', { name: title(6) }).locator('a', { hasText: 'Voir l\'article sur Wikipédia →' })
+  const dialog = page.getByRole('dialog', { name: title(6) })
+  const link = dialog.locator('a', { hasText: 'Voir l\'article sur Wikipédia →' })
   // Hauteur de mise en page : la boîte englobante suit l'entrée animée du panneau (translate), d'où un 43,99… possible.
   expect(await link.evaluate((a) => (a as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(44)
+  await expect(link).toHaveAttribute('href', /^https:\/\/fr\.wikipedia\.org\/wiki\//)
+  await expect(dialog).toContainText('Texte de l\'article : CC BY-SA 4.0')
+  const [score, views] = sql(`select round(q_score::numeric, 2) || '|' || coalesce(pageviews, 0) from public.cards where wikipedia_title = :'t'`, { t: title(6) }).split('|')
+  for (const text of [`Q-Score : ${score}`, 'Exemplaires : 1', `Vues (30j) : ${formatInt(Number(views))}`]) await expect(dialog.getByText(text, { exact: true })).toBeVisible()
 })
 
 test('« Signaler l\'image » de la modale : au clavier, bascule, focus gardé, issue incertaine dite, cible de 44 px', async ({ page, login }) => {

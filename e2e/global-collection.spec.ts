@@ -95,6 +95,24 @@ select :'uid', id, wikipedia_title, rarity, category, atk, def from public.cards
   await expect(search).toBeDisabled()
 })
 
+test('raretés du catalogue : L, puis L et SR → les deux dans la requête, ces cartes seulement ; L retirée → les SR', async ({ page, login }) => {
+  await login()
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  const asked: string[] = []
+  page.on('request', (r) => { if (isCardsApi(r.url())) asked.push(new URL(r.url()).search) })
+  const badges = cards(page).locator('div.absolute.top-2.left-2')
+  const chip = (code: string) => page.getByRole('group', { name: 'Filtrer par rareté' }).getByRole('button', { name: code, exact: true })
+  await chip('L').click()
+  await expect(chip('L')).toHaveAttribute('aria-pressed', 'true')
+  await expect(badges).toHaveText(Array(6).fill('L'))
+  await chip('SR').click()
+  await expect(badges).toHaveText([...Array(6).fill('L'), ...Array(44).fill('SR')])
+  await chip('L').click()
+  await expect(badges).toHaveText(Array(50).fill('SR'))
+  expect(asked).toEqual(['?page=0&sort=rarity&rarity=L', '?page=0&sort=rarity&rarity=L&rarity=SR', '?page=0&sort=rarity&rarity=SR'])
+})
+
 test('pastille « ami possède » : lien vers le profil de l\'ami au pseudo encodé, cible de 44 px, clic qui mène au profil', async ({ page, login }) => {
   const me = await login()
   const friend = makePlayer()

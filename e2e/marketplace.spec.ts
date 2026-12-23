@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { formatInt, formatW } from '../lib/format.ts'
-import { comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, sql, test } from './fixtures'
+import { comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, shop, sql, test } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
 const title = () => `Zz marché e2e ${randomUUID().slice(-12)}`
@@ -640,12 +640,12 @@ test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique »
   await expect(bid).toHaveAttribute('aria-disabled', 'true')
   await bid.click({ force: true })
   await expect(page.getByText('Ton solde\u00a0: 4\u202fW. Une mise y est réservée, et rendue si quelqu\'un te surenchérit.', { exact: true })).toBeVisible()
-  const shop = page.getByRole('button', { name: 'Boutique', exact: true })
-  expect(await side(shop)).toBeGreaterThanOrEqual(44)
-  await shop.click()
-  await expect(page.getByRole('dialog', { name: 'Boutique' })).toBeVisible()
+  const opener = page.getByRole('button', { name: 'Boutique', exact: true })
+  expect(await side(opener)).toBeGreaterThanOrEqual(44)
+  await opener.click()
+  await expect(shop(page)).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(shop).toBeFocused()
+  await expect(opener).toBeFocused()
   // Sous le solde, le montant ne bloque plus rien : le serveur reste juge (bid_too_low).
   await amountField(page).fill('3')
   await expect(page.getByText(/^Il te manque/)).toHaveCount(0)
@@ -1372,7 +1372,7 @@ test('clavier : Tab jusqu\'à « Mettre aux enchères », Entrée, mise, Tab ver
   expect(listed(page, me.uid)).toBe('77 180')
 })
 
-test('onglet « Marché » de la modale : résumé pour tous ; joueur gratuit → « Fonction réservée aux membres Pro » ; un Pro voit les ventes', async ({ page, login }) => {
+test('onglet « Marché » de la modale : pastille PRO, résumé pour tous ; joueur gratuit → « Fonction réservée aux membres Pro » ; un Pro voit les ventes', async ({ page, login }) => {
   const free = await login()
   const seller = makePlayer()
   trash.uids.push(free.uid, seller.uid)
@@ -1380,7 +1380,9 @@ test('onglet « Marché » de la modale : résumé pour tous ; joueur gratuit �
   sold(card, 'C', [12], seller.uid, free.uid)
   const market = async () => {
     const dialog = await openCopy(page, t)
-    await dialog.getByRole('tab', { name: /^Marché/ }).click()
+    const tab = dialog.getByRole('tab', { name: /^Marché/ })
+    await expect(tab).toContainText('PRO')
+    await tab.click()
     return dialog
   }
   let dialog = await market()
@@ -1391,10 +1393,9 @@ test('onglet « Marché » de la modale : résumé pour tous ; joueur gratuit �
   await expect(dialog.getByText('Arrive bientôt')).toHaveCount(0)
   // Le lien ouvre la boutique par-dessus la modale de la carte ; Échap ne ferme que la boutique.
   await dialog.getByRole('button', { name: 'Voir l\'abonnement' }).click()
-  const shop = page.getByRole('dialog', { name: 'Boutique' })
-  await expect(shop).toBeVisible()
+  await expect(shop(page)).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(shop).toBeHidden()
+  await expect(shop(page)).toBeHidden()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Voir l\'abonnement' })).toBeFocused()
 

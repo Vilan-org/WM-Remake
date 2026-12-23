@@ -1,5 +1,5 @@
 import { every, formatHm, formatInt, frenchSpaces, plural } from '../lib/format.ts'
-import { expect, hydrated, noSideScroll, sql, test } from './fixtures'
+import { expect, hydrated, noSideScroll, shop, sql, test } from './fixtures'
 
 // [href, libellé, icône lucide, h1] dans l'ordre du DOM de la barre latérale : familles de V1 (E1, E2), puis le pied (Profil, roue).
 const NAV = [
@@ -135,11 +135,10 @@ test('mobile : la boutique ouverte depuis le menu d\'avatar puis fermée rend le
   const sheet = page.getByRole('dialog', { name: 'Menu' })
   await expect(sheet).toContainText('120 wikibidous')
   await sheet.getByRole('button', { name: 'Boutique' }).click()
-  const shop = page.getByRole('dialog', { name: 'Boutique' })
-  await expect(shop).toBeVisible()
+  await expect(shop(page)).toBeVisible()
   await expect(sheet).toBeHidden()
   await page.keyboard.press('Escape')
-  await expect(shop).toBeHidden()
+  await expect(shop(page)).toBeHidden()
   await expect(more).toBeFocused()
 })
 
@@ -229,6 +228,7 @@ test('accueil et connexion, sans session', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Se connecter' })).toHaveAttribute('href', '/login')
   // L'accueil appelle aussi à « Créer un compte » dans son héros et son appel final : celui de l'en-tête (Task 17).
   await expect(page.getByRole('banner').getByRole('link', { name: 'Créer un compte' })).toHaveAttribute('href', '/signup')
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Crédits', exact: true })).toHaveAttribute('href', '/credits')
   await page.getByRole('link', { name: 'Se connecter' }).click()
   await expect(page).toHaveURL('/login')
   await expect(page).toHaveTitle(/^Connexion — /)

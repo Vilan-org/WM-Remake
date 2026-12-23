@@ -90,6 +90,21 @@ test('réclamé ailleurs entre-temps : le refus du serveur s\'affiche et la lign
   expect(sql(`select count(*) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, { uid })).toBe('1')
 })
 
+test('réclamation à la réponse perdue (504) : l\'issue incertaine ; la ligne relue passe à « Réclamé », une seule récompense', async ({ page, login }) => {
+  const { uid } = await login()
+  progress(uid, 'win', 1)
+  await page.goto('/pulls')
+  const r = row(page, 'Gagne une bataille')
+  await routeOnce(page, (u) => u.pathname === '/api/quests/claim', async (route) => {
+    await route.fetch()
+    await route.fulfill({ status: 504, body: 'x' })
+  })
+  await r.getByRole('button', { name: 'Réclamer 30 wikibidous' }).click()
+  await expect(panel(page).getByRole('alert')).toHaveText('L\'action n\'a pas été confirmée : elle a peut-être eu lieu.')
+  await expect(r.getByText('Réclamé', { exact: true })).toBeVisible()
+  expect(sql(`select count(*) from wm.wb_ledger where user_id = :'uid' and reason = 'quest'`, { uid })).toBe('1')
+})
+
 test('hors ligne au clic, puis relecture en échec : message, « Réessayer », et le focus sur le titre du panneau, jamais sur body', async ({ page, login }) => {
   const { uid } = await login()
   progress(uid, 'win', 1)

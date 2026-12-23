@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { pageTitle } from '../lib/brand.ts'
+import { brand, pageTitle } from '../lib/brand.ts'
 import { formatInt } from '../lib/format.ts'
-import { expect, sql, test } from './fixtures'
+import { expect, rewriteJson, sql, test } from './fixtures'
 
 test('/credits sans session : sources, licences, seuils de rareté et mention d\'indépendance', async ({ page }) => {
   await page.goto('/credits')
@@ -40,7 +40,7 @@ async function openCopy(page: Page, title: string) {
   return dialog
 }
 
-test('modale : auteur et licence de l\'image affichée, rien quand l\'image est masquée, sensible ou absente', async ({ page, login }) => {
+test('modale (collection, catalogue) : auteur et licence de l\'image affichée, rien quand l\'image est masquée, sensible ou absente', async ({ page, login }) => {
   const { uid } = await login()
   // Fin non numérique : le helper collection() d'a11y.spec.ts prend les titres finissant par 0001, 0007…
   const title = `Zz crédits e2e ${randomUUID().slice(-12)} z`
@@ -65,6 +65,16 @@ values (:'uid', :'id', :'title', 'C', 1000, 1000)`, { id, uid, title })
     await expect(author).toHaveAttribute('href', 'https://commons.wikimedia.org/wiki/File:Zz.jpg')
     await expect(author).toHaveAttribute('target', '_blank')
     expect(asked).toEqual([`/api/cards/${id}/credits`])
+    await expect(dialog.getByRole('img', { name: title, exact: true }).and(page.locator('[crossorigin="anonymous"]')).first()).toBeVisible()
+
+    // La fiche du catalogue, en lecture seule, les montre aussi (la carte du test, hors du pool, prend la première place de la grille).
+    await rewriteJson<{ cards: object[] }>(page, '**/api/cards?*', (c) => {
+      Object.assign(c.cards[0], { id, wikipedia_title: title, image_url: 'http://127.0.0.1:3100/icon' })
+    })
+    await page.goto('/global-collection')
+    await page.getByRole('button', { name: title, exact: true }).click()
+    await expect(page.getByRole('dialog').getByText('Image : Jean Dupont, CC BY-SA 4.0', { exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog').getByRole('button', { name: /^Défausser/ })).toHaveCount(0)
 
     // Image masquée par le staff : ni lecture des crédits, ni ligne.
     sql(`update public.cards set hide_image = true where id = :'id'`, { id })
@@ -78,6 +88,7 @@ values (:'uid', :'id', :'title', 'C', 1000, 1000)`, { id, uid, title })
 insert into wm.user_prefs (user_id, hide_sensitive) values (:'uid', true) on conflict (user_id) do update set hide_sensitive = true`, { id, uid })
     dialog = await openCopy(page, title)
     await expect(dialog.getByText(/^Image\s:/)).toHaveCount(0)
+    await expect(dialog.getByRole('img', { name: brand.name }).first()).toBeVisible()
     expect(asked).toEqual([])
     sql(`update wm.user_prefs set hide_sensitive = false where user_id = :'uid'`, { uid })
     dialog = await openCopy(page, title)

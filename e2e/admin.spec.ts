@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test, toasts } from './fixtures'
 
 // Espace admin (Task 15) : garde serveur, tableau de bord, journal. Chaque test crée son staff et ses lignes, supprimés dans un finally.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
@@ -342,9 +342,8 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
       await dialog.getByRole('button', { name: 'Résilier', exact: true }).click()
       await expect(dialog).toHaveCount(0)
     }
-    const toasts = page.locator('#wm-toasts')
     await cancel()
-    await expect(toasts.getByText('La résiliation a échoué chez Stripe : réessaie plus tard.', { exact: true })).toBeVisible()
+    await expect(toasts(page).getByText('La résiliation a échoué chez Stripe : réessaie plus tard.', { exact: true })).toBeVisible()
     await expect(row).toBeVisible()
     await expect(row.getByRole('button', { name: /^Résilier/ })).toBeFocused()
 
@@ -352,7 +351,7 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
     sql(`update wm.subscriptions set status = 'canceled' where id = :'s'`, { s: s.fail })
     subscribe(s, s.ok, 'active')
     await cancel()
-    await expect(toasts.getByText('Abonnement résilié.', { exact: true })).toBeVisible()
+    await expect(toasts(page).getByText('Abonnement résilié.', { exact: true })).toBeVisible()
     await expect(row).toHaveCount(0)
     await expect(h1(page)).toBeFocused()
     expect(sql(`select stripe_pending from wm.deleted_accounts where user_id = :'u'`, { u: s.d.uid })).toBe('f')

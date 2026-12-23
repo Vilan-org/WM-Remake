@@ -82,6 +82,36 @@ test('trois lignes, « Ton rang : 2 (3) », ligne du lecteur en aria-current ; C
   await expect(page.getByRole('columnheader', { name: 'Cartes' })).toBeVisible()
 })
 
+test('« Depuis toujours » : une requête period=all, bouton pressé et focus gardé ; table, podium et « Ta position » suivent ; le critère suivant garde la période', async ({ page, login }) => {
+  await login()
+  const urls: string[] = []
+  page.on('request', (r) => { if (reads(r)) urls.push(new URL(r.url()).search) })
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: r.request().url().includes('period=all')
+    ? { ...board({ rank: 7, value: 40, losses: 12 }, ['Doyenne'], 90), period: 'all' }
+    : board({ rank: 2, value: 3, losses: 1 }) }))
+  await open(page)
+  const period = page.getByRole('group', { name: 'Période' })
+  const all = period.getByRole('button', { name: 'Depuis toujours' })
+  await expect(all).toHaveAttribute('aria-pressed', 'false')
+  urls.length = 0
+  await all.click()
+  const table = page.getByRole('table')
+  await expect(table.locator('caption')).toHaveText('Classement des joueurs : Victoires, Depuis toujours')
+  await expect(table.getByRole('link', { name: 'Doyenne' })).toBeVisible()
+  await expect(table.getByRole('link', { name: 'Alice' })).toHaveCount(0)
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(all).toBeFocused()
+  await expect(period.getByRole('button', { name: 'Cette semaine' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('region', { name: 'Podium' })).toContainText('Victoires · Depuis toujours')
+  const mine = page.getByRole('region', { name: 'Ta position' })
+  await expect(mine).toContainText('Ton rang : 7 (40)')
+  await expect(mine).toContainText('victoires · depuis toujours')
+  await expect(mine).toContainText('défaites · depuis toujours')
+  await page.getByRole('button', { name: 'Légendaires' }).click()
+  await expect(table.locator('caption')).toHaveText('Classement des joueurs : Légendaires, Depuis toujours')
+  expect(urls).toEqual(['?board=battles&period=all', '?board=legendary&period=all'])
+})
+
 test('lecture réelle : deux victoires et une défaite cette semaine → « Ton rang : n (2) » et « 1 défaite » (me est par requête, exact)', async ({ page, login }) => {
   const me = await login()
   const loser = makePlayer()
@@ -299,12 +329,9 @@ test('360 px, pseudos et noms de guilde de 24 caractères : aucun défilement ho
       my_wins: 2_400, my_wb: 34_567, my_score: 1_234_567,
       ahead: { guild_name: long[1], total_score: 1_290_788 } } } }))
   await open(page)
-  const fits = async () => {
-    await noSideScroll(page)
-  }
   await expect(page.getByRole('table')).toBeVisible()
-  await fits()
+  await noSideScroll(page)
   await page.getByRole('tab', { name: 'Guildes' }).click()
   await expect(page.getByRole('region', { name: 'Podium de la semaine' })).toBeVisible()
-  await fits()
+  await noSideScroll(page)
 })

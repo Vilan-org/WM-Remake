@@ -1134,7 +1134,7 @@ test('abonnement : « Pro depuis le … » d\'un abonnement vivant (subscription
   await expect(view.getByText(/^Pro depuis/)).toHaveCount(0)
 })
 
-test('contact : un message au staff (POST /api/contact, O10) → « Message envoyé », le texte vidé ; le staff le lit au tableau de bord et le marque traité (motif)', async ({ page, login, baseURL }) => {
+test('contact : un message au staff (POST /api/contact, O10), réponse perdue → l\'issue incertaine, le texte gardé ; renvoyé → « Message envoyé », un seul message, le texte vidé ; le staff le lit au tableau de bord et le marque traité (motif)', async ({ page, login, baseURL }) => {
   const me = await login()
   trash.push(me.uid)
   const text = `Ma carte ${randomUUID().slice(-8)} ne s'ouvre pas.`
@@ -1142,6 +1142,13 @@ test('contact : un message au staff (POST /api/contact, O10) → « Message envo
   const contact = region(page, 'Contact')
   await contact.getByLabel('Sujet').selectOption({ label: 'Signaler un bug' })
   await contact.getByLabel('Message').fill(text)
+  await routeOnce(page, '**/api/contact', async (r) => {
+    await r.fetch()
+    await r.fulfill({ status: 500 })
+  })
+  await contact.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(contact.getByRole('alert')).toHaveText(UNSURE)
+  await expect(contact.getByLabel('Message')).toHaveValue(text)
   await contact.getByRole('button', { name: 'Envoyer' }).click()
   await expect(contact.getByRole('status')).toHaveText('Message envoyé : l\'équipe te répond à ton adresse courriel.')
   await expect(contact.getByLabel('Message')).toHaveValue('')

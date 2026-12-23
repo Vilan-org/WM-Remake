@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+import { TIMING } from '../lib/aura.ts'
 import { formatInt } from '../lib/format.ts'
 import {
   balance, comeBack, expect, expectTargets, FAILS, hydrated, MIN_TARGET, noSideScroll, rewriteJson, rewriteShop, routeOnce, settle, sql,
@@ -672,6 +673,38 @@ test('paquet spécial : « Récupérer » → révélation de ses cartes, puis l
   })
 })
 
+// Réponse perdue d'un paquet offert : l'issue incertaine ; la relance garde sa clé et montre les cartes déjà données, une fois.
+async function lostThenReplayed(page: Page, uid: string, path: string, claim: Locator, unsure: string, size: number) {
+  const keys: string[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === path) keys.push(r.headers()['idempotency-key'] ?? '') })
+  await routeOnce(page, `**${path}`, async (route) => {
+    await route.fetch()
+    await route.fulfill(PLATFORM_504)
+  }, (route) => route.request().method() === 'POST')
+  await claim.click()
+  await expect(page.locator('main').getByRole('alert')).toHaveText(unsure)
+  await claim.click()
+  await expect(counter(page, 1, size)).toBeVisible()
+  expect(keys).toEqual([keys[0], keys[0]])
+  expect(sql(`select sum(count) from public.user_cards where user_id = :'uid'`, { uid })).toBe(String(size))
+}
+
+test('paquet spécial à la réponse perdue (504) : l\'issue incertaine ; la relance garde sa clé, le paquet donné une seule fois', async ({ page, login }) => {
+  const { uid } = await login({ humanVerified: true })
+  await withSpecial(async ({ name }) => {
+    await page.goto('/pulls')
+    await lostThenReplayed(page, uid, '/api/packs/special', offered(page).getByRole('button', { name: `Récupérer ${name}` }),
+      'La récupération n\'a pas été confirmée : le paquet a peut-être été reçu, ses cartes sont alors déjà dans ta collection. Réessaie pour le voir, il ne sera pas donné deux fois.', 3)
+  })
+})
+
+test('Pro du jour à la réponse perdue (504) : l\'issue incertaine ; la relance garde sa clé, le paquet donné une seule fois', async ({ page, login }) => {
+  const { uid } = await login({ pro: true, humanVerified: true })
+  await page.goto('/pulls')
+  await lostThenReplayed(page, uid, '/api/packs/pro-daily', proBlock(page).getByRole('button', { name: 'Récupérer' }),
+    'La récupération n\'a pas été confirmée : le paquet Pro a peut-être été reçu. Réessaie pour le voir, il ne sera pas donné deux fois.', 15)
+})
+
 test('paquet spécial d\'un joueur jamais vérifié : la vérification anti-bot passe, puis la révélation', async ({ page, login }) => {
   await login()
   await withSpecial(async ({ name }) => {
@@ -1031,30 +1064,40 @@ test.describe('récapitulatif au bureau large', () => {
   })
 })
 
-// Aucun fichier audio : le souffle du paquet et de la carte sort d'un AudioBufferSourceNode (lib/sounds.ts), compté dans la page.
+// Aucun fichier audio : les sons sortent de sources WebAudio (lib/sounds.ts), comptées dans la page, [souffles, notes] : paquet déchiré [2, 0],
+// carte retournée [1, 1], légendaire [0, 5]. Les raretés sont posées (C, C, L) et chaque son est attendu avant le geste suivant : une carte
+// quittée avant l'impact ne joue pas (PackOpening, clearTimeout).
 for (const on of [true, false]) {
-  test(`sons ${on ? 'actifs : le paquet et la carte retournée jouent' : 'coupés (« Sons » décochée) : rien ne joue'}`, async ({ page, login }) => {
+  test(`sons ${on ? 'actifs : le paquet, chaque carte retournée et la légendaire jouent' : 'coupés (« Sons » décochée) : rien ne joue'}`, async ({ page, login }) => {
     const { uid } = await login({ humanVerified: true })
     if (!on) sql(`update wm.user_prefs set sounds = false where user_id = :'uid'`, { uid })
     await page.addInitScript(() => {
-      const count = Object.assign(window, { __played: 0 })
-      const real = AudioContext.prototype.createBufferSource
-      AudioContext.prototype.createBufferSource = function (this: AudioContext) {
-        count.__played++
-        return real.call(this)
-      }
+      const counts = Object.assign(window, { __sounds: [0, 0] }).__sounds
+      const proto = AudioContext.prototype
+      const { createBufferSource, createOscillator } = proto
+      proto.createBufferSource = function (this: AudioContext) { counts[0]++; return createBufferSource.call(this) }
+      proto.createOscillator = function (this: AudioContext) { counts[1]++; return createOscillator.call(this) }
     })
-    const played = () => page.evaluate(() => (window as unknown as { __played: number }).__played)
+    const played = () => page.evaluate(() => (window as unknown as { __sounds: number[] }).__sounds)
+    await rewriteOpen(page, (body) => {
+      const cards = body.cards as { rarity: string }[]
+      for (const [i, r] of ['C', 'C', 'L'].entries()) cards[i].rarity = r
+    })
     const prefs = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/settings/preferences')
     await page.goto('/pulls')
     await (await prefs).finished()
+    const next = page.getByRole('button', { name: 'Carte suivante' })
     await openPack(page)
-    await page.getByRole('button', { name: 'Carte suivante' }).click()
+    if (on) await expect.poll(played).toEqual([3, 1])
+    await next.click()
     await expect(counter(page, 2)).toBeVisible()
-    // Le paquet déchiré, puis deux cartes retournées. Coupés : on laisse passer le retournement avant de compter.
-    if (on) return expect.poll(played).toBe(3)
-    await page.waitForTimeout(1500)
-    expect(await played()).toBe(0)
+    if (on) await expect.poll(played).toEqual([4, 2])
+    await next.click()
+    await expect(counter(page, 3)).toBeVisible()
+    if (on) return expect.poll(played).toEqual([4, 7])
+    // Rien à attendre : on laisse passer l'impact de la légendaire, le plus tardif.
+    await page.waitForTimeout(TIMING.l * 1000 + 500)
+    expect(await played()).toEqual([0, 0])
   })
 }
 

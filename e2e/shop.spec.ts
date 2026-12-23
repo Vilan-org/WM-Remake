@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { balance, comeBack, credit, expect, hex, expectTargets, rewriteShop, routeOnce, shop, sql, test, toasts } from './fixtures'
+import { balance, comeBack, credit, expect, FAILS, hex, expectTargets, rewriteShop, routeOnce, shop, sql, test, toasts } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (achats, grand livre et notifications suivent en cascade).
 const trash: string[] = []
@@ -172,7 +172,7 @@ test('retour annulé, boutique fermée avant la fin de la lecture : le focus va 
   await expect(balance(page)).toBeFocused()
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }], ['200 sans solde', { status: 200, contentType: 'application/json', body: '{"me":{}}' }]] as const) {
+for (const [label, reply] of [...FAILS, ['200 sans solde', { status: 200, contentType: 'application/json', body: '{"me":{}}' }]] as const) {
   test(`lecture en échec (${label}) : « — » dans l'en-tête, « Réessayer » dans la modale, puis tout rentre dans l'ordre`, async ({ page, login }) => {
     trash.push((await login({ balance: 120 })).uid)
     await routeOnce(page, '**/api/shop*', (r) => r.fulfill(reply))
