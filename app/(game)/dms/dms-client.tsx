@@ -9,7 +9,7 @@ import { PAGE_HEAD, type Conversation } from '@/components/dms/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
-import { line, link, linkAccent } from '@/components/ui/button'
+import { line, lineIcon, link, linkAccent } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -139,7 +139,7 @@ export function DmsClient() {
                   <Avatar url={f.avatar_url} name={f.username} size="md" />
                   <span className="min-w-0 flex-1"><PlayerName p={{ username: f.username }} seen={f} /></span>
                   <Link href={`/dms?with=${f.id}`} className={line}>
-                    <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
+                    <MessageCircle aria-hidden="true" className={lineIcon} />
                     Écrire<span className="sr-only">{` à ${f.username}`}</span>
                   </Link>
                 </li>

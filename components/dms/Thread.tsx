@@ -7,7 +7,7 @@ import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, us
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { ChefPill } from '@/components/ui/Badge'
-import { iconBtn, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
+import { iconBtn, lineIcon, lineSm, link, sendBtn, stretched } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
@@ -350,11 +350,11 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
           {head.isFriend && (
             <div className="flex shrink-0 gap-2 max-md:gap-0.5">
               <Link href={`/trades/new?with=${head.peer.id}`} className={`${lineSm} max-md:border-transparent`}>
-                <ArrowRightLeft aria-hidden="true" className="size-[18px] shrink-0" />
+                <ArrowRightLeft aria-hidden="true" className={lineIcon} />
                 <span className="max-md:sr-only">Échanger<span className="sr-only">{` avec ${name}`}</span></span>
               </Link>
               <button type="button" aria-disabled={acting || undefined} onClick={() => void challenge(name)} className={`${lineSm} max-md:border-transparent`}>
-                <Swords aria-hidden="true" className="size-[18px] shrink-0" />
+                <Swords aria-hidden="true" className={lineIcon} />
                 <span className="max-md:sr-only">Défier<span className="sr-only">{` ${name}`}</span></span>
               </button>
             </div>

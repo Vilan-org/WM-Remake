@@ -13,7 +13,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { Subscription } from '@/components/settings/Subscription'
 import { AnchorLink, useHash } from '@/components/ui/AnchorLink'
 import { Badge } from '@/components/ui/Badge'
-import { line, linkAccent } from '@/components/ui/button'
+import { line, lineIcon, linkAccent } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { subTitle } from '@/components/ui/panel'
 import { ReadError, Section } from '@/components/ui/Section'
@@ -353,7 +353,7 @@ function SignOut() {
     <div>
       <PrefRow icon={LogOut} title="Se déconnecter" hint="De cet appareil." wide>
         <button type="button" aria-disabled={pending || undefined} onClick={() => void run()} className={line}>
-          <LogOut aria-hidden="true" className="size-[18px] shrink-0" />
+          <LogOut aria-hidden="true" className={lineIcon} />
           Se déconnecter
         </button>
       </PrefRow>

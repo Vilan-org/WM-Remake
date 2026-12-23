@@ -3,7 +3,7 @@
 import { Download } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { PrefRow } from '@/components/settings/PrefRow'
-import { line } from '@/components/ui/button'
+import { line, lineIcon } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { ApiError, userMessage } from '@/lib/api'
 import { brand } from '@/lib/brand'
@@ -60,7 +60,7 @@ export function DataExport() {
         wide
       >
         <button type="button" aria-disabled={busy} onClick={() => void download()} className={line}>
-          <Download aria-hidden="true" className="size-[18px] shrink-0" />
+          <Download aria-hidden="true" className={lineIcon} />
           Télécharger mes données
         </button>
       </PrefRow>

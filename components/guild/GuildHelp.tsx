@@ -3,7 +3,7 @@
 import { ArrowLeftRight, ArrowRight, Bookmark, Clock, Gift, Heart, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card } from '@/components/card/Card'
-import { ghost, line, lineSm, link, primary, quiet } from '@/components/ui/button'
+import { ghost, line, lineIcon, lineSm, link, primary, quiet } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
 import { Notice } from '@/components/ui/Notice'
@@ -191,7 +191,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
                       <span>{have(w)}</span>
                     </p>
                     <button type="button" data-donate="" aria-haspopup="dialog" aria-describedby={`${id}-for-${w.id}`} onClick={() => setDonating(w)} className={`${lineSm} shrink-0`}>
-                      <Gift aria-hidden="true" className="size-[18px] shrink-0" />
+                      <Gift aria-hidden="true" className={lineIcon} />
                       <span className="max-md:sr-only">Donner</span>
                     </button>
                   </li>
@@ -215,7 +215,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
   )
   const askButton = (label: string, look: string, Icon: typeof Plus) => (
     <button ref={mine ? undefined : ask} type="button" aria-haspopup="dialog" onClick={() => { setError(null); setAsking(true) }} className={look}>
-      <Icon aria-hidden="true" className="size-[18px] shrink-0" />
+      <Icon aria-hidden="true" className={lineIcon} />
       {label}
     </button>
   )
@@ -239,7 +239,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
                 <div className="flex flex-wrap gap-2 max-md:grid max-md:[grid-area:act]">
                   {askButton('Changer de carte', line, ArrowLeftRight)}
                   <button ref={clearButton} type="button" aria-disabled={busy || undefined} onClick={() => void clear()} className={`${quiet} max-md:justify-center`}>
-                    <Trash2 aria-hidden="true" className="size-[18px] shrink-0" />
+                    <Trash2 aria-hidden="true" className={lineIcon} />
                     Retirer ma demande
                   </button>
                 </div>
@@ -281,7 +281,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
                       onClick={() => { if (!reason) setDonating(w) }}
                       className={`${line} mt-auto w-full`}
                     >
-                      <Gift aria-hidden="true" className="size-[18px] shrink-0" />
+                      <Gift aria-hidden="true" className={lineIcon} />
                       Donner
                     </button>
                   </li>

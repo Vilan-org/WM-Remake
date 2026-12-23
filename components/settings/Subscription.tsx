@@ -6,7 +6,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { PortalButton, ProPerks, ProPrice } from '@/components/shop/ShopOffers'
 import { useShop } from '@/components/shop/ShopProvider'
 import { useStripeRedirect } from '@/components/shop/useStripeRedirect'
-import { proLine } from '@/components/ui/button'
+import { lineIcon, proLine } from '@/components/ui/button'
 import { proPanel } from '@/components/ui/panel'
 import { Loading } from '@/components/ui/Loading'
 import { ProBadge } from '@/components/ui/ProBadge'
@@ -113,7 +113,7 @@ export function Subscription() {
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
               {offer && (
                 <button type="button" aria-haspopup="dialog" onClick={openShop} className={proLine}>
-                  <Sparkles aria-hidden="true" className="size-[18px] shrink-0" />
+                  <Sparkles aria-hidden="true" className={lineIcon} />
                   Voir l&apos;abonnement
                 </button>
               )}

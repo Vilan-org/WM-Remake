@@ -6,7 +6,7 @@ import { SwitchRow } from '@/components/settings/PrefRow'
 import { SECTIONS } from '@/components/settings/sections'
 import { navEntry } from '@/components/shell/nav'
 import { Badge } from '@/components/ui/Badge'
-import { line } from '@/components/ui/button'
+import { line, lineIcon } from '@/components/ui/button'
 import { pic, subTitle } from '@/components/ui/panel'
 import { fieldHint } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
@@ -200,7 +200,7 @@ export function PushSection() {
                 onClick={() => void (view.device === 'on' ? deactivate() : activate())}
                 className={line}
               >
-                {view.device === 'on' ? <BellOff aria-hidden="true" className="size-[18px] shrink-0" /> : <Bell aria-hidden="true" className="size-[18px] shrink-0" />}
+                {view.device === 'on' ? <BellOff aria-hidden="true" className={lineIcon} /> : <Bell aria-hidden="true" className={lineIcon} />}
                 {view.device === 'on' ? 'Désactiver sur cet appareil' : 'Activer sur cet appareil'}
               </button>
             )}

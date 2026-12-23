@@ -2,7 +2,7 @@
 
 import { Flag } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
-import { dangerLine, quiet } from '@/components/ui/button'
+import { dangerLine, lineIcon, quiet } from '@/components/ui/button'
 import { control } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -99,7 +99,7 @@ export function ReportModal({ user, onClose }: { user: { id: string; username: s
         <>
           <button type="button" aria-disabled={busy || undefined} onClick={close} className={quiet}>Annuler</button>
           <button type="submit" form={`${id}-form`} aria-disabled={!reason || busy || undefined} className={dangerLine}>
-            <Flag aria-hidden="true" className="size-[18px] shrink-0" />
+            <Flag aria-hidden="true" className={lineIcon} />
             {report ? 'Modifier le signalement' : 'Envoyer le signalement'}
           </button>
         </>

@@ -5,7 +5,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { FormError } from '@/components/auth/Field'
 import { useHydrated } from '@/components/auth/Submit'
 import { SECTIONS } from '@/components/settings/sections'
-import { line } from '@/components/ui/button'
+import { line, lineIcon } from '@/components/ui/button'
 import { control, fieldHint, fieldLabel } from '@/components/ui/field'
 import { Section } from '@/components/ui/Section'
 import { apiOnce, unsure, UNSURE, userMessage } from '@/lib/api'
@@ -67,7 +67,7 @@ export function Contact() {
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--color-border)] pt-4">
           <p role="status" className={`${fieldHint} mr-auto`}>{done}</p>
           <button type="submit" disabled={!hydrated} aria-disabled={pending || undefined} className={line}>
-            <Send aria-hidden="true" className="size-[18px] shrink-0" />
+            <Send aria-hidden="true" className={lineIcon} />
             Envoyer
           </button>
         </div>

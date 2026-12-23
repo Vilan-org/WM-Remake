@@ -2,7 +2,7 @@ import { Check, CreditCard, ExternalLink, Lock, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { Amount } from '@/components/ui/Amount'
 import { TONES } from '@/components/ui/Badge'
-import { line, link, proCta } from '@/components/ui/button'
+import { line, lineIcon, link, proCta } from '@/components/ui/button'
 import { pic, proPanel } from '@/components/ui/panel'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { WCoin } from '@/components/ui/WCoin'
@@ -47,7 +47,7 @@ export function ProPrice() {
 export function PortalButton({ off, onClick }: { off: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-disabled={off || undefined} onClick={() => { if (!off) onClick() }} className={`${line} bg-black/30`}>
-      <ExternalLink aria-hidden="true" className="size-[18px] shrink-0" />
+      <ExternalLink aria-hidden="true" className={lineIcon} />
       Gérer mon abonnement
     </button>
   )
@@ -97,7 +97,7 @@ export function ShopOffers({ state, busy, error, onBuy, onPortal }: Props) {
         <p><Amount n={rules.wb_2500} size="lg" /></p>
         <p className="text-[13px] text-[var(--color-foreground)]/60">{wbPrice}, paiement unique</p>
         <button type="button" aria-label={`Acheter ${wb} wikibidous pour ${wbPrice}`} aria-disabled={locked || undefined} onClick={buy('wb_2500')} className={`${line} mt-1 w-full`}>
-          <CreditCard aria-hidden="true" className="size-[18px] shrink-0" />
+          <CreditCard aria-hidden="true" className={lineIcon} />
           Acheter
         </button>
       </section>

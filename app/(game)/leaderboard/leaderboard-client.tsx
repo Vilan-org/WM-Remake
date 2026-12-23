@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Avatar } from '@/components/ui/Avatar'
-import { line, pressed } from '@/components/ui/button'
+import { line, lineIcon, pressed } from '@/components/ui/button'
 import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
 import { Empty } from '@/components/ui/Empty'
 import { HelpDialog } from '@/components/ui/HelpDialog'
@@ -138,7 +138,7 @@ export function LeaderboardClient() {
                       </div>
                     )}
                     <Link href="/battle" className={`${line} mt-3.5 w-full`}>
-                      <Swords aria-hidden="true" className="size-[18px] shrink-0" />
+                      <Swords aria-hidden="true" className={lineIcon} />
                       Défier un ami
                     </Link>
                   </section>

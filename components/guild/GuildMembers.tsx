@@ -4,7 +4,7 @@ import { ArrowRight, Crown, LogOut, Send, TrendingUp, UserPlus, Users, UserX } f
 import Link from 'next/link'
 import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Avatar } from '@/components/ui/Avatar'
-import { danger, dangerLine, ghost, line, link, primary, quiet } from '@/components/ui/button'
+import { danger, dangerLine, ghost, line, lineIcon, link, primary, quiet } from '@/components/ui/button'
 import { DataTable, NUM_CELL, RANK_CELL, RANK_HEAD } from '@/components/ui/DataTable'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
@@ -197,7 +197,7 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
                         <span className="@max-[42rem]:sr-only">Nommer chef</span>
                       </button>
                       <button type="button" data-kick="" aria-haspopup="dialog" aria-describedby={`${id}-who-${m.user_id}`} onClick={() => setAct({ kind: 'kick', m })} className={`${dangerLine} ${manage}`}>
-                        <UserX aria-hidden="true" className="size-[18px] shrink-0" />
+                        <UserX aria-hidden="true" className={lineIcon} />
                         <span className="@max-[42rem]:sr-only">Exclure</span>
                       </button>
                     </span>
@@ -226,7 +226,7 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
             [LogOut, 'accent', rule('Partir.', LEAVE)],
           ]} />
           <button type="button" aria-haspopup="dialog" onClick={onLeave} className={`${dangerLine} mt-4 w-full`}>
-            <LogOut aria-hidden="true" className="size-[18px] shrink-0" />
+            <LogOut aria-hidden="true" className={lineIcon} />
             Quitter la guilde
           </button>
         </section>
@@ -303,7 +303,7 @@ export function InvitePanel({ me, onLost }: { me: string; onLost: () => void }) 
       </div>
       <p className="text-[13px] text-[var(--color-foreground)]/70">Seuls tes amis peuvent être invités.</p>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={`${line} mt-3.5 w-full`}>
-        <Send aria-hidden="true" className="size-[18px] shrink-0" />
+        <Send aria-hidden="true" className={lineIcon} />
         Inviter un ami
       </button>
       <Link href="/friends" className={`${link} mt-1.5 gap-1`}>

@@ -5,7 +5,7 @@ import { Check, CircleX, Clock, Hourglass, Send, Swords, Target, Timer } from 'l
 import { useId, type ReactNode, type Ref } from 'react'
 import { FormError } from '@/components/auth/Field'
 import { Avatar } from '@/components/ui/Avatar'
-import { dangerLine, ghost, linkAccent, playSm, playSmOff } from '@/components/ui/button'
+import { dangerLine, ghost, lineIcon, linkAccent, playSm, playSmOff } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError } from '@/components/ui/Section'
@@ -247,7 +247,7 @@ export function ReceivedDialog({ battle: b, rules, busy, error, onClose, onAnswe
         <>
           {error && <div className="w-full"><FormError>{error}</FormError></div>}
           <button type="button" aria-disabled={busy || undefined} onClick={() => onAnswer('decline')} className={`${dangerLine} max-sm:flex-1`}>
-            <CircleX aria-hidden="true" className="size-[18px] shrink-0" />
+            <CircleX aria-hidden="true" className={lineIcon} />
             Refuser
           </button>
           <button type="button" aria-disabled={busy || undefined} onClick={() => onAnswer('accept')} className={`${playSm} max-sm:flex-[2]`}>

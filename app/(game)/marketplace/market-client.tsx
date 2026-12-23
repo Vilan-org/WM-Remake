@@ -10,7 +10,7 @@ import type { Auction, MineLists } from '@/components/market/types'
 import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
-import { line, play, proLine } from '@/components/ui/button'
+import { line, lineIcon, play, proLine } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldInput } from '@/components/ui/field'
 import { LoadError } from '@/components/ui/LoadError'
@@ -200,7 +200,7 @@ export function MarketClient() {
               onClick={(e) => { if (full) e.preventDefault() }}
               className={`${line} shrink-0`}
             >
-              <Plus aria-hidden="true" className="size-[18px] shrink-0" />
+              <Plus aria-hidden="true" className={lineIcon} />
               <span>Vendre<span className="max-md:sr-only"> une carte</span></span>
             </Link>
             {full && mine && <span id={`${id}-limit`} className="sr-only">{limit(mine.maxConcurrentAuctions)}</span>}
@@ -261,7 +261,7 @@ export function MarketClient() {
                       title: 'Aucune enchère ne correspond à ta recherche.', icon: Search,
                       action: (
                         <button type="button" onClick={clear} className={line}>
-                          <X aria-hidden="true" className="size-[18px] shrink-0" />
+                          <X aria-hidden="true" className={lineIcon} />
                           Effacer la recherche
                         </button>
                       ),
@@ -329,7 +329,7 @@ function Quota({ mine: { sellingCount: n, maxConcurrentAuctions: max } }: { mine
           </p>
           {upsell && (
             <button type="button" onClick={openShop} className={`${proLine} max-md:w-full`}>
-              <Sparkles aria-hidden="true" className="size-[18px] shrink-0" />
+              <Sparkles aria-hidden="true" className={lineIcon} />
               Voir l&apos;abonnement
             </button>
           )}
@@ -502,7 +502,7 @@ function AuctionList({ load, empty, mark, rows, extra }: {
                   body, D§7.0). */}
               <button ref={moreButton} type="button" aria-disabled={busy || undefined} onClick={() => void more()} className={line}>
                 Charger la suite
-                <ChevronDown aria-hidden="true" className="size-[18px] shrink-0" />
+                <ChevronDown aria-hidden="true" className={lineIcon} />
               </button>
             </div>
           )}

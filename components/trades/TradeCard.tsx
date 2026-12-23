@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { useId } from 'react'
 import { Avatar } from '@/components/ui/Avatar'
 import { TONES } from '@/components/ui/Badge'
-import { dangerLine, line, okLine, quiet } from '@/components/ui/button'
+import { dangerLine, line, lineIcon, okLine, quiet } from '@/components/ui/button'
 import { subTitle } from '@/components/ui/panel'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatAgo, formatInt, wikibidous } from '@/lib/format'
@@ -127,7 +127,7 @@ export function TradeCard({ trade: t, me, onOpen, onAct, busy }: {
         )}
         {peer && (
           <Link href={`/dms?with=${peer.id}`} aria-describedby={id} className={`${quiet} ml-auto min-w-0 wrap-anywhere max-md:ml-0 max-md:justify-center`}>
-            <MessageCircle aria-hidden className="size-[18px] shrink-0" />
+            <MessageCircle aria-hidden className={lineIcon} />
             {/* Au téléphone, « à X » reste lu (sr-only) tant que l'offre attend : la place manque à côté des autres actions. Un seul
                 élément de texte : le gap du lien doublerait l'espace entre « Message » et « à X ». */}
             <span>Message<span className={pending ? 'max-md:sr-only' : undefined}>{` à ${peer.username}`}</span></span>

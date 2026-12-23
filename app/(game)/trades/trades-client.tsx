@@ -11,7 +11,7 @@ import { NEED_FRIEND, TradeRules } from '@/components/trades/TradeRules'
 import type { Trade } from '@/components/trades/types'
 import { useTradeAction } from '@/components/trades/useTradeAction'
 import { Avatar } from '@/components/ui/Avatar'
-import { line, link, play } from '@/components/ui/button'
+import { line, lineIcon, link, play } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
@@ -170,7 +170,7 @@ export function TradesClient() {
           {/* Aucun échange : un seul appel à proposer, celui de l'état vide (M echanges--vide). */}
           {!none && (
             <Link href="/trades/new" className={`${line} max-sm:px-3`}>
-              <Plus aria-hidden="true" className="size-[18px] shrink-0" />
+              <Plus aria-hidden="true" className={lineIcon} />
               <span>Proposer<span className="max-sm:sr-only"> un échange</span></span>
             </Link>
           )}
@@ -222,7 +222,7 @@ export function TradesClient() {
                               Proposer un échange
                             </Link>
                             <Link href="/friends" className={line}>
-                              <Users aria-hidden="true" className="size-[18px] shrink-0" />
+                              <Users aria-hidden="true" className={lineIcon} />
                               Voir mes amis
                             </Link>
                           </>
@@ -256,7 +256,7 @@ export function TradesClient() {
                       <Avatar url={f.avatar_url} name={f.username} size="md" />
                       <b className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{f.username}</b>
                       <Link href={`/trades/new?with=${f.id}`} className={`${link} shrink-0 gap-1.5`}>
-                        <ArrowRightLeft aria-hidden="true" className="size-[18px] shrink-0" />
+                        <ArrowRightLeft aria-hidden="true" className={lineIcon} />
                         Échanger<span className="sr-only">{` avec ${f.username}`}</span>
                       </Link>
                     </li>

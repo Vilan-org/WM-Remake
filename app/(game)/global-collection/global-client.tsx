@@ -6,7 +6,7 @@ import { Card } from '@/components/card/Card'
 import { CardModal, type CatalogCard } from '@/components/card/CardModal'
 import { useShop } from '@/components/shop/ShopProvider'
 import { RarityTag } from '@/components/ui/Badge'
-import { iconBtn, iconOnlyMd, line, lineSm, pressed } from '@/components/ui/button'
+import { iconBtn, iconOnlyMd, line, lineIcon, lineSm, pressed } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { fieldBox, fieldInput } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
@@ -298,11 +298,11 @@ export function GlobalClient() {
             </div>
             <span aria-hidden="true" className="mx-1 h-[26px] w-px shrink-0 bg-[var(--color-border)] max-md:-order-1" />
             <button type="button" aria-pressed={wishlist} onClick={() => change({ wishlist: !wishlist })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
-              <Bookmark className="size-[18px] shrink-0" />
+              <Bookmark className={lineIcon} />
               Liste de souhaits
             </button>
             <button type="button" aria-pressed={missing} onClick={() => change({ missing: !missing })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
-              <CircleDashed aria-hidden="true" className="size-[18px] shrink-0" />
+              <CircleDashed aria-hidden="true" className={lineIcon} />
               Pas encore à moi
             </button>
             {/* Cale de fin, de la largeur estompée par le masque (15 %) : au bout du défilement, la dernière pastille en sort. */}
@@ -353,7 +353,7 @@ export function GlobalClient() {
                 art={<EmptyIcon icon={CircleDashed} />}
                 action={(
                   <button type="button" onClick={() => fromPanel(() => change({ missing: false }))} className={line}>
-                    <Globe aria-hidden="true" className="size-[18px] shrink-0" />
+                    <Globe aria-hidden="true" className={lineIcon} />
                     Voir les cartes
                   </button>
                 )}

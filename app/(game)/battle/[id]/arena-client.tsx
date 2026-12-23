@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { BackLink } from '@/components/ui/BackLink'
-import { danger, dangerLine, ghost, headerAction, line, link, playSm } from '@/components/ui/button'
+import { danger, dangerLine, ghost, headerAction, line, lineIcon, link, playSm } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
@@ -368,7 +368,7 @@ export function ArenaClient() {
                   Accepter
                 </button>
                 <button type="button" aria-disabled={busy || undefined} onClick={() => void act('decline', {}, `decline:${id}`, () => 'head')} className={dangerLine}>
-                  <CircleX aria-hidden="true" className="size-[18px] shrink-0" />
+                  <CircleX aria-hidden="true" className={lineIcon} />
                   Refuser
                 </button>
               </div>
@@ -378,7 +378,7 @@ export function ArenaClient() {
               <p data-line="" tabIndex={-1} className={stateTitle}>{`En attente de la réponse de ${theirs.username}.`}</p>
               <button type="button" aria-disabled={busy || undefined} onClick={() => void act('withdraw_invite', {}, `withdraw_invite:${id}`, () => 'head')}
                 className={`${line} self-start`}>
-                <Send aria-hidden="true" className="size-[18px] shrink-0" />
+                <Send aria-hidden="true" className={lineIcon} />
                 Retirer le défi
               </button>
             </>

@@ -7,7 +7,7 @@ import { useShop } from '@/components/shop/ShopProvider'
 import { FormError } from '@/components/auth/Field'
 import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
-import { ghost, iconBtn, line, stretched } from '@/components/ui/button'
+import { ghost, iconBtn, line, lineIcon, stretched } from '@/components/ui/button'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { wikibidous } from '@/lib/format'
 import { useRevealAlert } from '@/lib/reveal'
@@ -163,7 +163,7 @@ function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => 
             )}
           </p>
           <button type="button" aria-haspopup="dialog" onClick={() => { onShop(); close() }} className={`${line} shrink-0 bg-[var(--color-surface)]`}>
-            <ShoppingBag className="size-[18px] shrink-0" />
+            <ShoppingBag className={lineIcon} />
             Boutique
           </button>
         </div>
@@ -172,11 +172,11 @@ function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => 
         </nav>
         <div className="mt-1 grid grid-cols-2 gap-2 border-t border-[var(--color-border)] pt-2.5">
           <NavLink href="/settings" className={line}>
-            <Settings className="size-[18px] shrink-0" />
+            <Settings className={lineIcon} />
             Paramètres
           </NavLink>
           <button type="button" aria-disabled={pending || undefined} onClick={() => void leave()} className={`${ghost} justify-center gap-2 border-transparent`}>
-            <LogOut className="size-[18px] shrink-0" />
+            <LogOut className={lineIcon} />
             Se déconnecter
           </button>
         </div>

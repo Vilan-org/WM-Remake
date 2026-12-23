@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { dangerLine, flat, iconLine, line, lineSm, okLine, quiet } from '@/components/ui/button'
+import { dangerLine, flat, iconLine, line, lineIcon, lineSm, okLine, quiet } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { fieldBox, fieldHint, fieldInput } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
@@ -321,11 +321,11 @@ export function FriendsClient() {
                       </Link>
                       <div className="flex gap-2 max-md:gap-1">
                         <Link href={`/dms?with=${o.id}`} aria-describedby={desc} className={lineSm}>
-                          <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
+                          <MessageCircle aria-hidden="true" className={lineIcon} />
                           <span className="max-md:sr-only">Message</span>
                         </Link>
                         <Link href={`/trades/new?with=${o.id}`} aria-describedby={desc} className={lineSm}>
-                          <ArrowRightLeft aria-hidden="true" className="size-[18px] shrink-0" />
+                          <ArrowRightLeft aria-hidden="true" className={lineIcon} />
                           <span className="max-md:sr-only">Échanger</span>
                         </Link>
                         <FriendMenu name={o.username} open={menu === f.id} setOpen={(v) => setMenu(v ? f.id : null)}>
@@ -366,7 +366,7 @@ export function FriendsClient() {
                         { part: 'received', row: 0 }).then(reload)}
                       className={`${quiet} -my-1.5 shrink-0 whitespace-nowrap`}
                     >
-                      <CheckCheck aria-hidden="true" className="size-[18px] shrink-0" />
+                      <CheckCheck aria-hidden="true" className={lineIcon} />
                       Tout accepter
                     </button>
                   )}
@@ -376,11 +376,11 @@ export function FriendsClient() {
                       <Who p={other(f)} desc={desc}>{`Demande reçue ${formatAgoIn(f.created_at)}`}</Who>
                       <div className={ACTS}>
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'accept', other(f).username, { part: 'received', row: i, name: 'Accepter' })} className={okLine}>
-                          <Check aria-hidden="true" className="size-[18px] shrink-0" />
+                          <Check aria-hidden="true" className={lineIcon} />
                           Accepter
                         </button>
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'decline', other(f).username, { part: 'received', row: i, name: 'Refuser' })} className={dangerLine}>
-                          <X aria-hidden="true" className="size-[18px] shrink-0" />
+                          <X aria-hidden="true" className={lineIcon} />
                           Refuser
                         </button>
                       </div>
@@ -400,7 +400,7 @@ export function FriendsClient() {
                       <Who p={other(f)} desc={desc}>{sentSince(f.created_at)}</Who>
                       <div className={ACTS}>
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void remove(f, 'sent', i, 'Retirer')} className={quiet}>
-                          <Undo2 aria-hidden="true" className="size-[18px] shrink-0" />
+                          <Undo2 aria-hidden="true" className={lineIcon} />
                           Retirer
                         </button>
                       </div>
@@ -462,14 +462,14 @@ export function FriendsClient() {
                   const desc = `${id}-hit-${p.id}`
                   const action = !r || r.kind === 'none' ? (
                     <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => void act(...friendAdd(p), 'search')} className={line}>
-                      <UserPlus aria-hidden="true" className="size-[18px] shrink-0" />
+                      <UserPlus aria-hidden="true" className={lineIcon} />
                       Ajouter
                     </button>
                   ) : r.kind === 'friend' ? <Badge tone="accent"><Check aria-hidden="true" />Déjà ami</Badge>
                     : r.kind === 'sent' ? <Badge tone="gold"><Hourglass aria-hidden="true" />En attente</Badge>
                       : (
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(r.f, 'accept', p.username, 'search')} className={okLine}>
-                          <Check aria-hidden="true" className="size-[18px] shrink-0" />
+                          <Check aria-hidden="true" className={lineIcon} />
                           Accepter
                         </button>
                       )
@@ -513,7 +513,7 @@ export function FriendsClient() {
                 }}
                 className={dangerLine}
               >
-                <UserMinus aria-hidden="true" className="size-[18px] shrink-0" />
+                <UserMinus aria-hidden="true" className={lineIcon} />
                 Retirer
               </button>
             </>

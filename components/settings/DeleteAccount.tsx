@@ -3,7 +3,7 @@
 import { Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { PrefRow } from '@/components/settings/PrefRow'
-import { dangerLine, quiet } from '@/components/ui/button'
+import { dangerLine, lineIcon, quiet } from '@/components/ui/button'
 import { control } from '@/components/ui/field'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
@@ -41,7 +41,7 @@ export function DeleteAccount({ username }: { username: string }) {
         wide
       >
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={dangerLine}>
-          <Trash2 aria-hidden="true" className="size-[18px] shrink-0" />
+          <Trash2 aria-hidden="true" className={lineIcon} />
           Supprimer mon compte
         </button>
       </PrefRow>
@@ -115,7 +115,7 @@ function ConfirmModal({ username, onClose }: { username: string; onClose: () => 
         <>
           <button type="button" aria-disabled={busy} onClick={close} className={quiet}>Annuler</button>
           <button type="submit" form={`${id}-form`} aria-disabled={!matches || busy} className={dangerLine}>
-            <Trash2 aria-hidden="true" className="size-[18px] shrink-0" />
+            <Trash2 aria-hidden="true" className={lineIcon} />
             Supprimer définitivement
           </button>
         </>

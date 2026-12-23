@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { navEntry } from '@/components/shell/nav'
 import { Avatar } from '@/components/ui/Avatar'
-import { dangerLine, link, okLine, playSmOff } from '@/components/ui/button'
+import { dangerLine, lineIcon, link, okLine, playSmOff } from '@/components/ui/button'
 import { Empty } from '@/components/ui/Empty'
 import { control, fieldHint } from '@/components/ui/field'
 import { GuildCrest } from '@/components/ui/GuildCrest'
@@ -116,11 +116,11 @@ export function NoGuild({ invites, onState, onRead, board }: {
                     </div>
                     <div className="flex gap-2 max-md:w-full max-md:[&>*]:flex-1">
                       <button type="button" data-join="" aria-disabled={busy || undefined} aria-describedby={who} onClick={() => void join(g)} className={okLine}>
-                        <Check aria-hidden="true" className="size-[18px] shrink-0" />
+                        <Check aria-hidden="true" className={lineIcon} />
                         Rejoindre
                       </button>
                       <button type="button" aria-disabled={busy || undefined} aria-describedby={who} onClick={() => void decline(g, i)} className={dangerLine}>
-                        <X aria-hidden="true" className="size-[18px] shrink-0" />
+                        <X aria-hidden="true" className={lineIcon} />
                         Refuser
                       </button>
                     </div>
