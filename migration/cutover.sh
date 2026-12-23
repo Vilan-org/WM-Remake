@@ -4,10 +4,11 @@
 #   bash migration/cutover.sh controle      preflight.sql dans $OUT/controle.txt ; refus si une ligne est bloquante
 #   bash migration/cutover.sh index         avant T0 : extensions, wm_index et nos index non uniques, sans bloquer les écritures ; un index resté
 #                                           invalide est refait. Les uniques attendent « migrations » : ils en refuseraient à l'ancienne app
-#   bash migration/cutover.sh gel           freeze.sql : droits d'écriture du navigateur retirés, inscriptions, suppressions et confirmations de
-#                                           courriel refusées, enchères échues laissées à son régleur, puis ses jobs coupés et ceux en cours
-#                                           attendus, cinq minutes en tout. Fait seulement s'il dit « gel complet ». Refusé ou interrompu, il est
-#                                           inachevé : tout reste fermé, et seuls « gel » relancé, « degel » et « retour » passent
+#   bash migration/cutover.sh gel           freeze.sql : droits d'écriture du navigateur retirés, inscriptions, suppressions, confirmations de
+#                                           courriel et nouveaux mots de passe refusés, enchères échues laissées à son régleur, puis ses jobs
+#                                           coupés et ceux en cours attendus, cinq minutes en tout. Fait seulement s'il dit « gel complet ».
+#                                           Refusé ou interrompu, il est inachevé : tout reste fermé, et seuls « gel » relancé, « degel » et
+#                                           « retour » passent
 #   bash migration/cutover.sh corrections   corrections.sql, journalisé dans la base ; refus hors d'un gel ouvert, ou après un rattrapage
 #   bash migration/cutover.sh empreinte <nom>   reconcile.sql dans $OUT/<nom>.json. « avant » est la référence : elle fige les colonnes et ne
 #                                           se prend qu'une fois par gel, quel que soit OUT, base restaurée comprise ; refus sur un gel inachevé
@@ -64,7 +65,7 @@ lis_table() {  # <table> <requête> : rien tant que cette table n'existe pas
 # <nom> <options de psql> : un verrou tenu ailleurs a trois fois cinq secondes pour partir, et un interblocage avec une lecture se rejoue.
 insiste() {
   local essai=1
-  until sql "$DATABASE_URL" -c "set lock_timeout = '5s'" "${@:2}" >/dev/null; do
+  until sql "$DATABASE_URL" -c "set lock_timeout = '5s'" "${@:2}"; do
     ((essai++ < 3)) || refus "$1 en échec après trois essais"
   done
 }
@@ -164,7 +165,7 @@ SQL
     ;;
   gel)
     for ((essai = 1; ; essai++)); do
-      reste="$(sql "$DATABASE_URL" -v mode=on -f "$ici/freeze.sql")"
+      reste="$(insiste freeze.sql -v mode=on -f "$ici/freeze.sql")"
       [[ -n $reste ]] || break
       ((essai < 60)) || refus "gel inachevé après cinq minutes, le relancer ou degel :"$'\n'"$reste"
       sleep 5
@@ -206,7 +207,7 @@ jobs, puis nouvel essai"
       # Dans la transaction qui crée wm.config ; backfill.sql la lève.
       [[ $fichier != */1000_* ]] || fermeture=(-c "update wm.config set value = 'true' where key = 'maintenance'")
       # Un fichier, une transaction : coupé, il ne laisse rien, et l'étape se relance.
-      insiste "${fichier##*/}" -1 -f "$fichier" "${fermeture[@]}"
+      insiste "${fichier##*/}" -1 -f "$fichier" "${fermeture[@]}" >/dev/null
     done
     sql "$DATABASE_URL" -c 'create table wm_migration.finies ()'
     ;;
@@ -235,13 +236,13 @@ jobs, puis nouvel essai"
     choix_sequestre
     exige_gel "$tout_gel"
     memes_choix
-    insiste rollback-escrow.sql -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/rollback-escrow.sql"
+    insiste rollback-escrow.sql -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/rollback-escrow.sql" >/dev/null
     ;;
   degel)
     exige_gel "$tout_gel"
     go="$(lis_table wm_migration.choix 'select go from wm_migration.choix')"
     [[ $go != f ]] || refus "rattrapage sans GO : retour d'abord, ou verdict s'il n'a pas été joué"
-    sql "$DATABASE_URL" -v mode=off -f "$ici/freeze.sql" >/dev/null
+    insiste freeze.sql -v mode=off -f "$ici/freeze.sql" >/dev/null
     ;;
   jobs)
     exige_gel 'clos|clos après retour'

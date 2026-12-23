@@ -238,7 +238,7 @@ egal "index : relancée, rien ne change" "" refaits
 
 # Gel : droits, enchères échues, jobs, puis dégel.
 gestes() {  # <base> : code par code, le joueur 3 (étoile, étiquette, souhait, sync_profile_packs, lecture), service_role (écrit, appelle), puis le
-  # service des comptes (inscription, suppression, courriel confirmé ; connexion par un lien de mot de passe oublié)
+  # service des comptes (inscription, suppression, courriel confirmé, nouveau mot de passe ; connexion par un lien de mot de passe oublié)
   q "$(url "$1")" -f - 2>/dev/null <<'SQL' | paste -sd' '
 \set ON_ERROR_STOP off
 select md5('joueur:3')::uuid as joueur, md5('copie:2')::uuid as copie, md5('À échanger:3')::uuid as etiquette, md5('carte:500')::uuid as carte \gset
@@ -256,6 +256,7 @@ set role supabase_auth_admin;
 begin; insert into auth.users (id, email) values (gen_random_uuid(), 'neuf@test.local'); \echo :SQLSTATE
 rollback; begin; delete from auth.users where email = 'joueur_0@test.local'; \echo :SQLSTATE
 rollback; begin; update auth.users set confirmation_token = '', email_confirmed_at = now() where email = 'joueur_9@test.local'; \echo :SQLSTATE
+rollback; begin; update auth.users set encrypted_password = 'neuf' where email = 'joueur_1@test.local'; \echo :SQLSTATE
 rollback; begin; update auth.users set recovery_token = 'lien', recovery_sent_at = now(), last_sign_in_at = now() where email = 'joueur_1@test.local';
 \echo :SQLSTATE
 rollback;
@@ -279,14 +280,14 @@ decor wm_gele
 droits wm_gele >"$tmp/droits.txt"
 siens="settle-auctions t, refresh-rarity t, expire-trades f, tache-hote f"
 coupes="settle-auctions f, refresh-rarity f, expire-trades f, tache-hote f"
-libres="00000 00000 00000 3F000 t 00000 1 00000 00000 00000 00000"
+libres="00000 00000 00000 3F000 t 00000 1 00000 00000 00000 00000 00000"
 egal "avant le gel : le joueur écrit, sauf ce qui demande wm" "$libres" gestes wm_gele
 bascule 1 wm_gele corrections
 egal "corrections : refus sans gel" "cutover : refus, gel absent, attendu : ouvert" cat "$trace/sortie"
 q "$gele" -c "grant insert on public.archives to service_role with grant option" -c "set role service_role" -c "grant insert on public.archives to anon"
 bascule 1 wm_gele gel
 egal "gel : refus d'un droit donné par un autre que le propriétaire" "refus : gel incomplet, droits à retirer à la main : INSERT public.archives anon" \
-  sed -n 's/.*ERROR:  //p' "$trace/sortie"
+  sed -n '1s/.*ERROR:  //p' "$trace/sortie"
 egal "gel refusé : rien d'écrit" t q "$gele" -c "select to_regnamespace('wm_migration') is null"
 q "$gele" -c "revoke insert on public.archives from service_role cascade"
 egal "gel : décor remis" "" depuis "$tmp/droits.txt" droits wm_gele
@@ -313,7 +314,7 @@ egal "gel : attend son régleur, puis coupe ses jobs" $'5\n5' cat "$PAUSES"
 egal "gel : dit qu'il est complet" "gel complet : navigateur et comptes fermés, ses jobs coupés" cat "$trace/sortie"
 egal "gel : ses jobs coupés" "$coupes" etat_jobs wm_gele
 egal "gel : le joueur n'écrit plus et lit encore, service_role garde tout, les comptes ne font plus que se connecter" \
-  "42501 42501 42501 42501 t 00000 1 P0001 P0001 P0001 00000" gestes wm_gele
+  "42501 42501 42501 42501 t 00000 1 P0001 P0001 P0001 P0001 00000" gestes wm_gele
 q "$gele" -c "create table public.tardive ()" -c "grant insert on public.tardive to anon" \
   -c "update public.auctions set end_at = now() where id = (select id from public.auctions where status = 'active' order by id limit 1)"
 PATH="$tmp/bin:$PATH" bascule 0 wm_gele gel
@@ -352,6 +353,33 @@ bascule 0 wm_sans_cron gel
 q "$(url wm_sans_cron)" -c "update public.auctions set end_at = now() where id = (select id from public.auctions where status = 'active' order by id limit 1)"
 PATH="$tmp/bin:$PATH" bascule 0 wm_sans_cron gel
 bascule 0 wm_sans_cron corrections
+
+# Un verrou tenu ailleurs : l'étape attend cinq secondes au plus, trois fois, puis refuse ; relancée, elle passe.
+coupures() {  # <base> <motif> : les cinq prochaines instructions à ce motif échouent
+  q "$(url "$1")" -f - <<SQL
+create schema essai;
+create sequence essai.coupures;
+create function essai.coupe() returns event_trigger language plpgsql as \$\$ begin
+  if current_query() like '%$2%' and nextval('essai.coupures') <= 5 then
+    raise exception 'coupure, lock_timeout %', current_setting('lock_timeout');
+  end if;
+end \$\$;
+create event trigger coupe on ddl_command_start execute function essai.coupe();
+SQL
+}
+trois_essais() {  # <base> <étape> <fichier>
+  bascule 1 "$1" "$2"
+  egal "$2 : trois essais, cinq secondes d'attente au plus pour un verrou" \
+    $'coupure, lock_timeout 5s\ncoupure, lock_timeout 5s\ncoupure, lock_timeout 5s\ncutover : refus, '"$3 en échec après trois essais" \
+    sed -n 's/.*ERROR:  //p; /^cutover/p' "$trace/sortie"
+}
+copie wm_verrou "$base"
+coupures wm_verrou "trigger %wm_gel %"
+for etape in gel degel; do
+  trois_essais wm_verrou $etape freeze.sql
+  bascule 0 wm_verrou $etape
+  q "$(url wm_verrou)" -c "alter sequence essai.coupures restart"
+done
 
 # Corrections : les lignes « a_corriger » disparaissent, le journal garde de quoi revenir, une relance ne fait rien. Les points des semaines
 # passées, illisibles eux aussi, n'y entrent pas.
@@ -933,20 +961,8 @@ egal "contrôle après le GO : une copie d'une pile en vente ne compte pas" "$(<
 # dernière « migrations » n'a pas fini, un rejeu compris, ni rattrapage ni verdict.
 reprise wm_coupee prete_marquee_blocage
 coupee="$(url wm_coupee)"
-q "$coupee" -f - <<'SQL'
-create schema essai;
-create sequence essai.coupures;
-create function essai.coupe() returns event_trigger language plpgsql as $$ begin
-  if current_query() like '%function wm.quiz_check_one(p_q jsonb%' and nextval('essai.coupures') <= 5 then
-    raise exception 'coupure, lock_timeout %', current_setting('lock_timeout');
-  end if;
-end $$;
-create event trigger coupe on ddl_command_start execute function essai.coupe();
-SQL
-bascule 1 wm_coupee migrations
-egal "migrations interrompues : trois essais, cinq secondes d'attente au plus pour un verrou" \
-  $'coupure, lock_timeout 5s\ncoupure, lock_timeout 5s\ncoupure, lock_timeout 5s\ncutover : refus, 1910_wm_quiz_templates.sql en échec après trois essais' \
-  sed -n 's/.*ERROR:  //p; /^cutover/p' "$trace/sortie"
+coupures wm_coupee "function wm.quiz_check_one(p_q jsonb"
+trois_essais wm_coupee migrations 1910_wm_quiz_templates.sql
 egal "migrations interrompues : 1900 en place, rien de 1910" "t|t" q "$coupee" -c "select to_regclass('wm.card_quizzes') is not null,
   to_regprocedure('wm.quiz_norm(text)') is null"
 inachevee wm_coupee "migrations interrompues, première passe"

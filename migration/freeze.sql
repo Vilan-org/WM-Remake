@@ -92,7 +92,8 @@ do $$ declare reste text := (select string_agg(concat_ws(' ', privilege, objet, 
   end if;
 end $$;
 -- Le service des comptes écrit avec son propre rôle : une inscription ou un courriel confirmé pendant la fenêtre donnerait NO-GO. Une connexion et
--- un lien de mot de passe oublié n'écrivent aucune de ces colonnes.
+-- l'ouverture d'un lien de mot de passe oublié n'écrivent aucune de ces colonnes ; choisir le nouveau, si. Refusé, mais le lien a déjà servi : en
+-- demander un autre après le dégel.
 create or replace function wm_migration.comptes_fermes() returns trigger language plpgsql as $$ begin
   raise exception 'bascule en cours : comptes fermés jusqu''au dégel';
 end $$;
