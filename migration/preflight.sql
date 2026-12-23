@@ -8,8 +8,10 @@
 \set ON_ERROR_STOP on
 -- Noms toujours qualifiés dans les définitions comparées, quel que soit le search_path du rôle.
 select set_config('search_path', '', false) \gset
+\ir tetes.sql
 
-with defauts (controle, gravite, detail) as (
+with tetes as (:tetes),
+defauts (controle, gravite, detail) as (
   -- Types que les migrations citent par leur nom.
   select 'type_absent', 'bloquant', nom from unnest(array['rarity', 'battle_status', 'guild_role', 'report_reason', 'trade_status']) nom
     where to_regtype('public.' || nom) is null
@@ -61,10 +63,7 @@ with defauts (controle, gravite, detail) as (
   select 'souhait_double', 'bloquant', user_id::text from public.guild_wishlists where fulfilled_at is null group by user_id having count(*) > 1
   union all
   -- place_bid (1620) rembourse au meneur dépassé sa dernière mise : absente ou d'un autre montant, des wikibidous se perdent ou naissent.
-  select 'meneur_sans_mise', 'bloquant', id::text from (select distinct on (a.id) a.id, b.amount = a.current_bid as couverte
-      from public.auctions a left join public.auction_bids b on b.auction_id = a.id and b.bidder_id = a.current_bidder_id
-      where a.status = 'active' and a.current_bidder_id is not null order by a.id, b.placed_at desc) derniere
-    where couverte is not true
+  select 'meneur_sans_mise', 'bloquant', id::text from tetes where couverte is not true
   union all
   select 'pseudo_double', 'bloquant', string_agg(id::text, ' ' order by id) from public.profiles group by lower(username) having count(*) > 1
   union all
@@ -72,9 +71,9 @@ with defauts (controle, gravite, detail) as (
   union all
   select 'pack_cap_nul', 'bloquant', id::text from public.profiles where pack_cap is null
   union all
-  -- Une mise bloquée sera débitée par le rattrapage : le joueur doit pouvoir payer toutes celles où il mène.
+  -- Une mise bloquée sera débitée par le rattrapage, sauf s'il est déjà passé : le joueur doit pouvoir payer toutes celles où il mène.
   select 'solde_insuffisant', 'bloquant', p.id::text from public.profiles p
-    join (select current_bidder_id, sum(current_bid) as mises from public.auctions where status = 'active' group by 1) m on m.current_bidder_id = p.id
+    join (select meneur, sum(mise) as mises from tetes where not debitee group by 1) m on m.meneur = p.id
     where :'reserve' = 'blocage' and p.wikibidous_balance < m.mises
   union all
   -- Lecture d'un profil par un autre que son propriétaire (0002).
