@@ -418,6 +418,10 @@ for (const [label, reply] of FAILS) {
   test(`lecture de la guilde en échec (${label}) : alerte et « Réessayer », data-ready ; « Réessayer » → la vue, le h1 focalisé`, async ({ page, login }) => {
     await viewer(login)
     let fail = true
+    // La première lecture de la cloche en relance une de la guilde (e2e/friends.spec.ts) : retenue, sinon elle rendrait la vue avant le clic.
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    await page.route('**/rest/v1/notifications*', async (r) => { await held; await r.fallback() })
     await page.route('**/api/guilds', (r) => (fail && r.request().method() === 'GET' ? r.fulfill(reply) : r.fallback()))
     await open(page)
     await expect(page.locator('main').getByRole('alert')).toHaveText('Impossible de charger cette page.')
@@ -428,6 +432,7 @@ for (const [label, reply] of FAILS) {
     await reread
     await expect(page.locator('main')).toContainText('Tu n\'as pas encore de guilde.')
     await expect(h1(page)).toBeFocused()
+    release()
   })
 
   test(`lecture des membres en échec (${label}) : « Les membres n'ont pas pu être chargés. » ; « Réessayer » → les lignes, l'onglet focalisé`, async ({ page, login }) => {
