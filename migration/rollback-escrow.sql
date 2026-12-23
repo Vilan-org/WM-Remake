@@ -75,6 +75,11 @@ from (select a.current_bidder_id as meneur, sum(a.current_bid) as mises from pub
 delete from wm.auction_escrow where true;
 \endif
 \endif
+-- Ses triggers sur les comptes, retirés ou coupés sous le gel : sans celui qui crée les profils, ses inscriptions n'en auraient plus.
+select case when t.oid is null then definition else format('alter table %s enable trigger %I', objet, nom) end
+from wm_migration.declencheurs left join pg_trigger t on t.tgrelid = objet::regclass and t.tgname = nom
+where t.oid is null or t.tgenabled = 'D' \gexec
+truncate wm_migration.declencheurs;
 -- Un second essai les relève à neuf.
 drop table if exists wm_migration.succes, wm_migration.uniques, wm_migration.choix;
 update wm_migration.gel set retour = now() where true;

@@ -77,7 +77,7 @@ update wm.config set value = 'true' where key in ('catalog_frozen', 'catalog_sta
 -- Posée par « migrations » (cutover.sh) : à partir d'ici, notre app trouve le grand livre et le séquestre en place.
 update wm.config set value = 'false' where key = 'maintenance';
 \endif
--- Lu par cutover.sh : ce rattrapage a eu lieu, et ce que retour aura à défaire. Il retire la table.
+-- Lu par cutover.sh : ce rattrapage a eu lieu, et ce que retour aura à défaire ; go, posé par « verdict ». Le retour retire la table.
 create table if not exists wm_migration.choix as select :'forme' as forme, :'reserve' as reserve,
-  case :'forme' when 'marquee' then :'marque' end as marque;
+  case :'forme' when 'marquee' then :'marque' end as marque, false as go;
 commit;
