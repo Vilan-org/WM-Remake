@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:db": "bash scripts/db-test.sh",
+    "test:migration": "bash migration/rehearse.sh",
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "test:e2e": "playwright test",
     "coverage:recap": "node contract/recap-coverage.ts"
