@@ -3,6 +3,7 @@
 import { ArrowLeftRight, ArrowRight, Bookmark, Clock, Gift, Heart, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Card } from '@/components/card/Card'
+import { useShop } from '@/components/shop/ShopProvider'
 import { ghost, line, lineIcon, lineSm, link, primary, quiet } from '@/components/ui/button'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
@@ -10,7 +11,7 @@ import { Notice } from '@/components/ui/Notice'
 import { split, stack } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
-import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, ApiError, apiOnce, unsure, writeError } from '@/lib/api'
 import { formatDay, formatInt, plural, youHave } from '@/lib/format'
 import { CatalogPicker } from './CatalogPicker'
 import { rankClass, ROW } from './GuildBoard'
@@ -18,7 +19,6 @@ import { isNoGuild, keepOnly, type GuildHome, type Wish } from './types'
 
 const readable = (r: GuildHome | null): GuildHome | null =>
   (r && 'my_wishlist' in r && Array.isArray(r.wishlists) && Array.isArray(r.weekly_karma_donors) ? r : null)
-const fail = (e: unknown) => (unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
 const FAILED = 'L\'entraide n\'a pas pu être chargée.'
 // « depuis hier » (M .panel-h small) : le jour de la demande, en clair.
 const since = (w: Wish) => `depuis ${formatDay(w.created_at).toLowerCase()}`
@@ -36,6 +36,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
   me: string; onLost: () => void; onTab: () => void; brief?: boolean; onAll?: () => void; onHome?: (h: GuildHome) => void
 }) {
   const id = useId()
+  const { reload } = useShop()
   const [home, setHome] = useState<GuildHome | null>(null)
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -93,7 +94,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
       }
       // Issue incertaine : la demande a pu être posée, la relecture le montre.
       if (unsure(e)) void read()
-      throw new Error(fail(e))
+      throw new Error(writeError(e))
     }
     toast(`Demande enregistrée\u00a0: ${title}.`)
     after.current = 'clear'
@@ -114,7 +115,7 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
       if (isNoGuild(e)) return void onLost()
       // « Tu ne demandes aucune carte » : déjà retirée ailleurs, la relecture le montre.
       if (e instanceof ApiError && e.status === 404) after.current = 'ask'
-      else setError(fail(e))
+      else setError(writeError(e))
     } finally {
       inflight.current = false
       setBusy(false)
@@ -148,6 +149,8 @@ export function GuildHelp({ me, onLost, onTab, brief = false, onAll, onHome }: {
             after.current = { donate: Math.max(0, shown.findIndex((w) => w.id === donating.id)) }
             setDonating(null)
             void read()
+            // La copie donnée quitte ma collection (compteur, ou mon avatar) : la coquille se relit.
+            void reload()
           }}
         />
       )}
@@ -347,7 +350,7 @@ function DonateDialog({ wish, onClose, onLost, onRead, onDone }: { wish: Wish; o
       onDone()
     } catch (e) {
       if (isNoGuild(e)) return void onLost()
-      setError(fail(e))
+      setError(writeError(e))
       onRead()
     } finally {
       inflight.current = false

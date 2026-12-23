@@ -13,9 +13,10 @@ import { PLAYER_SUB, PlayerName } from '@/components/ui/PlayerName'
 import { rule, RuleList } from '@/components/ui/RuleList'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, writeError } from '@/lib/api'
 import { formatInt, formatShortDate, formatW, plural } from '@/lib/format'
-import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
+import { acceptedFriends, type Player } from '@/lib/friends'
+import { readFriendships } from '@/lib/reads'
 import { pts, ROW, rankClass } from './GuildBoard'
 import { chefPowers, LEAVE } from './rules'
 import { isNoGuild, keepOnly, membersLabel, type Member, type MemberPage, type WeekMember } from './types'
@@ -24,7 +25,6 @@ type Act = { kind: 'kick' | 'lead'; m: Member }
 
 // Une page de GET /api/guilds/members lisible (onglet, modale d'invitation, chef du héros de /guild) ; sinon null.
 export const readMembers = (r: MemberPage | null): MemberPage | null => (Array.isArray(r?.members) && typeof r.hasMore === 'boolean' ? r : null)
-const fail = (e: unknown) => (unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
 // Le tableau se règle sur sa propre largeur (@container : une colonne au bureau étroit, deux dès 1 180 px, le téléphone) :
 // - action de gestion d'une ligne (M .tbl .gerer, vue du chef à 1 440 px) : icône et libellé dès 42rem, icône seule de 44 px dessous
 //   (libellé lu) ;
@@ -133,13 +133,15 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
       toast(kind === 'kick' ? `${m.username} a été exclu de la guilde.` : `${m.username} est maintenant chef de la guilde.`)
       pending.current = kind === 'kick' ? Math.max(0, others.filter((o) => o.role !== 'leader').findIndex((o) => o.user_id === m.user_id)) : 'heading'
       setAct(null)
+      // Une place de moins devant « Charger la suite » : sans ce recul, elle sauterait un membre.
+      if (kind === 'kick') offset.current--
       setMembers((all) => (kind === 'kick'
         ? all?.filter((x) => x.user_id !== m.user_id)
         : all?.map((x): Member => ({ ...x, role: x.user_id === m.user_id ? 'leader' : 'member' })).sort((a, b) => +(b.role === 'leader') - +(a.role === 'leader'))) ?? null)
       onChanged()
     } catch (e) {
       if (isNoGuild(e)) return void onLost()
-      setError(fail(e))
+      setError(writeError(e))
       first()
     } finally {
       inflight.current = false
@@ -329,18 +331,18 @@ function InviteDialog({ me, onClose, onLost }: { me: string; onClose: () => void
   function read() {
     let lost = false
     void Promise.all([
-      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
+      readFriendships(),
       api<MemberPage | null>('/api/guilds/members').then(readMembers, (e) => {
         lost = isNoGuild(e)
         return null
       }),
-    ]).then(([r, m]) => {
+    ]).then(([friendships, m]) => {
       if (lost) {
         onClose()
         return onLost()
       }
-      if (!Array.isArray(r?.friendships) || !m) return setFailed(true)
-      setRows(acceptedFriends(r.friendships, me).filter((f) => !m.members.some((x) => x.user_id === f.id)))
+      if (!friendships || !m) return setFailed(true)
+      setRows(acceptedFriends(friendships, me).filter((f) => !m.members.some((x) => x.user_id === f.id)))
       setFailed(false)
     })
   }
@@ -361,7 +363,7 @@ function InviteDialog({ me, onClose, onLost }: { me: string; onClose: () => void
         onClose()
         return void onLost()
       }
-      setError(fail(e))
+      setError(writeError(e))
     } finally {
       inflight.current = false
       setBusy(false)

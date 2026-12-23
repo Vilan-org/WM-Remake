@@ -22,8 +22,7 @@ import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { formatInt, ordinal, plural, profileHref } from '@/lib/format'
-import { readBoard, type PlayerBoard } from '@/lib/reads'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId, readBoard, type PlayerBoard } from '@/lib/reads'
 
 const entry = navEntry('/leaderboard')
 type Tab = 'players' | 'guilds'
@@ -65,7 +64,7 @@ export function LeaderboardClient() {
   }
   const onRead = useEffectEvent(() => {
     void read(board, period)
-    void createBrowserSupabase().auth.getSession().then(({ data: s }) => setMeId(s.session?.user.id ?? null), () => setMeId(null))
+    void ownId().then(setMeId)
   })
   useEffect(() => { if (tab === 'players') onRead() }, [tab, board, period])
 
@@ -76,6 +75,8 @@ export function LeaderboardClient() {
   }, [data, failed])
 
   const choose = (b: Board, p: Period) => {
+    // Choix inchangé : aucune lecture ne repartirait (effet [board, period]).
+    if (b === board && p === period) return
     setBoard(b)
     setPeriod(p)
     setData(null)

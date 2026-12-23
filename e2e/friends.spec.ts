@@ -852,6 +852,25 @@ test('lignes décalées par une relecture sous la modale : après le retrait con
   await expect(more(page, x)).toBeFocused()
 })
 
+test('ami en ligne retiré : le focus va à la ligne affichée qui prend sa place, pas à celle de l\'ordre du serveur', async ({ page, login }) => {
+  const me = await login()
+  trash.push(me.uid)
+  // Ordre du serveur (la plus récente amitié d'abord) : c, a, b ; affiché : a et b, en ligne, puis c.
+  const [b, a, c] = [player(), player(), player()]
+  for (const f of [b, a, c]) befriend(f, me)
+  seenAgo(a, '1 minute')
+  seenAgo(b, '1 minute')
+  seenAgo(c, '2 hours')
+  await open(page)
+  const friends = section(page, 'Amis')
+  await expect(friends.getByRole('listitem')).toHaveText(names([a, b, c]))
+  await more(page, a).click()
+  await item(page, 'Retirer de mes amis').click()
+  await page.getByRole('dialog', { name: `Retirer ${a.username} de tes amis ?` }).getByRole('button', { name: 'Retirer' }).click()
+  await expect(friends.getByRole('listitem')).toHaveText(names([b, c]))
+  await expect(more(page, b)).toBeFocused()
+})
+
 test('présence : amis en ligne d\'abord sous « En ligne · 2 », puis « Hors ligne · 2 » ; « En ligne », « Vu il y a 2 h », rien pour qui la masque ; '
   + 'mes lectures me relèvent', async ({ page, login }) => {
   const me = await login()

@@ -26,7 +26,7 @@ import { Stat } from '@/components/ui/Podium'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, writeError } from '@/lib/api'
 import { formatInt, formatMonthYear, ordinal, profileHref } from '@/lib/format'
 import { unreadStore } from '@/lib/notifications'
 
@@ -94,6 +94,15 @@ export function GuildClient() {
   const version = useSyncExternalStore(unreadStore().subscribe, unreadStore().getVersion, () => 0)
   const onShow = useEffectEvent(() => void read())
   useEffect(() => onShow(), [version])
+  // Le classement de la semaine marque ma guilde (« Ta guilde », rang et points du héros) : relu quand elle change (rejointe, créée,
+  // quittée, exclusion), pas à la première lecture, partie avec lui.
+  const guildId = state ? state.guild?.id ?? null : undefined
+  const ranked = useRef(guildId)
+  const onGuild = useEffectEvent(() => {
+    if (ranked.current !== undefined && ranked.current !== guildId) board.retry()
+    ranked.current = guildId
+  })
+  useEffect(() => onGuild(), [guildId])
 
   useEffect(() => {
     const t = focusTo.current
@@ -148,7 +157,7 @@ export function GuildClient() {
       await read()
     } catch (e) {
       if (isNoGuild(e)) return void read()
-      setLeaveError(unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
+      setLeaveError(writeError(e))
       void read()
     } finally {
       inflight.current = false
@@ -284,7 +293,7 @@ function Hero({ guild, count, me, row, titleRef, onBoard }: {
         <div className="min-w-0 max-md:contents">
           <h2 ref={titleRef} id={`${id}-t`} tabIndex={-1} className="font-[family-name:var(--font-heading)] text-[26px] leading-tight font-extrabold outline-none wrap-anywhere max-md:text-xl">{guild.name}</h2>
           {guild.description && (
-            <p className="mt-1.5 max-w-[560px] text-sm leading-normal whitespace-pre-wrap text-[var(--color-foreground)]/80 wrap-anywhere max-md:col-span-2 max-md:mt-0 max-md:line-clamp-2 max-md:text-[13.5px]">{guild.description}</p>
+            <p className="mt-1.5 max-w-[560px] text-sm leading-normal whitespace-pre-wrap text-[var(--color-foreground)]/80 wrap-anywhere max-md:col-span-2 max-md:mt-0 max-md:text-[13.5px]">{guild.description}</p>
           )}
           <p className="mt-3 flex flex-wrap items-center gap-x-[18px] gap-y-1 text-[13px] text-[var(--color-foreground)]/70 max-md:col-span-2 max-md:mt-0 max-md:gap-x-3">
             {(me || chef) && (

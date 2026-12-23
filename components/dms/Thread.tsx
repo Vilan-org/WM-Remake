@@ -152,7 +152,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
       if (firstRead.current) {
         firstRead.current = false
         const unread = t.messages.filter((m) => m.sender_id === peerId && !m.read)
-        if (unread.length) setFresh({ id: unread[0].id, n: unread.length })
+        setFresh(unread.length ? { id: unread[0].id, n: unread.length } : null)
       }
       setHead({ peer: t.peer, isFriend: t.isFriend })
       if (show(t.messages)) setError((e) => (e?.unsure ? null : e))
@@ -170,7 +170,11 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   }
   useEffect(() => {
     live.current = true
-    return () => { live.current = false }
+    return () => {
+      live.current = false
+      // Fil quitté : au retour (Activity le garde), le repère va devant ce qui est arrivé entre-temps.
+      firstRead.current = true
+    }
   }, [])
   // Le lien et le contexte du pair avec le fil, à chaque affichage ; pas dans le poll.
   const onShow = useEffectEvent(() => {

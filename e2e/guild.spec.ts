@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import type { GuildEntry } from '../components/guild/types.ts'
 import {
-  befriend, comeBack, cookieFor, expect, expectTargets, FAILS, giveCopies, hidePresence, longGuildName, longUsername, makeGuild,
-  makePlayer, makePrivate, noSideScroll, routeOnce, seenAgo, sql, test, toasts,
+  befriend, comeBack, cookieFor, expect, expectTargets, FAILS, giveCopies, hidePresence, longGuildName, longUsername, makeGuild, makePlayer,
+  makePrivate, noSideScroll, routeOnce, seenAgo, sql, test, toasts, UNSURE,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin. Leurs guildes (posées par makeGuild ou créées dans
@@ -54,7 +54,6 @@ const row = (page: Page, text: string) => page.getByRole('row').filter({ hasText
 const memberRows = (page: Page) => panel(page).getByRole('row').filter({ has: page.getByRole('cell') })
 const invitation = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/guilds'
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 // 360 px (règles 4 et 13) : ni main ni la page ne défilent en largeur ; chaque bouton, lien et onglet de la page fait 44 px au moins.
 // `count` : les cibles attendues toutes avant d'être mesurées.
 async function fits(page: Page, count?: number) {
@@ -127,9 +126,13 @@ test('deux invitations (G puis H) : H en premier ; « Refuser » H → « Rejoin
   await items.first().getByRole('button', { name: 'Refuser' }).click()
   await expect(items).toHaveCount(1)
   await expect(items.first().getByRole('button', { name: 'Rejoindre' })).toBeFocused()
+  // G a marqué : une fois rejointe, le héros prend son rang et ses points du classement, relu sans navigation.
+  sql(`select wm.guild_score_add(:'a', 'wb', 70, now())`, { a: a.uid })
   await items.first().getByRole('button', { name: 'Rejoindre' }).click()
   await expect(h2(page, gName)).toBeFocused()
   expect(guildOf(me)).not.toBe('')
+  await expect(hero(page, gName)).toContainText('points cette semaine')
+  await expect(hero(page, gName).getByText('70', { exact: true })).toBeVisible()
 })
 
 test('dernière invitation refusée → « Aucune invitation. » focalisé', async ({ page, login }) => {
@@ -354,7 +357,9 @@ test('quitter, chef avec membres : « Quitter » en aria-disabled décrit par sa
 test('quitter, simple membre : la vue sans guilde, toast, h1 focalisé', async ({ page, login }) => {
   const me = await viewer(login)
   const a = player()
-  makeGuild(a, [me])
+  const g = makeGuild(a, [me])
+  // Classement posé : « Ta guilde » y suit la guilde du lecteur au moment de la lecture.
+  await page.route('**/api/guilds/leaderboard', (r) => r.fulfill({ json: boardBody(g, { user_guild_id: guildOf(me) || null, reset_in_ms: 60_000 }) }))
   await openTab(page)
   await page.getByRole('button', { name: 'Quitter la guilde' }).click()
   await expect(dialog(page)).toContainText('Tu pourras revenir sur une nouvelle invitation.')
@@ -363,6 +368,10 @@ test('quitter, simple membre : la vue sans guilde, toast, h1 focalisé', async (
   await expect(toasts(page)).toContainText('Tu as quitté la guilde.')
   await expect(h1(page)).toBeFocused()
   expect(guildOf(me)).toBe('')
+  // Classement relu : la guilde quittée n'est plus « Ta guilde ».
+  const week = regionOf(page, 'Guildes de la semaine')
+  await expect(week.getByRole('listitem')).toHaveCount(2)
+  await expect(week).not.toContainText('Ta guilde')
 })
 
 test('quitter, chef seul : la phrase de dissolution, puis la guilde n\'existe plus', async ({ page, login }) => {
@@ -471,29 +480,29 @@ test('quitter puis relecture en échec : la vue sans guilde reste, sans « Tu ne
   await expect(toasts(page).locator('p')).toHaveText(['Tu as quitté la guilde.'])
 })
 
-test('« Charger la suite » après une exclusion : le décalage est celui du serveur (4), pas la longueur de la liste (3)', async ({ page, login }) => {
+test('« Charger la suite » après une exclusion : le serveur a un membre de moins, aucun n\'est sauté', async ({ page, login }) => {
   const me = await viewer(login)
   makeGuild(me)
   const fake = (n: number) => ({ user_id: randomUUID(), username: `Fantome${n}`, role: 'member', joined_at: new Date().toISOString() })
-  const [f1, f2, f3] = [fake(1), fake(2), fake(3)]
   const lead = { user_id: me.uid, username: me.username, role: 'leader', joined_at: new Date().toISOString() }
-  const offsets: string[] = []
+  // Membres du serveur ; pages de quatre, l'exclu en sort.
+  let all = [lead, ...[1, 2, 3, 4, 5].map(fake)]
   await page.route('**/api/guilds/members*', (r) => {
-    const params = new URL(r.request().url()).searchParams
-    const offset = params.get('offset') ?? '0'
-    // Seules les pages de l'onglet (50) comptent : le héros lit le chef par une page d'une ligne.
-    if (params.get('limit') === '50') offsets.push(offset)
-    const rows = offset === '0' ? [lead, f1, f2, f3] : []
-    return r.fulfill({ json: { members: rows.map((m) => ({ ...m, id: m.user_id })), hasMore: offset === '0' } })
+    const offset = Number(new URL(r.request().url()).searchParams.get('offset') ?? '0')
+    return r.fulfill({ json: { members: all.slice(offset, offset + 4).map((m) => ({ ...m, id: m.user_id })), hasMore: all.length > offset + 4 } })
   })
-  await page.route('**/api/guilds/kick', (r) => r.fulfill({ json: { ok: true } }))
+  await page.route('**/api/guilds/kick', (r) => {
+    all = all.filter((m) => m.username !== 'Fantome1')
+    return r.fulfill({ json: { ok: true } })
+  })
   await openTab(page)
   await expect(memberRows(page)).toHaveCount(4)
   await row(page, 'Fantome1').getByRole('button', { name: 'Exclure' }).click()
   await dialog(page).getByRole('button', { name: 'Exclure', exact: true }).click()
   await expect(memberRows(page)).toHaveCount(3)
   await page.getByRole('button', { name: 'Charger la suite' }).click()
-  await expect.poll(() => offsets).toEqual(['0', '4'])
+  await expect(memberRows(page)).toHaveCount(5)
+  for (const n of [2, 3, 4, 5]) await expect(row(page, `Fantome${n}`)).toHaveCount(1)
 })
 
 // --- Task 16 : chat de la guilde ---

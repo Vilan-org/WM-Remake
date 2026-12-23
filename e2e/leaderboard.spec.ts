@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page, Request, Route } from '@playwright/test'
-import { befriend, expect, FAILS, giveCopies, makePlayer, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
+import { befriend, expect, FAILS, giveCopies, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test } from './fixtures'
 
 // Les corps de la lecture des joueurs sont posés (fulfill) là où le classement réel est partagé en cache entre les tests et les workers ;
 // seul `me` (par requête, exact) se lit en vrai (cas « Lecture réelle »). Les comptes créés sont supprimés dans un finally.
@@ -160,6 +160,17 @@ test('sans victoire : « Tu n\'es pas encore classé. »', async ({ page, login 
   const mine = page.getByRole('region', { name: 'Ta position' })
   await expect(mine.getByText('Tu n\'es pas encore classé.', { exact: true })).toBeVisible()
   await expect(mine.getByRole('link', { name: 'Défier un ami' })).toHaveAttribute('href', '/battle')
+})
+
+test('critère et période déjà pressés : un clic de plus laisse le classement affiché', async ({ page, login }) => {
+  await login()
+  await page.route('**/api/leaderboard*', (r) => r.fulfill({ json: board(null) }))
+  await open(page)
+  await page.getByRole('button', { name: 'Victoires' }).click()
+  await page.getByRole('button', { name: 'Cette semaine' }).click()
+  await settle(page)
+  await expect(page.getByRole('table').getByRole('row')).toHaveCount(4)
+  await expect(page.locator('main [data-ready]')).toHaveCount(1)
 })
 
 test('classement vide : « Personne n\'est encore classé. »', async ({ page, login }) => {

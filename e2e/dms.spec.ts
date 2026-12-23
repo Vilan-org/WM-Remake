@@ -622,6 +622,27 @@ test('séparateurs : un non lu après un message lu du jour → « Aujourd\'hui 
   await expect(log(page, b)).not.toContainText('ouveau')
 })
 
+test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le message arrivé entre-temps', async ({ page, login }) => {
+  const me = await viewer(login)
+  const a = player()
+  befriend(me, a)
+  const say = (text: string) => sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'me', :'t')`, { a: a.uid, me: me.uid, t: text })
+  say('Premier')
+  await open(page, a)
+  const l = log(page, a)
+  await expect.poll(() => l.innerText()).toMatch(/nouveau message[\s\S]*Premier/i)
+  await expect.poll(() => sql(`select count(*) from public.chat_messages where recipient_id = :'me' and not read`, { me: me.uid })).toBe('0')
+  const away = page.locator('nav a[href="/collection"]').first()
+  await hydrated(away)
+  await away.click()
+  await expect(page).toHaveURL(/\/collection/)
+  say('Second')
+  await page.goBack()
+  await expect(bubble(page, a, 'Second')).toBeVisible()
+  // Texte du fil dans l'ordre : le repère entre les deux messages.
+  await expect.poll(() => l.innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
+})
+
 test('en-tête d\'un ami : « Échanger » vers la composition, « Défier » → l\'arène, le toast et la bataille en base', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()

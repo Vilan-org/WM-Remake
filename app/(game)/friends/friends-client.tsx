@@ -33,8 +33,9 @@ import { challengeToast, readBattleList } from '@/lib/challenge'
 import { formatAgoIn, formatInt, plural, profileHref } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, sentSince, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
+import { useOnScreen } from '@/lib/on-screen'
 import { byPresence } from '@/lib/presence'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId, readFriendships } from '@/lib/reads'
 
 const entry = navEntry('/friends')
 const TABS = [{ id: 'friends', label: 'Mes amis' }, { id: 'requests', label: 'Demandes' }] as const
@@ -63,10 +64,9 @@ const RULES: Rule[] = [
 
 type Friendship = Row<Player> & { id: string; status: 'pending' | 'accepted'; addressee_id: string; created_at: string }
 type Part = 'received' | 'sent' | 'friends'
-// Après une relecture, si le focus est tombé sur body : la ligne de ce rang dans sa section (la suivante a pris sa place), ou la première
-// de ces amitiés ; dans la ligne, le contrôle de même nom (« Refuser » → « Refuser », « … » → « … »), sinon le premier ; à défaut, l'état
+// Après une relecture, si le focus est tombé sur body : la ligne de ce rang dans sa section (la suivante a pris sa place) ; dans la ligne, le contrôle de même nom (« Refuser » → « Refuser », « … » → « … »), sinon le premier ; à défaut, l'état
 // vide. 'search' : un contrôle de « Ajouter un ami » disparu (« Ajouter » devenu « En attente ») → le champ de recherche.
-type Focus = { part: Part; row: number | string[]; name?: string } | 'search'
+type Focus = { part: Part; row: number; name?: string } | 'search'
 const SHORT = 'La recherche demande au moins 2 caractères'
 
 // Sections d'après le joueur de la session du navigateur (P16).
@@ -120,8 +120,7 @@ export function FriendsClient() {
   const field = useRef<HTMLInputElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const quotaTitle = useRef<HTMLHeadingElement>(null)
-  // Page affichée : Activity la cache sans la démonter ; un défi qui aboutit tard n'emmène pas ailleurs un joueur parti entre-temps.
-  const onScreen = useRef(false)
+  const onScreen = useOnScreen()
   // Section de l'onglet affiché : la cible de « Réessayer ».
   const first: Part = tab === 'friends' ? 'friends' : 'received'
 
@@ -142,11 +141,8 @@ export function FriendsClient() {
   const read = (focus: Focus | null = null, keep = false) => {
     const g = ++readGen.current
     if (focus) pending.current = { g, focus }
-    return Promise.all([api<{ friendships: Friendship[] }>('/api/friends'), createBrowserSupabase().auth.getSession()]).then(
-      // Corps illisible (api() rend null pour un 2xx qui n'est pas du JSON) : lecture en échec, jamais une exception qui bloquerait act().
-      ([r, { data: auth }]) => (auth.session && Array.isArray(r?.friendships) ? { me: auth.session.user.id, rows: r.friendships } : null),
-      () => null,
-    ).then((next) => {
+    return Promise.all([readFriendships<Friendship>(), ownId()]).then(([rows, me]) => {
+      const next = rows && me ? { me, rows } : null
       // Partie avant la dernière appliquée (première lecture lente, réaffichage par Activity) : elle déferait la relecture d'une action.
       if (g < applied.current || (!next && keep)) return
       applied.current = g
@@ -176,11 +172,7 @@ export function FriendsClient() {
   const onShow = useEffectEvent(() => void read(null, data !== null))
   useEffect(() => onShow(), [version])
   const onMount = useEffectEvent(() => void readQuota())
-  useEffect(() => {
-    onScreen.current = true
-    onMount()
-    return () => { onScreen.current = false }
-  }, [])
+  useEffect(() => onMount(), [])
   // Page quittée puis gardée par Activity (Cache Components) : on ne la retrouve pas avec un menu ouvert.
   useLayoutEffect(() => () => setMenu(null), [])
 
@@ -194,11 +186,9 @@ export function FriendsClient() {
     if (failed || !data) return retryButton.current?.focus()
     if (f === 'search') return field.current?.focus()
     const { part, row, name } = f
-    const rows = split(data.me, data.rows)[part]
-    const i = Array.isArray(row) ? rows.findIndex((x) => row.includes(x.id)) : row
     const box = root.current?.querySelector(`[data-part="${part}"]`)
     const items = box?.querySelectorAll(':scope > ul > li')
-    const controls = [...(items?.[Math.min(Math.max(i, 0), items.length - 1)]?.querySelectorAll<HTMLElement>('a, button') ?? [])]
+    const controls = [...(items?.[Math.min(row, items.length - 1)]?.querySelectorAll<HTMLElement>('a, button') ?? [])]
     // Section sous l'autre onglet : le champ de recherche, jamais body.
     ;(controls.find((c) => nameOf(c) === name) ?? controls[0] ?? box?.querySelector<HTMLElement>('[tabindex="-1"]') ?? field.current)?.focus()
   }, [data, failed, confirm])
@@ -506,9 +496,9 @@ export function FriendsClient() {
               <button
                 type="button"
                 aria-disabled={busy || undefined}
-                // Rang relu à la confirmation : une relecture a pu décaler les lignes depuis l'ouverture.
+                // Rang affiché (en ligne d'abord) relu à la confirmation : une relecture a pu décaler les lignes depuis l'ouverture.
                 onClick={() => {
-                  const i = s.friends.findIndex((f) => f.id === confirm.f.id)
+                  const i = online!.flat().findIndex((f) => f.id === confirm.f.id)
                   void remove(confirm.f, 'friends', i < 0 ? confirm.i : i, 'more', `${other(confirm.f).username} a été retiré de tes amis.`)
                 }}
                 className={dangerLine}
