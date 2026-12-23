@@ -16,7 +16,7 @@ export const allowedDiffs: readonly EcartAdmis[] = [
   // En tête : le seul écart qui change le sens d'une donnée lue par un outil tiers.
   {
     id: 'S-249', route: 'GET /api/cards',
-    ecart: 'En liste de souhaits (`wishlist=1`) et dans « Pas encore à moi » (`missing=1`), sans recherche, `rarityCounts` compte les cartes de cette liste et non celles du pool, et `total` est leur nombre au lieu de null ; la page du catalogue ne change pas.',
+    ecart: 'En liste de souhaits (`wishlist=1`) et dans « Pas encore à moi » (`missing=1`), sans recherche, `rarityCounts` compte les cartes de cette liste et non celles du pool, et `total` est leur nombre (des seules raretés demandées, avec un filtre `rarity`) au lieu de null ; la page du catalogue ne change pas.',
     raison: 'Le décompte affiché est celui de la liste que le joueur regarde ; un outil qui le lirait comme la taille du pool serait trompé.',
     source: 'S:249',
   },
@@ -55,6 +55,12 @@ export const allowedDiffs: readonly EcartAdmis[] = [
   {
     id: 'D-4-mise', route: 'POST /api/marketplace/{}/bid',
     ecart: 'Champ `min_next_bid` en plus dans la réponse d\'une mise.',
+    raison: 'Comme D-4-liste.',
+    source: 'D:700',
+  },
+  {
+    id: 'D-4-reglement', route: 'POST /api/marketplace/{}/settle',
+    ecart: 'Champ `min_next_bid` en plus sur l\'enchère réglée.',
     raison: 'Comme D-4-liste.',
     source: 'D:700',
   },
@@ -184,6 +190,12 @@ export const allowedDiffs: readonly EcartAdmis[] = [
     id: 'S-114-detail', route: 'GET /api/battles/{}',
     ecart: 'Clés en plus `rules`, `reward`, `expires_at`, `idle_at`, et dans `game_state` `players[].cards` et `guildPoints`.',
     raison: 'L\'arène montre les cartes gelées, les échéances et les gains sans autre lecture.',
+    source: 'S:114, S:121',
+  },
+  {
+    id: 'S-114-action', route: 'PATCH /api/battles/{}',
+    ecart: 'Chaque action rend la bataille entière, avec les mêmes clés en plus que S-114-detail.',
+    raison: 'Comme S-114-detail.',
     source: 'S:114, S:121',
   },
   {

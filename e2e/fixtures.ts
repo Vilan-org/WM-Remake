@@ -62,6 +62,13 @@ export async function press(target: Locator): Promise<void> {
   await target.press('Enter')
 }
 
+// Recherche du marché, envoyée par Entrée.
+export async function searchAuctions(page: Page, text: string): Promise<void> {
+  const field = page.getByRole('searchbox', { name: 'Rechercher une enchère' })
+  await field.fill(text)
+  await field.press('Enter')
+}
+
 // Retour de l'onglet au premier plan : les relectures (boutique, cloche, lib/poll.ts) partent tout de suite.
 export const comeBack = (page: Page): Promise<boolean> => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 

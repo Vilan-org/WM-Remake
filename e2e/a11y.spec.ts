@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
   balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
-  makePrivate, makeStaff, noSideScroll, signUp, sql, test,
+  makePrivate, makeStaff, noSideScroll, searchAuctions, signUp, sql, test,
 } from './fixtures'
 import { stubPush } from './push-stub'
 
@@ -492,8 +492,7 @@ values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), 'SR',
     const id = sql(`select from wm.grant_copy(:'s', :'card', true) \\g /dev/null
 select wm.create_auction(:'s', :'card', 100, 60) ->> 'id'`, { s: seller.uid, card })
     await page.goto('/marketplace')
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await searchAuctions(page, t)
     await page.locator(`[id="marketplace-auction-${id}"]`).filter({ visible: true }).waitFor()
     await expectNoSeriousViolations(page)
   } finally {

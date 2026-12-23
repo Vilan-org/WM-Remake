@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  balance, befriend, expect, giveCopies, hydrated, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test,
-  tradeAction,
+  balance, befriend, expect, giveCopies, hydrated, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, searchAuctions,
+  sellCopy, sql, test, tradeAction,
 } from './fixtures'
 
 // Filet du contrat DOM (M6c, Task 1) : ce que lisent les extensions tierces des joueurs (R§6.3, R§6.4, R§6.5, R§6.8, D§8.5), vert sur
@@ -214,8 +214,7 @@ test.describe('R§6.8', () => {
     await page.goto('/marketplace')
     // Onglet actif du marché (e2e/marketplace.spec.ts:11).
     await expect(page.locator('main [role=tab][aria-selected="true"]')).toContainClass('border-b-2 border-amber-500 text-amber-600')
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await searchAuctions(page, t)
     // e2e/marketplace.spec.ts:137-139, components/market/AuctionTile.tsx:33 ; grille sans enveloppe (market-client.tsx:250).
     const tile = page.locator(`${GRID} > div[id="marketplace-auction-${id}"]`).filter({ visible: true })
     await expect(tile).toHaveCount(1)
@@ -235,8 +234,7 @@ test.describe('R§6.8', () => {
     const tile = page.locator(`[id="marketplace-auction-${sellCopy(me, card, 100)}"]`)
     const shown = tile.filter({ visible: true })
     await page.goto('/marketplace')
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await searchAuctions(page, t)
     await expect(shown).toHaveCount(1)
     await expect(tile).toHaveCount(1)
     await page.getByRole('tab', { name: /^Mes ventes/ }).click()

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { formatInt, formatW } from '../lib/format.ts'
 import {
-  balance, comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, settle as rendered, shop, sql, test,
+  balance, comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, searchAuctions, sellCopy,
+  settle as rendered, shop, sql, test,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
@@ -58,8 +59,7 @@ select string_agg(uid::text, ',') from s`, { card, n: String(n) }).split('\n')
 // /marketplace filtrée par le titre unique du test.
 async function search(page: Page, t: string) {
   await page.goto('/marketplace')
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await searchAuctions(page, t)
 }
 // Échue puis réglée, comme par le cron (absent du banc).
 const settle = (id: string) => sql(`update public.auctions set end_at = now() - interval '1 second' where id = :'id';
@@ -128,8 +128,7 @@ test('51 enchères d\'une carte : 50 tuiles du contrat, puis 51 après « Charge
   const t = title()
   const { ids } = listAuctions(51, t)
   await page.goto('/marketplace')
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await searchAuctions(page, t)
   await expect(tiles(page)).toHaveCount(50)
   // Tri « Récentes » par défaut : la plus ancienne attend la page 2.
   await expect(tile(page, ids[0])).toHaveCount(0)
@@ -200,8 +199,7 @@ test('tri « Prix croissant » sur coalesce(current_bid, base_amount) ; pastille
 select wm.place_bid(:'b', :'a2', 300);
 select wm.place_bid(:'b', :'a1', 200)`, { b: bidder.uid, a1: ids[1], a2: ids[2] })
   await page.goto('/marketplace')
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await searchAuctions(page, t)
   await expect.poll(() => order(page)).toEqual([ids[2], ids[1], ids[0]])
   const sorted = page.waitForResponse((r) => {
     const u = new URL(r.url())
@@ -267,8 +265,7 @@ select from wm.place_bid(:'rival', :'beaten', 110) \\g /dev/null`, { me: me.uid,
 
   // Parcourir : mes mises marquées sur les tuiles (fusion avec « Mes enchères »), pas ma propre vente.
   await tablist.getByRole('tab', { name: 'Parcourir' }).click()
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await searchAuctions(page, t)
   await expect(tiles(page)).toHaveCount(3)
   await expect(tile(page, other)).toContainText('En tête')
   await expect(tile(page, beaten)).toContainText('Surenchéri')
@@ -1069,8 +1066,7 @@ update public.auctions set end_at = now() - interval '1 minute' where id = :'id'
   page.on('requestfinished', done)
   page.on('requestfailed', done)
   await page.goto('/marketplace')
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-  await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+  await searchAuctions(page, t)
   await page.getByRole('combobox', { name: 'Trier les enchères' }).selectOption({ label: 'Fin proche' })
   await expect.poll(() => order(page)).toEqual([due, id])
   // Prefetch de l'enchère échue parti (production seulement), tous finis, et plus aucun depuis 500 ms.
