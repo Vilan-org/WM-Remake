@@ -76,6 +76,14 @@ egal "durées : l'empreinte y porte son nom" $'inventaire\ncontrole\nempreinte a
 masse() { grep -ho '"masse": [0-9]*' "$tmp/wm_supprimee_$1/avant.json" "$tmp/wm_marquee_$1/avant.json"; }
 egal "masse : la même, mise en tête débitée ou bloquée" "$(masse blocage)" masse debit
 
+# Réglages du client, d'un autre serveur ou de l'hébergeur (délai par instruction), sur des types que le miroir n'a pas : même empreinte.
+copie wm_reglages "$base"
+q "$(url wm_reglages)" -c "create table public.neuve as select interval '1 day 2 hours' as duree, bytea '\x00ff' as octets, 0.1::float8 + 0.2 as reel"
+bascule 0 wm_reglages empreinte avant
+PGOPTIONS="$PGOPTIONS -c statement_timeout=20ms -c intervalstyle=iso_8601 -c bytea_output=escape -c extra_float_digits=0" \
+  bascule 0 wm_reglages empreinte bis
+egal "empreinte : ni les réglages ni le délai par instruction ne la changent" "" cat "$tmp/sortie"
+
 # Pièges, un à un dans une transaction annulée : le contrôle attendu, à sa gravité, et lui seul s'ajoute à la base saine.
 FORME=marquee RESERVE=blocage base=wm_marquee_blocage
 sain="$tmp/$base/controle.txt"
@@ -162,8 +170,8 @@ egal "empreinte avant ne se refait pas : refus" "cutover : refus, $tmp/wm_altere
   cat "$tmp/sortie"
 egal "empreinte avant ne se refait pas : fichier intact" "$(md5sum <"$tmp/$base/avant.json")" md5sum <"$tmp/wm_altere/avant.json"
 
-# Ce qui a le droit de bouger : colonnes ajoutées, sessions et connexions, ordre des lignes, et ce que le rattrapage déplace (copies en vente au
-# séquestre, leurs liens à part, mises bloquées débitées), remis en place par l'empreinte.
+# Ce qui a le droit de bouger : colonnes ajoutées ou rangées autrement, sessions et connexions, ordre des lignes, et ce que le rattrapage déplace
+# (copies en vente au séquestre, leurs liens à part, mises bloquées débitées), remis en place par l'empreinte.
 for base in wm_supprimee_debit wm_marquee_blocage; do
   FORME="$(cut -d_ -f2 <<<"$base")" RESERVE="${base##*_}"
   copie wm_deplacee "$base"
@@ -174,6 +182,9 @@ alter table public.profiles add column collection_seen_at timestamptz default no
 delete from auth.sessions;
 update auth.users set last_sign_in_at = now();
 update public.cards set atk = atk where atk % 2 = 0;
+alter table auth.identities rename to identities_avant;
+create table auth.identities as
+select id, email, updated_at, created_at, last_sign_in_at, provider, identity_data, user_id, provider_id from auth.identities_avant;
 create schema wm;
 create schema wm_migration;
 create table wm.auction_escrow as

@@ -16,8 +16,8 @@ usage() { echo "cutover : $1" >&2; exit 2; }
 exige() { local v; for v; do [[ -n "${!v:-}" ]] || usage "variable $v manquante"; done; }
 choix() { [[ "${!1:-}" =~ ^($2)$ ]] || usage "$1=$2, sans défaut"; }
 refus() { echo "cutover : refus, $1" >&2; exit 1; }
-# psql sort en 2 si la connexion tombe : ramené à 1, 2 est réservé à l'usage.
-sql() { psql "$1" -XAtq -v ON_ERROR_STOP=1 "${@:2}" || return 1; }
+# psql sort en 2 si la connexion tombe : ramené à 1, 2 est réservé à l'usage. L'hébergeur coupe par défaut une instruction à 2 minutes : délai levé.
+sql() { psql "$1" -XAtq -v ON_ERROR_STOP=1 -c 'set statement_timeout = 0' "${@:2}" || return 1; }
 lecture() { sql "$1" -c 'set default_transaction_read_only = on' "${@:2}"; }
 
 exige DATABASE_URL OUT

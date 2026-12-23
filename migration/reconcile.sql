@@ -1,16 +1,18 @@
 -- Empreinte des données de l'original, en JSON sur une ligne : le type Empreinte de reconcile-diff.ts, qui compare deux empreintes.
 --   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v avant=<première empreinte>] -f migration/reconcile.sql
 -- Toutes les tables de public, auth.identities et cinq colonnes d'auth.users ; sessions, jetons et journaux d'auth bougent pendant le gel. Une
--- table connue d'« avant » n'est lue que sur les colonnes d'alors : celles que nos migrations ajoutent ne comptent pas.
+-- table connue d'« avant » n'est lue que sur les colonnes d'alors, dans l'ordre d'alors : celles que nos migrations ajoutent ne comptent pas.
 -- Lignes d'un écart « <table>/<seau> » : where left(md5(concat(<première colonne>)), 2) = '<seau>', TimeZone à UTC si c'est une date.
 -- Aucun écart n'est permis : ce que le rattrapage a déplacé est remis en place avant de hacher, pour chaque enchère au séquestre (copie, ses
 -- étiquettes, sa vitrine et son avatar en marquee ; mise du meneur en blocage). Séquestre vide ou absent : tables telles quelles. Lecture seule.
 \set ON_ERROR_STOP on
--- L'empreinte est un texte : tout ce qui change l'écriture d'une valeur est fixé.
+-- L'empreinte est un texte : ce qui change l'écriture d'une date, d'un intervalle, d'un flottant ou d'un bytea est fixé.
 set search_path = '';
 set timezone = 'UTC';
 set datestyle = 'ISO, MDY';
+set intervalstyle = 'postgres';
 set extra_float_digits = 1;
+set bytea_output = 'hex';
 -- Une ligne cachée par la RLS fait échouer, au lieu de manquer des deux côtés.
 set row_security = off;
 \if :{?avant}
@@ -33,13 +35,13 @@ select jsonb_object_agg(nom, noms) as colonnes, string_agg(format($q$
     from (select left(md5(concat(x.%I)), 2) as seau, md5(row(%s)::text) as ligne from %s x) l group by seau) s$q$, nom, noms ->> 0, liste,
     case when nom in ('public.user_cards', 'public.user_card_tags', 'public.showcase', 'public.profiles') then split_part(nom, '.', 2) else nom end),
   ' union all ') as requetes
-from (select c.oid::regclass::text as nom, jsonb_agg(a.attname order by a.attnum) as noms,
-    string_agg(format('x.%I', a.attname), ', ' order by a.attnum) as liste
+from (select c.oid::regclass::text as nom, jsonb_agg(a.attname order by array_position(figees.noms, a.attname::text), a.attnum) as noms,
+    string_agg(format('x.%I', a.attname), ', ' order by array_position(figees.noms, a.attname::text), a.attnum) as liste
   from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-  cross join lateral (select :'avant'::jsonb -> 'colonnes' -> c.oid::regclass::text as noms) figees
+  cross join lateral (select array(select jsonb_array_elements_text(:'avant'::jsonb -> 'colonnes' -> c.oid::regclass::text)) as noms) figees
   where (c.relnamespace = 'public'::regnamespace and c.relkind = 'r' or c.oid = 'auth.identities'::regclass
       or c.oid = 'auth.users'::regclass and a.attname in ('id', 'email', 'encrypted_password', 'email_confirmed_at', 'banned_until'))
-    and (figees.noms is null or figees.noms ? a.attname::text)
+    and (figees.noms = '{}' or a.attname = any (figees.noms))
   group by c.oid) t \gset
 
 with sequestre (auction_id, user_card) as (select :sequestre),
