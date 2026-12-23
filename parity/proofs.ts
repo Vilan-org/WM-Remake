@@ -3,7 +3,7 @@
 
 export type Statut = 'ok' | 'inféré' | 'à fournir par l\'exploitant' | 'non repris' | 'comparé à l\'original'
 /** `texte` : présent tel quel dans `fichier` (chaînes TypeScript recollées et sans échappement, voir `lire`).
- * D'un test SQL, préférer la valeur attendue au message d'échec, qui dit le contraire de la règle. */
+ * D'un test SQL, préférer la valeur attendue au message d'échec, qui peut dire le contraire de la règle. */
 export type Preuve = { fichier: string; texte: string }
 export type Ligne = { cle: string; statut: Statut; preuves: Preuve[]; note?: string }
 

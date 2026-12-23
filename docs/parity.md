@@ -15,8 +15,8 @@ Routes : 31 conformes à une forme observée · 59 inférées · 0 comparée à 
 Les routes de R§3.7 à §3.10, jamais captées en session, restent inférées même « conf. » (C34) ; les quatre chemins GoTrue (§3.11) ne sont pas
 comptés. La preuve d'une route est le premier cas de sa spec de contrat, hors refus sans session ; le même fichier porte les autres cas.
 
-Dans un `.sql` ou un `.sh`, le texte cité est souvent le message affiché quand l'assertion échoue : il dit alors le contraire de ce que
-le test prouve (« copie restée » prouve que la copie est partie).
+Dans un `.sql` ou un `.sh`, le texte cité est souvent le message affiché quand l'assertion échoue : il nomme alors le cas vérifié
+(« 30 s restantes »), ou dit le contraire de ce que le test prouve (« copie restée » prouve que la copie est partie).
 
 Limite : une preuve est un texte présent dans le fichier cité. La matrice ne lance rien ; un test sauté compterait comme preuve.
 

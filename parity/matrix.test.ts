@@ -85,7 +85,7 @@ describe('rendu', () => {
     expect(md).toContain('\nRoutes : 2 conformes à une forme observée · 1 inférées · 1 comparée à l\'original\n')
     expect(md).toContain(`\nÉcarts admis : ${allowedDiffs.length} (parity/allowed-diffs.ts)\n`)
     expect(md).toContain('un test sauté compterait comme preuve')
-    expect(md).toContain('le message affiché quand l\'assertion échoue : il dit alors le contraire')
+    expect(md).toContain('le message affiché quand l\'assertion échoue : il nomme alors le cas vérifié\n(« 30 s restantes »), ou dit le contraire')
     expect(md).toContain('| §2.1 `/` | ok | a.ts : `a \\| b` |  |')
   })
 
