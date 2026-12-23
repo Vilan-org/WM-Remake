@@ -31,7 +31,7 @@ export function AdminNav({ role }: { role: StaffRole }) {
           )
         })}
       </nav>
-      <p className="text-sm text-[var(--color-foreground)]/70">{role === 'admin' ? 'Rôle : administrateur' : 'Rôle : modérateur'}</p>
+      <p className="text-sm text-[var(--color-foreground)]/70">{role === 'admin' ? 'Rôle\u00a0: administrateur' : 'Rôle\u00a0: modérateur'}</p>
     </div>
   )
 }

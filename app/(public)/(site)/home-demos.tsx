@@ -3,11 +3,12 @@ import type { CSSProperties, ReactNode } from 'react'
 import { CardView } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { Avatar } from '@/components/ui/Avatar'
-import { Badge } from '@/components/ui/Badge'
+import { Badge, TONES } from '@/components/ui/Badge'
 import { Bar, Gauge } from '@/components/ui/Bar'
 import { claim, dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { WCoin } from '@/components/ui/WCoin'
+import { pic } from '@/components/ui/panel'
 import { formatInt, formatW, frenchSpaces } from '@/lib/format'
 import type { DemoRule, PublicRules } from '@/lib/public-rules'
 import type { Showcase } from '@/lib/catalog-cache'
@@ -87,8 +88,8 @@ function Side({ title, card, w, mine }: { title: string; card: CatalogCard | und
         <Shown card={card} className="w-[124px]" />
         {w && (
           <div className="grid justify-items-center gap-1.5">
-            <span className="grid size-12 place-items-center rounded-[14px] bg-[var(--color-coin)]/12">
-              <WCoin className="size-7 text-amber-300" />
+            <span className={`grid size-12 place-items-center rounded-[14px] ${TONES.gold}`}>
+              <WCoin className="size-7" />
             </span>
             <b className="font-[family-name:var(--font-heading)] text-lg font-extrabold">{`+${formatW(w)}`}</b>
           </div>
@@ -279,7 +280,7 @@ export function ProgressDemo({ demo }: { demo: PublicRules['demo'] }) {
       {demo && <Panel icon={Trophy} title="Succès" note="récompenses en wikibidous">
         {success.map(([a, right, done]) => a && (
           <li key={a.title} className={ROW}>
-            <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${done ? 'bg-[var(--color-surface-light)] text-[var(--color-foreground)]/60' : 'bg-[var(--color-coin)]/12 text-[var(--color-coin)]'}`}>
+            <span className={`${pic} ${done ? TONES.muted : TONES.gold}`}>
               <Trophy className="size-5" />
             </span>
             <span className="min-w-0 flex-1">

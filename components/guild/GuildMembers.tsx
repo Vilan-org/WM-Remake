@@ -176,7 +176,7 @@ export function GuildMembers({ me, isLeader, count, onLost, onChanged, onHeading
                     <span className="flex min-w-0 items-center gap-3">
                       <Avatar url={m.avatar_url} name={m.username} size="md" className="max-md:hidden" />
                       <PlayerName p={m} linked id={`${id}-who-${m.user_id}`} chef={m.role === 'leader'} self={m.user_id === me} seen={m} sub={`Membre depuis le ${formatShortDate(m.joined_at)}`}>
-                        <small className={`${PLAYER_SUB} ${wide(isLeader)}`}>{weekLine(m)}</small>
+                        <small className={`${PLAYER_SUB} ${wide(isLeader)}`}>{`${weekLine(m)} · karma ${formatInt(m.karma)}`}</small>
                       </PlayerName>
                     </span>
                   ),

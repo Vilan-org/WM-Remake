@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api } from '@/lib/api'
+import { profileHref } from '@/lib/format'
 import type { PlayerTags } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -28,7 +29,7 @@ export type RarityCounts = Partial<Record<RarityCode, number>>
 export const rarityCountsOf = (c: unknown): RarityCounts | null =>
   c && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every((n) => typeof n === 'number') ? c as RarityCounts : null
 export const ownRarityCounts = (username: string): Promise<RarityCounts | null> =>
-  api<{ rarityCounts?: unknown } | null>(`/api/profile/${encodeURIComponent(username)}/collection?page=0&stats=1`)
+  api<{ rarityCounts?: unknown } | null>(`/api${profileHref(username)}/collection?page=0&stats=1`)
     .then((r) => rarityCountsOf(r?.rarityCounts), () => null)
 
 // Compteurs d'un profil (wm.profile_get, 2490, O10) : /profile et /profile/[username]. profileStatsOf : les huit nombres, sinon null.

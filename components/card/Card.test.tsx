@@ -190,10 +190,14 @@ describe('Card : tailles mini et vedette, liseré, reflet, « Brillante » (M6c)
     expect(html(<Card card={{ ...chat, atk: 0 }} size="scene" />)).toMatch(/ATK<\/span><svg .*?<\/svg><span class="font-bold[^"]*">0<\/span>/)
   })
 
-  test('mini : role=img « titre, Rareté », aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats ; des span seulement', () => {
+  test('mini : role=img « titre, Rareté » (et « Brillante »), aucun h3 ni glow-, un seul rayon, liseré de rareté, ni favori ni stats ; des span seulement', () => {
     const h = html(<Card card={chat} size="mini" owned starred onToggleStar={() => {}} count={3} isShiny onClick={() => {}} />)
     // Contenu phrasé (MDN, button) : la vignette se pose dans le bouton d'une offre d'échange.
-    expect(h).toMatch(/^<span class="[^"]*\bblock\b[^"]*" role="img" aria-label="Chat, Légendaire"/)
+    expect(h).toMatch(/^<span class="[^"]*\bblock\b[^"]*" role="img" aria-label="Chat, Légendaire, Brillante"/)
+    expect(h).toContain('lucide-sparkles')
+    const plain = html(<Card card={chat} size="mini" />)
+    expect(plain).toContain('aria-label="Chat, Légendaire"')
+    expect(plain).not.toContain('lucide-sparkles')
     expect(h).not.toMatch(/<div\b/)
     expect(html(<Card card={{ ...chat, image_url: null }} size="mini" />)).not.toMatch(/<div\b/)
     const root = rootClasses(h)

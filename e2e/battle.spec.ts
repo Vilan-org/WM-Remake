@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test'
-import { formatInt } from '../lib/format.ts'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makeGuild, makePlayer, MIN_TARGET, noSideScroll, rewriteJson, routeOnce, sql, test } from './fixtures'
+import { formatInt, sourceText } from '../lib/format.ts'
+import {
+  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hydrated, makeGuild, makePlayer, noSideScroll, rewriteJson,
+  routeOnce, sql, test, toasts,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (batailles, decks, amitiés, grand livre et
 // notifications suivent en cascade).
@@ -57,11 +60,9 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name })
 // Lignes de l'onglet choisi qui mènent à l'arène (le défi reçu, lui, ouvre son dialogue : row()).
 const battles = (page: Page) => page.getByRole('tabpanel').getByRole('link')
 const row = (page: Page, u: User) => page.getByRole('tabpanel').getByRole('button', { name: `Contre ${u.username}` })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const LIMIT = 'Limite quotidienne de défis atteinte'
-const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 
 // Modale « Défier un ami » (panneau « Défis du jour ») : l'ami en radio, « Voir la bataille » à la place d'un ami déjà en bataille.
 const defier = (page: Page) => page.getByRole('button', { name: 'Défier un ami' })
@@ -764,10 +765,7 @@ test('360 px, un ami au pseudo de 24 caractères qui me défie, un autre à déf
   const root = page.locator('main [data-ready]')
   const big = async (targets: Locator, n: number) => {
     await expect(targets).toHaveCount(n)
-    for (const target of await targets.all()) {
-      const box = (await target.boundingBox())!
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-    }
+    await expectTargets(...await targets.all())
   }
   // « Comment ça marche ? », les deux onglets, le défi reçu, « Défier un ami », « Voir l'abonnement ».
   await big(root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab')), 6)
@@ -1118,6 +1116,22 @@ test('second deck au clavier, chez le challenger (deck adverse posé par sql) : 
   expect(stateOf(id, 'status')).toBe('active')
 })
 
+test('un tour chacun passé : ma carte qui a attaqué reste en ligne, « Déjà utilisée » et « A déjà attaqué au tour 1 », sans radio ; l\'échéance d\'inactivité dite', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const { id, ca } = active(me, friend)
+  turn(me, friend, id)
+  turn(friend, me, id)
+  await enter(page, id)
+  await expect(line(page, ATTACK)).toBeVisible()
+  const main = page.locator('main')
+  await expect(main.getByText('Déjà utilisée', { exact: true })).toHaveCount(1)
+  await expect(main.getByText('A déjà attaqué au tour 1', { exact: true })).toBeVisible()
+  await expect(radios(page)).toHaveCount(ca.length - 1)
+  await expect(main.getByText(/^Sans action de ta part avant le \d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d, tu perds la partie\.$/)).toBeVisible()
+})
+
 test('deck impossible (2 cartes distinctes, l\'une en deux copies) : deux cases, cochées → « Valider mon deck » inactif et décrit par « Il te faut 3 cartes… », « Ouvrir des paquets » ; « Abandonner » confirmé → « Bataille annulée », le h2 focalisé', async ({ page, login }) => {
   const me = await viewer(login)
   const friend = player()
@@ -1286,7 +1300,7 @@ test('dernière question d\'un tour (deux tours sans erreur, puis q1 fausse et q
   // La phrase source de la question, rendue avec la réponse qui clôt le tour (evidence, 2430) ; les trois pastilles.
   const evidence = sql(`select evidence from wm.battle_secrets where battle_id = :'id' and question_id = :'q'`, { id, q: q3 })
   expect(evidence).not.toBe('')
-  await expect(source(page)).toHaveText(`Source : « ${evidence} »`)
+  await expect(source(page)).toHaveText(`Source : « ${sourceText(evidence)} »`)
   await expect(quizSteps(page)).toHaveText(['Q1, fausse', 'Q2, juste', 'Q3, fausse'])
   await expect(quizSteps(page).nth(2).locator('svg.lucide-x')).toHaveCount(1)
   expect(stateOf(id, `game_state ->> 'phase'`)).toBe('attack')
@@ -1546,18 +1560,14 @@ test('360 px, en quiz, énoncé de 200 caractères : aucun défilement horizonta
   await page.setViewportSize({ width: 360, height: 800 })
   await enter(page, id)
   await expect(page.getByRole('group', { name: prompt })).toBeVisible()
-  expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await noSideScroll(page)
   const root = page.locator('main [data-ready]')
   const labels = root.locator('label:has(input[type=radio])')
   await expect(labels).toHaveCount(4)
   const buttons = root.getByRole('button')
   // « Comment ça marche ? », « Abandonner » (l'icône seule, E14), « Valider ma réponse ».
   await expect(buttons).toHaveCount(3)
-  for (const target of [...await labels.all(), ...await buttons.all()]) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await labels.all(), ...await buttons.all())
   // Couleurs forcées (fond et teintes effacés) : la tuile cochée se distingue par son contour.
   await page.emulateMedia({ forcedColors: 'active' })
   await labels.first().click()
@@ -1700,8 +1710,7 @@ test('360 px, en partie contre un pseudo de 24 caractères larges : les trois mi
     }
   }
   await expect(quit(page)).toHaveAccessibleName('Abandonner')
-  const q = (await quit(page).boundingBox())!
-  expect(Math.min(q.width, q.height)).toBeGreaterThanOrEqual(MIN_TARGET)
+  await expectTargets(quit(page))
   sql(`begin;
 update public.battles set game_state = jsonb_set(game_state, array['players', :'b', 'currentHp'], '0') where id = :'id';
 select wm.lock_users(array[:'a', :'b']::uuid[]);
@@ -1724,10 +1733,10 @@ test('360 px, choix des cartes : deux cartes par rangée, chaque case (la tuile 
   const tiles = picker(page).locator('label:has(input[type=checkbox])')
   await expect(tiles).toHaveCount(4)
   await noSideScroll(page)
+  await expectTargets(...await tiles.all())
   const [a, b, c] = await Promise.all([0, 1, 2].map(async (n) => (await tiles.nth(n).boundingBox())!))
   expect(b.y).toBeCloseTo(a.y, 0)
   expect(c.y).toBeGreaterThan(a.y + a.height - 1)
-  for (const t of [a, b, c]) expect(Math.min(t.width, t.height)).toBeGreaterThanOrEqual(MIN_TARGET)
   // Le champ de recherche garde la place que le tri lui laisse, sur la même rangée.
   const [q, s] = await Promise.all([picker(page).getByRole('searchbox', { name: 'Filtrer mes cartes' }), picker(page).getByRole('combobox', { name: 'Trier par' })]
     .map(async (l) => (await l.boundingBox())!))

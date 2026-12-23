@@ -128,7 +128,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
           {data.purchases_on_deleted_list.length > 0 && (
             <section aria-labelledby="admin-deleted-purchases" className="card-frame space-y-3 p-4">
               <h2 id="admin-deleted-purchases" tabIndex={-1} className="text-lg font-bold outline-none">Paiements reçus après la suppression du compte</h2>
-              <p className="text-sm">Ces achats n&apos;ont crédité personne : à examiner dans Stripe.</p>
+              <p className="text-sm">{'Ces achats n\'ont crédité personne\u00a0: à examiner dans Stripe.'}</p>
               {data.purchases_on_deleted > data.purchases_on_deleted_list.length && (
                 <p className="text-sm text-[var(--color-foreground)]/70">Les {formatInt(data.purchases_on_deleted_list.length)} plus récents sur {formatInt(data.purchases_on_deleted)}.</p>
               )}
@@ -174,7 +174,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
               <div>
                 <dt className="text-[var(--color-foreground)]/70">File de quiz</dt>
                 <dd className="tabular-nums">
-                  {typeof h?.quiz?.queued === 'number' ? `${formatInt(h.quiz.queued)} en attente, la plus ancienne : ${secs(h.quiz.oldest_s)}` : unmeasured}
+                  {typeof h?.quiz?.queued === 'number' ? `${formatInt(h.quiz.queued)} en attente, la plus ancienne\u00a0: ${secs(h.quiz.oldest_s)}` : unmeasured}
                 </dd>
               </div>
             </dl>
@@ -202,7 +202,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
       )}
       {cancel && (
         <ActionModal
-          title="Résilier l'abonnement ?"
+          title={'Résilier l\'abonnement\u202f?'}
           consequence="L'abonnement Stripe de ce compte supprimé est résilié tout de suite, sans remboursement."
           action="Résilier"
           tone="danger"
@@ -211,7 +211,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
             const res = await apiOnce<{ stripe_synced?: unknown } | null>(keys.current, `stripe-cancel:${cancel.id}:${reason}`,
               `/api/admin/users/${cancel.id}/stripe-cancel`, { method: 'POST', body: JSON.stringify({ reason }) })
             if (typeof res?.stripe_synced !== 'boolean') throw new Error('unreadable')
-            toast(res.stripe_synced ? 'Abonnement résilié.' : 'La résiliation a échoué chez Stripe : réessaie plus tard.')
+            toast(res.stripe_synced ? 'Abonnement résilié.' : 'La résiliation a échoué chez Stripe\u00a0: réessaie plus tard.')
             setCancel(null)
             // Résiliée : la ligne disparaît de la relecture, le focus attend sur le titre. Échec : la ligne reste, la modale rend le focus à son bouton.
             refocus.current = res.stripe_synced

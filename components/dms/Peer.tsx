@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRef, useState, type Ref } from 'react'
 import { battleLine, isIncoming, openIn, type Battle } from '@/components/battle/types'
 import { peerOf, type Trade } from '@/components/trades/types'
-import { dangerLine, line, link, okLine } from '@/components/ui/button'
+import { dangerLine, line, lineIcon, link, okLine } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
 import { api } from '@/lib/api'
 import { readBattleList } from '@/lib/challenge'
@@ -91,7 +91,6 @@ export function Pills({ name, pills }: { name: string; pills: Pill[] }) {
 }
 
 const NOT_FRIENDS = 'Vous devez être amis pour vous écrire'
-const ICON = 'size-[18px] shrink-0'
 
 // Fil d'un joueur qui n'est pas un ami (M messages--<pseudo>), à la place de la saisie : demande reçue (Accepter, Refuser), envoyée (« Voir
 // mes demandes »), aucun lien (« Ajouter en ami ») ; lien inconnu : la phrase de l'app seule. « Profil de X » toujours. Le titre (ref) est
@@ -120,24 +119,24 @@ export function Stranger({ name, profile, relation, busy, onAnswer, onAdd, ref }
           {kind === 'received' && (
             <>
               <button type="button" aria-disabled={off} onClick={() => onAnswer('accept')} className={okLine}>
-                <Check aria-hidden="true" className={ICON} />
+                <Check aria-hidden="true" className={lineIcon} />
                 Accepter<span className="sr-only">{` la demande de ${name}`}</span>
               </button>
               <button type="button" aria-disabled={off} onClick={() => onAnswer('decline')} className={dangerLine}>
-                <X aria-hidden="true" className={ICON} />
+                <X aria-hidden="true" className={lineIcon} />
                 Refuser<span className="sr-only">{` la demande de ${name}`}</span>
               </button>
             </>
           )}
           {kind === 'sent' && (
             <Link href="/friends" className={line}>
-              <Send aria-hidden="true" className={ICON} />
+              <Send aria-hidden="true" className={lineIcon} />
               Voir mes demandes
             </Link>
           )}
           {kind === 'none' && (
             <button type="button" aria-disabled={off} onClick={onAdd} className={line}>
-              <UserPlus aria-hidden="true" className={ICON} />
+              <UserPlus aria-hidden="true" className={lineIcon} />
               Ajouter en ami
             </button>
           )}

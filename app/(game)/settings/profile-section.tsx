@@ -17,7 +17,7 @@ import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, userMessage } from '@/lib/api'
 import { usernameProblem } from '@/lib/auth'
-import { formatInt } from '@/lib/format'
+import { formatInt, profileHref } from '@/lib/format'
 import { ownRow } from '@/lib/reads'
 import { ok, save } from './form'
 
@@ -67,7 +67,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
   const shown = (p: Part) => (row ? String(row[FIELD[p]]) : '')
   // username lu en clair dans sa ligne : encodé dans l'URL de l'API (pseudo hérité).
   const patch = (p: Part, intent: string, body: object) =>
-    w.send<ProfileView>(p, intent, `/api/profile/${encodeURIComponent((row as Row).username)}`, { method: 'PATCH', body: JSON.stringify(body) },
+    w.send<ProfileView>(p, intent, `/api${profileHref((row as Row).username)}`, { method: 'PATCH', body: JSON.stringify(body) },
       (r) => !!r.profile)
   const apply = (p: Part, r: ProfileView) => setRow((old) => old && { ...old, [FIELD[p]]: r.profile[FIELD[p]] ?? null })
 
@@ -110,7 +110,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
       {...SECTIONS.profile}
       ready={row !== null}
       action={row && (
-        <Link href={`/profile/${encodeURIComponent(row.username)}`} className={`${link} gap-1.5`}>
+        <Link href={profileHref(row.username)} className={`${link} gap-1.5`}>
           Voir comme les autres
           <ArrowRight aria-hidden="true" className="size-4" />
         </Link>

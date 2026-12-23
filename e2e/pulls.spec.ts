@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
-import { expect, hydrated, MIN_TARGET, noSideScroll, rewriteJson, rewriteShop, routeOnce, settle, sql, test } from './fixtures'
+import {
+  balance, comeBack, expect, expectTargets, FAILS, hydrated, MIN_TARGET, noSideScroll, rewriteJson, rewriteShop, routeOnce, settle, sql,
+  test,
+} from './fixtures'
 
 const RARITY_LABEL = '(Légendaire|Ultra rare|Super rare|Rare|Peu commune|Commune)'
 
@@ -209,10 +212,7 @@ test.describe('commandes au téléphone', () => {
     expect(targets).toHaveLength(6)
     for (const size of [{ width: 390, height: 844 }, { width: 360, height: 740 }]) {
       await page.setViewportSize(size)
-      for (const b of targets) {
-        const box = (await b.boundingBox())!
-        expect(Math.min(box.width, box.height), `${size.width} px`).toBeGreaterThanOrEqual(MIN_TARGET)
-      }
+      await expectTargets(...targets)
       await noSideScroll(page)
     }
   })
@@ -757,10 +757,10 @@ test('stock vide d\'un VIP (pas Pro) : aucune bannière', async ({ page, login }
 test('« Comment ça marche ? » : une règle déjà lue reste affichée si une relecture échoue ensuite', async ({ page, login }) => {
   await login()
   await page.goto('/pulls')
-  await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText(/wikibidou/)
+  await expect(balance(page)).toHaveText(/wikibidou/)
   await page.route('**/api/shop*', (r) => r.fulfill({ status: 500 }))
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await expect(page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })).toHaveText('—Solde indisponible')
+  await comeBack(page)
+  await expect(balance(page)).toHaveText('—Solde indisponible')
   await page.getByRole('button', { name: 'Comment ça marche ?' }).click()
   const help = page.getByRole('dialog', { name: 'Comment ça marche ?' })
   await expect(help).toContainText('Un paquet contient 5 cartes')
@@ -768,7 +768,7 @@ test('« Comment ça marche ? » : une règle déjà lue reste affichée si une 
 })
 
 for (const path of ['special', 'grace']) {
-  for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+  for (const [label, reply] of FAILS) {
     test(`lecture de /api/packs/${path} en échec (${label}) : alerte et « Réessayer », puis tout rentre dans l'ordre`, async ({ page, login }) => {
       const { uid } = await login({ humanVerified: true })
       sql(`insert into wm.grace_grants (user_id, size, reason) values (:'uid', 3, 'e2e')`, { uid })
@@ -934,7 +934,7 @@ test('stock vide (E18) : bandeau « Plus de paquets disponibles », aucun « Rec
   await expect(page.getByText(/Recharger/)).toHaveCount(0)
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`« Comment ça marche ? » : carte d'un palier en échec (${label}) → « ${RULES_FAILED} », les seuils restent`, async ({ page, login }) => {
     await login()
     await page.goto('/pulls')
@@ -1031,6 +1031,33 @@ test.describe('récapitulatif au bureau large', () => {
   })
 })
 
+// Aucun fichier audio : le souffle du paquet et de la carte sort d'un AudioBufferSourceNode (lib/sounds.ts), compté dans la page.
+for (const on of [true, false]) {
+  test(`sons ${on ? 'actifs : le paquet et la carte retournée jouent' : 'coupés (« Sons » décochée) : rien ne joue'}`, async ({ page, login }) => {
+    const { uid } = await login({ humanVerified: true })
+    if (!on) sql(`update wm.user_prefs set sounds = false where user_id = :'uid'`, { uid })
+    await page.addInitScript(() => {
+      const count = Object.assign(window, { __played: 0 })
+      const real = AudioContext.prototype.createBufferSource
+      AudioContext.prototype.createBufferSource = function (this: AudioContext) {
+        count.__played++
+        return real.call(this)
+      }
+    })
+    const played = () => page.evaluate(() => (window as unknown as { __played: number }).__played)
+    const prefs = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/settings/preferences')
+    await page.goto('/pulls')
+    await (await prefs).finished()
+    await openPack(page)
+    await page.getByRole('button', { name: 'Carte suivante' }).click()
+    await expect(counter(page, 2)).toBeVisible()
+    // Le paquet déchiré, puis deux cartes retournées. Coupés : on laisse passer le retournement avant de compter.
+    if (on) return expect.poll(played).toBe(3)
+    await page.waitForTimeout(1500)
+    expect(await played()).toBe(0)
+  })
+}
+
 // --- M6c Task 18 (O3) : vues de la carte au-dessus d'elle, « ×N » du récapitulatif, « Ton dernier paquet » ---
 
 const SEUIL = '(C sous|PC dès|R dès|SR dès|UR dès|L dès) \\d'
@@ -1086,7 +1113,7 @@ test('« Ton dernier paquet » : absent avant tout paquet ; après une ouverture
   await expect(lastPack(page)).toHaveCount(0)
   const opened = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/packs/open')
   await openPack(page)
-  const { cards } = await (await opened).json() as { cards: { wikipedia_title: string; rarity: string; is_new: boolean }[] }
+  const { cards } = await (await opened).json() as { cards: { wikipedia_title: string; rarity: string; is_new: boolean; is_shiny: boolean }[] }
   await toRecap(page)
   await page.getByRole('button', { name: 'Retour aux paquets' }).click()
   const labels: Record<string, string> = { L: 'Légendaire', UR: 'Ultra rare', SR: 'Super rare', R: 'Rare', PC: 'Peu commune', C: 'Commune' }
@@ -1100,7 +1127,7 @@ test('« Ton dernier paquet » : absent avant tout paquet ; après une ouverture
     // Une vignette (role=img, nommée « titre, rareté ») par carte ; l'emblème d'une carte sans image est un img dans la vignette.
     const items = panel.getByRole('listitem')
     await expect(items).toHaveCount(5)
-    for (const [k, c] of cards.entries()) await expect(items.nth(k).getByRole('img').first()).toHaveAccessibleName(`${c.wikipedia_title}, ${labels[c.rarity]}`)
+    for (const [k, c] of cards.entries()) await expect(items.nth(k).getByRole('img').first()).toHaveAccessibleName(`${c.wikipedia_title}, ${labels[c.rarity]}${c.is_shiny ? ', Brillante' : ''}`)
     await expect(panel.getByText('Nouvelle', { exact: true })).toHaveCount(cards.filter((c) => c.is_new).length)
     await expect(panel.getByText(tally.map(([code, n]) => `${n} ${code}`).join(' · '), { exact: true })).toBeVisible()
     await expect(panel.getByText(tally.map(([code, n]) => `${n} ${names[code]}${n > 1 ? 's' : ''}`).join(', '), { exact: true })).toBeAttached()
@@ -1108,7 +1135,7 @@ test('« Ton dernier paquet » : absent avant tout paquet ; après une ouverture
   }
 })
 
-for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+for (const [label, reply] of FAILS) {
   test(`« Ton dernier paquet » en échec (${label}) : message et « Réessayer », puis le paquet ; le focus ne tombe pas sur body`, async ({ page, login }) => {
     const { uid } = await login({ humanVerified: true })
     sql(`select wm.draw_cards(:'uid', 5)`, { uid })

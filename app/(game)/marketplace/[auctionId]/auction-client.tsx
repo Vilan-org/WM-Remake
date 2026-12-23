@@ -26,7 +26,7 @@ import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { serverNow, subscribeClock } from '@/lib/clock'
-import { formatAgo, formatInt, formatTime, formatW, wikibidous } from '@/lib/format'
+import { formatAgo, formatInt, formatTime, formatW, profileHref, wikibidous } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
 import { rarityOf } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
@@ -328,7 +328,7 @@ export function AuctionClient() {
               {seller ? <span>Mise en vente par toi</span> : (
                 <span className="min-w-0 wrap-anywhere">
                   {'Vendu par '}
-                  <Link href={`/profile/${encodeURIComponent(a.seller.username)}`} className={linkAccent}>{a.seller.username}</Link>
+                  <Link href={profileHref(a.seller.username)} className={linkAccent}>{a.seller.username}</Link>
                 </span>
               )}
             </span>
@@ -460,7 +460,7 @@ export function AuctionClient() {
                     <li key={`${b.placed_at}-${b.amount}`}>
                       {/* Pseudo dans l'adresse par encodeURIComponent (règle 6) ; le mien mène à mon profil. */}
                       <Link
-                        href={toi ? '/profile' : `/profile/${encodeURIComponent(b.bidder.username)}`}
+                        href={toi ? '/profile' : profileHref(b.bidder.username)}
                         className="flex min-h-14 items-center gap-3 rounded-xl p-2 transition-colors hover:bg-[var(--color-surface-light)]"
                       >
                         <Avatar url={b.bidder.avatar_url} name={b.bidder.username} size="md" />
@@ -471,7 +471,8 @@ export function AuctionClient() {
                           </b>
                           <time dateTime={b.placed_at} className="text-xs text-[var(--color-foreground)]/70">{formatAgo(b.placed_at)}</time>
                         </span>
-                        {top && active && <Badge tone="accent"><Crown />En tête</Badge>}
+                        {/* Au téléphone, la couronne seule : la place va au pseudo. */}
+                        {top && active && <Badge tone="accent"><Crown aria-hidden="true" /><span className="max-md:sr-only">En tête</span></Badge>}
                         <span className={top ? undefined : 'text-[var(--color-foreground)]/70'}><Amount n={b.amount} /></span>
                       </Link>
                     </li>

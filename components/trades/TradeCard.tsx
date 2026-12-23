@@ -2,6 +2,7 @@ import { ArrowLeftRight, ArrowRight, ArrowRightLeft, Check, Clock, Hourglass, Me
 import Link from 'next/link'
 import { useId } from 'react'
 import { Avatar } from '@/components/ui/Avatar'
+import { TONES } from '@/components/ui/Badge'
 import { dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { subTitle } from '@/components/ui/panel'
 import { WCoin } from '@/components/ui/WCoin'
@@ -35,8 +36,8 @@ function TradeSides({ trade: t, me }: { trade: Trade; me?: string }) {
         <ItemChips items={t.items.filter((i) => i.offered_by === who)} />
         {wb > 0 && (
           <span className="flex min-w-0 items-center gap-2.5 max-md:gap-2">
-            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-[var(--color-coin)]/12 max-md:h-11">
-              <WCoin className="size-7 text-[var(--color-coin)]" />
+            <span className={`grid h-14 w-14 shrink-0 place-items-center rounded-xl ${TONES.gold} max-md:h-11`}>
+              <WCoin className="size-7" />
             </span>
             <span className="min-w-0 font-[family-name:var(--font-heading)] text-base font-extrabold tabular-nums wrap-anywhere">{`${formatInt(wb)} ${wikibidous(wb)}`}</span>
           </span>

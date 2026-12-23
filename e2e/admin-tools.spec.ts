@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { cookieFor, expect, makeGuild, makePlayer, makeStaff, routeOnce, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test } from './fixtures'
 
 // Espace admin (Task 16) : joueurs et sanctions, signalements, images, messages privés. Chaque test crée ses joueurs, son staff, ses cartes
 // et ses lignes, supprimés dans un finally (les sanctions, signalements et signalements d'image suivent les profils en cascade ; l'audit, par son staff).
-const MIN_TARGET = 44 - 0.01
 const REASON = 'Motif de test'
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const wipe = (...ids: string[]) => {
@@ -276,7 +275,7 @@ test('lectures en échec : joueurs (recherche et fiche), signalements, images �
   const staff = await asStaff(page)
   const a = target()
   try {
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    for (const [label, reply] of FAILS) {
       await page.goto('/admin/users')
       await routeOnce(page, '**/api/admin/users*', (r) => r.fulfill(reply))
       await page.getByRole('searchbox', { name: 'Rechercher un joueur' }).fill('zq')
@@ -317,8 +316,7 @@ test('360 px : aucun défilement horizontal (message de 2 000 caractères sans e
     sql(`insert into wm.sanctions (user_id, kind, reason, ends_at) values (:'a', 'restriction', :'r', now() + interval '1 day')`, { a: a.uid, r: 'y'.repeat(100) })
     await page.setViewportSize({ width: 360, height: 740 })
     const fits = async () => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+      await noSideScroll(page)
     }
     await openUser(page, a.uid)
     await expect(page.getByRole('table')).toBeVisible()
@@ -418,7 +416,7 @@ select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
     await dialog(page).getByRole('button', { name: 'Retirer la carte' }).click()
     await expect(toastOf(page, 'Carte retirée : 1 vente annulée, 0 échange annulé.')).toBeVisible()
     await expect(dialog(page)).toHaveCount(0)
-    await expect(page.getByText(new RegExp(`^Retirée le .* : ${REASON}$`))).toBeVisible()
+    await expect(page.getByText(new RegExp(`^Retirée le .*\\s: ${REASON}$`))).toBeVisible()
     await expect(name).toBeFocused()
     const table = page.getByRole('table', { name: 'Cartes retirées' })
     await expect(table.getByRole('row').filter({ hasText: title })).toContainText(REASON)
@@ -563,7 +561,7 @@ test('lectures en échec : cartes (fiche), cartes retirées, guildes (recherche 
   try {
     card = newCard(title)
     gid = makeGuild(lead, [], name)
-    for (const [label, reply] of [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const) {
+    for (const [label, reply] of FAILS) {
       await routeOnce(page, '**/api/admin/removals*', (r) => r.fulfill(reply))
       await page.goto('/admin/cards')
       await expect(page.getByText('Les cartes retirées n\'ont pas pu être chargées.'), label).toBeVisible()
@@ -611,8 +609,7 @@ test('360 px : aucun défilement horizontal (nom de guilde de 40 caractères san
     sql(`insert into public.guild_chat_messages (guild_id, user_id, content) values (:'g', :'u', :'m')`, { g: gid, u: lead.uid, m: 'm'.repeat(900) })
     await page.setViewportSize({ width: 360, height: 740 })
     const fits = async () => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await page.locator('main').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true)
+      await noSideScroll(page)
     }
     const targets = async (scope: Locator) => {
       for (const b of await scope.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)

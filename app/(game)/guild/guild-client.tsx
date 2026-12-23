@@ -27,7 +27,7 @@ import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { Tabs } from '@/components/ui/Tabs'
 import { toast } from '@/components/ui/toast'
 import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
-import { formatInt, formatMonthYear, ordinal } from '@/lib/format'
+import { formatInt, formatMonthYear, ordinal, profileHref } from '@/lib/format'
 import { unreadStore } from '@/lib/notifications'
 
 const entry = navEntry('/guild')
@@ -292,7 +292,7 @@ function Hero({ guild, count, me, row, titleRef, onBoard }: {
                 {me ? <b className="font-semibold text-[var(--color-foreground)]">Toi</b> : (
                   <>
                     <Avatar url={chef!.avatar_url} name={chef!.username} size="xs" />
-                    <Link href={`/profile/${encodeURIComponent(chef!.username)}`} className="inline-flex min-h-11 items-center font-semibold text-[var(--color-foreground)] wrap-anywhere hover:underline">{chef!.username}</Link>
+                    <Link href={profileHref(chef!.username)} className="inline-flex min-h-11 items-center font-semibold text-[var(--color-foreground)] wrap-anywhere hover:underline">{chef!.username}</Link>
                   </>
                 )}
                 <ChefPill />

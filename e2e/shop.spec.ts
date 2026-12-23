@@ -1,14 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { credit, expect, MIN_TARGET, rewriteShop, routeOnce, sql, test, toasts } from './fixtures'
+import { balance, comeBack, credit, expect, hex, expectTargets, rewriteShop, routeOnce, shop, sql, test, toasts } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (achats, grand livre et notifications suivent en cascade).
 const trash: string[] = []
 test.afterEach(() => void sql(`delete from auth.users where id = any(string_to_array(:'uids', ',')::uuid[])`, { uids: trash.splice(0).join(',') }))
 
-const balance = (page: Page) => page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true })
-const shop = (page: Page) => page.getByRole('dialog', { name: 'Boutique' })
-const hex = () => randomUUID().replaceAll('-', '')
 const PRO_409 = 'Tu as déjà un abonnement Pro : gère-le depuis les paramètres.'
 const MAINTENANCE = 'Maintenance en cours, reviens dans quelques minutes.'
 
@@ -198,7 +194,7 @@ test('relecture en échec, boutique ouverte : plus de solde à côté du titre, 
   const amount = shop(page).getByText('1 240 wikibidous', { exact: true })
   await expect(amount).toBeVisible()
   await routeOnce(page, '**/api/shop*', (r) => r.fulfill({ status: 500 }))
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await comeBack(page)
   await expect(shop(page).getByRole('alert')).toBeVisible()
   await expect(amount).toHaveCount(0)
   await shop(page).getByRole('button', { name: 'Réessayer' }).click()
@@ -290,7 +286,7 @@ for (const [label, size, bottom, center] of [['téléphone', { width: 390, heigh
     trash.push((await login()).uid)
     await page.setViewportSize(size)
     await page.goto(`/pulls?shop=success&session=cs_test_bench_${hex()}`)
-    const status = page.getByRole('status').filter({ hasText: 'Paiement reçu, confirmation en cours…' })
+    const status = toasts(page).getByText('Paiement reçu, confirmation en cours…', { exact: true })
     await expect(status).toBeVisible()
     // Mesuré une fois son entrée (fade-in-up, comme un toast) finie.
     await expect.poll(async () => { const b = (await status.boundingBox())!; return Math.round(size.height - (b.y + b.height)) }).toBe(bottom)
@@ -320,11 +316,7 @@ test('360 px : en-tête sans défilement horizontal (solde à 5 chiffres et PRO)
   expect(await shop(page).evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0)
   // Feuille du bas (M .ovl .dlg au téléphone), une fois son entrée (fade-in-up) finie ; chaque commande d'au moins 44 px.
   await expect.poll(async () => { const b = (await shop(page).boundingBox())!; return Math.round(b.y + b.height) }).toBe(640)
-  for (const c of await shop(page).locator('button, a').all()) {
-    const r = (await c.boundingBox())!
-    expect(r.height, await c.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-    expect(r.width, await c.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await shop(page).locator('button, a').all())
   // Défilement interne : le dernier achat s'atteint.
   await shop(page).getByRole('button', { name: /^Acheter/ }).scrollIntoViewIfNeeded()
   await expect(shop(page).getByRole('button', { name: /^Acheter/ })).toBeVisible()

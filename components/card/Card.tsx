@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { BrandText } from '@/components/ui/brand-art'
 import { brand } from '@/lib/brand'
-import { formatInt } from '@/lib/format'
+import { formatInt, profileHref } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityInk, rarityOf, type RarityCode } from '@/lib/rarity'
 import { LINE, SIZES } from './sizes'
@@ -75,10 +75,10 @@ export function CardView({ card, size = 'lg', owned, starred, onToggleStar, star
   const image = showsImage(card, hideSensitive) && card.image_url !== broken && card.image_url
   if (size === 'mini') {
     // Vignette : une seule image nommée (role=img), sans h3 ni classe glow- (un div[class*="glow-"] porte toujours un h3, R§6.8) ;
-    // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats. Des span seulement (contenu phrasé, MDN) : elle se pose
+    // jamais la seule porte vers la fiche, donc ni bouton, ni favori, ni stats ; « Brillante » dans son nom et en étincelles. Des span seulement (contenu phrasé, MDN) : elle se pose
     // dans le bouton d'une offre d'échange.
     return (
-      <span className={`block ${SIZES.mini.root} relative overflow-hidden border`} role="img" aria-label={`${title}, ${r.label}`} style={{ borderColor: color }}>
+      <span className={`block ${SIZES.mini.root} relative overflow-hidden border`} role="img" aria-label={`${title}, ${r.label}${isShiny ? ', Brillante' : ''}`} style={{ borderColor: color }}>
         <span className={`absolute inset-0 rarity-bg-${r.css}`} />
         <span className="absolute inset-x-0 top-0 h-[62%] bg-black/20">
           {image ? <Thumb src={image} alt="" onBroken={setBroken} /> : <Emblem mini />}
@@ -86,6 +86,7 @@ export function CardView({ card, size = 'lg', owned, starred, onToggleStar, star
         <span className="absolute top-1 left-1 rounded px-1 text-[9px] leading-[14px] font-bold" style={ink}>
           {r.code}
         </span>
+        {isShiny && <Sparkles aria-hidden="true" className="absolute top-1 right-1 size-3 text-[var(--color-coin)] drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]" />}
         <span
           className="absolute inset-x-0 top-[62%] px-1 pt-[3px] text-center text-[8px] leading-[1.1] font-bold text-black line-clamp-2 wrap-break-word hyphens-auto"
           style={{ fontFamily: 'var(--font-heading)' }}
@@ -175,7 +176,7 @@ export function CardView({ card, size = 'lg', owned, starred, onToggleStar, star
               à sa place. stopPropagation : la racine ouvrirait la modale. */}
           {friendOwner && (
             <Link
-              href={`/profile/${encodeURIComponent(friendOwner)}`}
+              href={profileHref(friendOwner)}
               aria-label={`Profil de ${friendOwner}`}
               onClick={(e) => e.stopPropagation()}
               className="relative z-10 inline-flex min-h-11 min-w-11 max-w-full items-end -mt-7"
@@ -217,7 +218,7 @@ export function CardView({ card, size = 'lg', owned, starred, onToggleStar, star
       {['SR', 'UR', 'L'].includes(r.code) && <div className="card-sheen pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />}
       {/* Signet, dernier enfant (R§6.8 : jamais d'enveloppe autour d'une carte de grille), hors des boîtes du contrat : bouton bascule de
           44 px dans le coin, nom fixe et état dans aria-pressed ; la pastille de 28 px dedans, remplie d'émeraude dans la liste.
-          stopPropagation : la racine ouvrirait la fiche. Anneau de focus à l'intérieur : la carte (overflow-hidden) le couperait. */}
+          stopPropagation, sinon la racine ouvrirait la fiche. Anneau de focus à l'intérieur, sinon la carte (overflow-hidden) le couperait. */}
       {onToggleWish && (
         <button
           type="button"

@@ -1,6 +1,7 @@
 import { Check, CreditCard, ExternalLink, Lock, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { Amount } from '@/components/ui/Amount'
+import { TONES } from '@/components/ui/Badge'
 import { line, link, proCta } from '@/components/ui/button'
 import { pic, proPanel } from '@/components/ui/panel'
 import { ProBadge } from '@/components/ui/ProBadge'
@@ -89,8 +90,8 @@ export function ShopOffers({ state, busy, error, onBuy, onPortal }: Props) {
         )}
       </section>
       <section className="card-frame grid content-start gap-2 p-4">
-        <div className={`${pic} bg-[var(--color-coin)]/12`}>
-          <WCoin className="size-[26px] text-[var(--color-coin)]" />
+        <div className={`${pic} ${TONES.gold}`}>
+          <WCoin className="size-[26px]" />
         </div>
         <h3 className="text-[17px] leading-[1.2] font-bold">Wikibidous</h3>
         <p><Amount n={rules.wb_2500} size="lg" /></p>

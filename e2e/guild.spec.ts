@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import type { GuildEntry } from '../components/guild/types.ts'
 import {
-  befriend, cookieFor, expect, giveCopies, hidePresence, longGuildName, longUsername, makeGuild, makePlayer, makePrivate, MIN_TARGET, noSideScroll, routeOnce,
-  seenAgo, sql, test,
+  befriend, comeBack, cookieFor, expect, expectTargets, FAILS, giveCopies, hidePresence, longGuildName, longUsername, makeGuild,
+  makePlayer, makePrivate, noSideScroll, routeOnce, seenAgo, sql, test, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin. Leurs guildes (posées par makeGuild ou créées dans
@@ -47,7 +47,6 @@ async function openTab(page: Page) {
 // Cache Components garde les pages quittées dans le DOM (display: none) : seul le visible compte.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const h2 = (page: Page, text: string) => page.getByRole('heading', { level: 2, name: text, exact: true })
-const toasts = (page: Page) => page.locator('#wm-toasts')
 const panel = (page: Page) => page.getByRole('tabpanel')
 const dialog = (page: Page) => page.getByRole('dialog')
 // Membres en tableau (M .tbl) : une ligne par membre ; memberRows ne compte que les lignes de cellules (l'en-tête n'a que des columnheader).
@@ -56,7 +55,6 @@ const memberRows = (page: Page) => panel(page).getByRole('row').filter({ has: pa
 const invitation = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
 const posts = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/guilds'
 const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
-const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 // 360 px (règles 4 et 13) : ni main ni la page ne défilent en largeur ; chaque bouton, lien et onglet de la page fait 44 px au moins.
 // `count` : les cibles attendues toutes avant d'être mesurées.
 async function fits(page: Page, count?: number) {
@@ -64,10 +62,7 @@ async function fits(page: Page, count?: number) {
   const root = page.locator('main [data-ready]')
   const targets = root.getByRole('button').or(root.getByRole('link')).or(root.getByRole('tab'))
   if (count !== undefined) await expect(targets).toHaveCount(count)
-  for (const target of await targets.all()) {
-    const box = (await target.boundingBox())!
-    expect(Math.min(box.width, box.height), await target.textContent() ?? '').toBeGreaterThanOrEqual(MIN_TARGET)
-  }
+  await expectTargets(...await targets.all())
 }
 
 test('sans guilde ni invitation : h1 et titre, les deux phrases, « Aucune invitation. » ; /guild n\'est plus « bientôt »', async ({ page, login }) => {
@@ -216,7 +211,7 @@ function weekOf(g: string, me: User, a: User, b: User) {
   { g, m: me.uid, b: b.uid })
 }
 
-test('membres classés par points de la semaine (O9) : rang, victoires, W des enchères, karma et points ; PRO ; au téléphone, le bilan sous le pseudo', async ({ page, login }) => {
+test('membres classés par points de la semaine (O9) : rang, victoires, W des enchères, karma et points ; PRO ; au téléphone, le bilan et le karma sous le pseudo', async ({ page, login }) => {
   const me = await viewer(login)
   const [a, b] = [player({ pro: true }), player()]
   weekOf(makeGuild(me, [a, b]), me, a, b)
@@ -241,15 +236,15 @@ test('membres classés par points de la semaine (O9) : rang, victoires, W des en
   await expect(cells(me).nth(0)).toHaveText('3')
   await expect(cells(me).nth(5)).toHaveText('0 pts')
   // Téléphone (et tableau étroit) : les colonnes des statistiques passent sous le pseudo, sans défilement horizontal.
-  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeHidden()
+  await expect(row(page, b.username).getByText('1 victoire · 0 W · karma 1', { exact: true })).toBeHidden()
   // 1 440 px (M, vue du chef) : « Nommer chef » et « Exclure » avec leur libellé ; les statistiques sous le pseudo.
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(panel(page).getByRole('columnheader')).toHaveText(['Rang', 'Membre', 'Points', 'Gérer'])
-  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeVisible()
+  await expect(row(page, b.username).getByText('1 victoire · 0 W · karma 1', { exact: true })).toBeVisible()
   for (const label of ['Nommer chef', 'Exclure']) expect((await row(page, b.username).getByText(label, { exact: true }).boundingBox())?.width).toBeGreaterThan(40)
   await page.setViewportSize({ width: 360, height: 780 })
   await expect(cells(b).nth(2)).toBeHidden()
-  await expect(row(page, b.username).getByText('1 victoire · 0 W', { exact: true })).toBeVisible()
+  await expect(row(page, b.username).getByText('1 victoire · 0 W · karma 1', { exact: true })).toBeVisible()
   await noSideScroll(page)
 })
 
@@ -390,7 +385,7 @@ test('exclu pendant la visite : la cloche change → la vue sans guilde et le to
   await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible()
   sql(`select wm.guild_kick(:'l', :'m')`, { l: a.uid, m: me.uid })
   // Le poller de la cloche relit tout de suite au retour en visible.
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await comeBack(page)
   await expect(page.locator('main')).toContainText('Tu n\'as pas encore de guilde.')
   await expect(toasts(page)).toContainText('Tu ne fais plus partie de cette guilde.')
 })
@@ -906,7 +901,7 @@ test('quitter, réponse perdue puis réadhésion : le second « Quitter » envoi
   expect(guildOf(me)).toBe('')
   // Réinvité (la cloche relit), il rejoint depuis la page, sans rechargement : le composant garde ses clés.
   sql(`select wm.guild_invite(:'l', :'m')`, { l: a.uid, m: me.uid })
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await comeBack(page)
   await page.getByRole('button', { name: 'Rejoindre' }).click()
   await expect(page.getByRole('button', { name: 'Quitter la guilde' })).toBeVisible()
   expect(guildOf(me)).toBe(g)

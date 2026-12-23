@@ -21,7 +21,7 @@ import { rule, RuleList } from '@/components/ui/RuleList'
 import { SeasonBadge } from '@/components/ui/SeasonBadge'
 import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
-import { formatInt, ordinal, plural } from '@/lib/format'
+import { formatInt, ordinal, plural, profileHref } from '@/lib/format'
 import { readBoard, type PlayerBoard } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
@@ -33,8 +33,6 @@ const BOARDS = [['battles', 'Victoires', 'Victoires', 'victoire'], ['collection'
 const PERIODS = [['week', 'Cette semaine'], ['all', 'Depuis toujours']] as const
 type Board = (typeof BOARDS)[number][0]
 type Period = (typeof PERIODS)[number][0]
-
-const profile = (u: string) => `/profile/${encodeURIComponent(u)}`
 
 // /leaderboard : joueurs (critère × période, relus à chaque critère ; `me` est exact, les entrées peuvent être en cache) et guildes.
 // Aucun poll. La réponse d'un critère quitté est jetée (génération). Au dessin de M (classement) : « Ta position », podium, table
@@ -159,7 +157,7 @@ export function LeaderboardClient() {
                             strong: formatInt(e.value),
                             small: unit(e.value),
                             portrait: <Avatar url={e.avatar_url} name={e.username} size="lg" />,
-                            href: profile(e.username),
+                            href: profileHref(e.username),
                           }))}
                         />
                       </section>

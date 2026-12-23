@@ -4,6 +4,7 @@ import { ChefPill, SelfMark } from '@/components/ui/Badge'
 import { link } from '@/components/ui/button'
 import { fieldHint } from '@/components/ui/field'
 import { ProBadge } from '@/components/ui/ProBadge'
+import { profileHref } from '@/lib/format'
 import { seenText, type Presence } from '@/lib/presence'
 
 // Ligne de détail sous un pseudo (M .tbl .sub, .row .who small) : 12,5 px à /70.
@@ -48,7 +49,7 @@ export function PlayerName({ p, linked, id, chef, self, seen, sub, children }: {
     <span className="grid min-w-0">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         {linked
-          ? <Link id={id} href={`/profile/${encodeURIComponent(p.username)}`} className={`${link} ${name}`}>{p.username}</Link>
+          ? <Link id={id} href={profileHref(p.username)} className={`${link} ${name}`}>{p.username}</Link>
           : <b id={id} className={name}>{p.username}</b>}
         {chef && <ChefPill />}
         {p.pro && <ProBadge />}

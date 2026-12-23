@@ -134,7 +134,7 @@ export function SettingsClient() {
   return (
     <div className="grid items-start gap-6 max-lg:gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
       <Sommaire />
-      <div className="grid max-w-[880px] gap-5 max-md:gap-4 [&>*]:min-w-0">
+      <div className="grid max-w-[892px] gap-5 max-md:gap-4 [&>*]:min-w-0">
         <ProfileSection onName={setName} />
 
         <Section {...SECTIONS.account} ready={account !== undefined}>

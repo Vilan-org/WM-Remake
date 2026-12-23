@@ -30,7 +30,7 @@ import { keyIndex } from '@/components/ui/tabs'
 import { toastWrite } from '@/components/ui/toast'
 import { api, userMessage } from '@/lib/api'
 import { challengeToast, readBattleList } from '@/lib/challenge'
-import { formatAgo, formatInt, plural } from '@/lib/format'
+import { formatAgoIn, formatInt, plural, profileHref } from '@/lib/format'
 import { friendAdd, friendAnswer, friendRemove, otherSide, relationOf, RELATION_STATUS, sentSince, type Friendship as Row, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { byPresence } from '@/lib/presence'
@@ -315,7 +315,7 @@ export function FriendsClient() {
                   return (
                     <>
                       {/* Lien étiré du pseudo vers le profil (M .ami-who) ; Message et Échanger (R§2.2) décrits par le pseudo. */}
-                      <Link href={`/profile/${encodeURIComponent(o.username)}`} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl [&:hover_b]:underline">
+                      <Link href={profileHref(o.username)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl [&:hover_b]:underline">
                         <Avatar url={o.avatar_url} name={o.username} size="md" />
                         <Name p={o} desc={desc} />
                       </Link>
@@ -329,7 +329,7 @@ export function FriendsClient() {
                           <span className="max-md:sr-only">Échanger</span>
                         </Link>
                         <FriendMenu name={o.username} open={menu === f.id} setOpen={(v) => setMenu(v ? f.id : null)}>
-                          <Link role="menuitem" tabIndex={-1} href={`/profile/${encodeURIComponent(o.username)}`} className={plainItem}>
+                          <Link role="menuitem" tabIndex={-1} href={profileHref(o.username)} className={plainItem}>
                             <User aria-hidden="true" />
                             Voir le profil
                           </Link>
@@ -373,7 +373,7 @@ export function FriendsClient() {
                 >
                   {(f, i, desc) => (
                     <>
-                      <Who p={other(f)} desc={desc}>{`Demande reçue ${formatAgo(f.created_at)}`}</Who>
+                      <Who p={other(f)} desc={desc}>{`Demande reçue ${formatAgoIn(f.created_at)}`}</Who>
                       <div className={ACTS}>
                         <button type="button" aria-disabled={busy || undefined} aria-describedby={desc} onClick={() => answer(f, 'accept', other(f).username, { part: 'received', row: i, name: 'Accepter' })} className={okLine}>
                           <Check aria-hidden="true" className="size-[18px] shrink-0" />

@@ -40,8 +40,8 @@ const deviceText = (v: View) =>
 const deviceBadge = (v: View) =>
   v.device === 'on' && v.vapid_public ? <Badge tone="accent">Activées</Badge>
   : v.device === 'denied' ? <Badge tone="alert">Bloquées</Badge>
-  : v.device === 'unsupported' || !v.vapid_public ? <Badge tone="neutral">Indisponibles</Badge>
-  : <Badge tone="neutral">Désactivées</Badge>
+  : v.device === 'unsupported' || !v.vapid_public ? <Badge tone="outline">Indisponibles</Badge>
+  : <Badge tone="outline">Désactivées</Badge>
 // État affiché auquel s'attache une alerte : elle tombe quand il change.
 const shownAt = (v: View) => `${v.device}|${v.push_types.join()}`
 // 2xx sans `push_types` lisible (api() rend null pour un corps illisible) : une lecture en échec.

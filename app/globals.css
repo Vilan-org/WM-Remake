@@ -258,7 +258,7 @@ body:has([data-selbar]) #wm-toasts {
     @apply text-xs text-[var(--color-foreground)]/70;
   }
   .eyebrow {
-    @apply flex items-center gap-1.5 text-xs font-bold tracking-wide text-[var(--color-foreground)]/70 uppercase;
+    @apply flex items-center gap-1.5 text-[11.5px] leading-4 font-semibold tracking-[0.07em] text-[var(--color-foreground)]/60 uppercase;
   }
   .eyebrow svg {
     @apply size-3.5 shrink-0 text-[var(--color-accent)];
@@ -1192,7 +1192,7 @@ main :has(> section.ceremony) > :has(> h1) {
     content: counter(opt, upper-alpha) / "";
   }
   .opt.right .opt-l {
-    @apply bg-green-400 text-[#062b1e];
+    @apply bg-green-400 text-[var(--color-accent-foreground)];
   }
   .opt.wrong .opt-l {
     @apply bg-red-400 text-[var(--color-alert-foreground)];

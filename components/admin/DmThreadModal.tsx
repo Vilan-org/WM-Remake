@@ -40,7 +40,7 @@ export function DmThreadModal({ a, b, keys, onClose }: { a: Who; b: Who; keys: M
         method: 'POST',
         body: JSON.stringify({ user_a: a.id, user_b: b.id, reason: reason.trim() }),
       })
-      if (!Array.isArray(r?.messages)) setError('La lecture n\'a pas pu être confirmée : elle a peut-être été enregistrée au journal. Réessaie.')
+      if (!Array.isArray(r?.messages)) setError('La lecture n\'a pas pu être confirmée\u00a0: elle a peut-être été enregistrée au journal. Réessaie.')
       else setMessages(r.messages)
     } catch (err) {
       setError(actionError(err))
@@ -96,7 +96,7 @@ export function DmThreadModal({ a, b, keys, onClose }: { a: Who; b: Who; keys: M
       </Modal>
       {doomed && (
         <ActionModal
-          title="Supprimer ce message ?"
+          title={'Supprimer ce message\u202f?'}
           consequence="Le message disparaît pour les deux joueurs."
           action="Supprimer"
           tone="danger"

@@ -23,7 +23,7 @@ export function SideFoot() {
             <div className="min-w-0 flex-1">
               {/* Pseudo seul sur sa ligne, coupé n'importe où (règle 5) ; PRO sur la ligne de « Profil » : le pseudo garde toute la largeur. */}
               {me && <p className="text-sm leading-tight font-semibold wrap-anywhere">{me.nav.username}</p>}
-              <div className="flex items-center gap-1.5">
+              <div className="mt-0.5 flex items-center gap-1.5">
                 <NavLink
                   href="/profile"
                   className={`inline-flex items-center gap-1 rounded-xl text-xs text-[var(--color-foreground)]/70 aria-[current=page]:bg-transparent aria-[current=page]:text-[var(--color-accent)] ${stretched}`}

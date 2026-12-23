@@ -52,7 +52,7 @@ export function LastPack({ onRetried }: { onRetried: () => void }) {
             {cards.map((c, k) => (
               <li key={k} className="relative">
                 <div className={MINI_FILL}>
-                  <Card card={c} size="mini" />
+                  <Card card={c} size="mini" isShiny={c.is_shiny} />
                 </div>
                 {c.is_new && <span className="ribbon tile-new top-auto -bottom-[7px] z-[1] px-[5px] py-0 shadow-[0_0_0_2px_var(--color-surface)]">Nouvelle</span>}
               </li>

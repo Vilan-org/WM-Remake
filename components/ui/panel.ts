@@ -18,7 +18,7 @@ export const split = 'grid items-start gap-6 max-md:gap-4 min-[1180px]:grid-cols
 // Colonne d'une page en deux (M .com-col, .com-aside) : ses panneaux l'un sous l'autre.
 export const stack = 'grid content-start gap-5 max-md:gap-4 [&>*]:min-w-0'
 // Intertitre en petites capitales (M .eyebrow, .sous-t, .sous, .tbl th, .cote-h h4 : 600, 11,5/16 px, 0,07em) ; teinte de l'appelant (M : /60).
-// La classe .eyebrow d'app/globals.css a d'autres valeurs (xs, gras, tracking-wide, /70) : alignée sur M à l'harmonisation de la Task 29.
+// La classe .eyebrow d'app/globals.css a les mêmes valeurs, à /60 et avec la place d'une icône.
 export const subTitle = 'text-[11.5px] leading-4 font-semibold tracking-[0.07em] uppercase'
 // card-frame gardé (classe du contrat DOM), cadre et fond effacés : liste, vide ou ligne posés dans un panneau qui a déjà les siens.
 export const frameless = 'card-frame border-0 bg-transparent'

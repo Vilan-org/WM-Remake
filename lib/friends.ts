@@ -1,4 +1,4 @@
-import { formatAgo } from '@/lib/format'
+import { formatAgoIn } from '@/lib/format'
 import type { Presence } from '@/lib/presence'
 
 // PRO et guilde d'un joueur montrés à ses pairs (wm.player_tags, 2480, O9), absents quand son profil leur est fermé : profil entier, amitiés,
@@ -28,7 +28,7 @@ export function relationOf<F extends Friendship<{ id: string }>>(rows: F[], peer
   return { kind: f.status === 'accepted' ? 'friend' : f.requester_id === peer ? 'received' : 'sent', f }
 }
 // Demande envoyée, datée (M amis--demandes, M profil) : /friends et le profil de son destinataire.
-export const sentSince = (at: string): string => `Envoyée ${formatAgo(at)} · en attente de sa réponse`
+export const sentSince = (at: string): string => `Envoyée ${formatAgoIn(at)} · en attente de sa réponse`
 // Statut de relation affiché (recherche de /friends, en-tête d'un fil) ; rien pour un ami.
 export const RELATION_STATUS = { friend: null, received: 'Te demande en ami', sent: 'Demande envoyée', none: 'Pas encore ami' } as const
 

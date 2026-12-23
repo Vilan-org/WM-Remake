@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { flagsConsequence } from './flags'
 
-const AVATARS = 'Les avatars qui montrent cette image sont retirés ; les signalements de cette carte sont effacés.'
-const RESET = 'Les signalements de cette carte sont effacés : le compteur repart de zéro.'
+const AVATARS = 'Les avatars qui montrent cette image sont retirés\u202f; les signalements de cette carte sont effacés.'
+const RESET = 'Les signalements de cette carte sont effacés\u00a0: le compteur repart de zéro.'
 const f = (hide_image: boolean, nsfw_image: boolean) => ({ hide_image, nsfw_image })
 
 describe('flagsConsequence (prédicat de wm.admin_card_flags)', () => {

@@ -172,6 +172,11 @@ describe('page de la collection', () => {
     const bg = resolve('--color-background')
     expect(contrast(over(resolve('--color-rarity-sr'), 0.5, bg), bg)).toBeLessThan(4.5)
   })
+  // RarityCount (récapitulatif d'un paquet, statistiques d'un profil) : /80 sur la teinte du palier à 9 %, posée sur la page ou le panneau.
+  it.each(RARITIES.flatMap((r) => ['--color-background', '--color-surface'].map((on) => [r, on] as const)))('compte de la rareté %s, /80 sur sa teinte à 9 %% de %s ≥ 4,5:1', (r, on) => {
+    const chip = over(resolve(`--color-rarity-${r}`), 0.09, resolve(on))
+    expect(contrast(over(resolve('--color-foreground'), 0.8, chip), chip)).toBeGreaterThanOrEqual(4.5)
+  })
   it('bouton désactivé (pagination, sélection vide), /60 sur la page et sur le panneau', () => {
     expect(contrast(fg(0.6, '--color-background'), resolve('--color-background'))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(fg(0.6, '--color-surface'), resolve('--color-surface'))).toBeGreaterThanOrEqual(4.5)
@@ -552,13 +557,15 @@ describe('boutique', () => {
   it.each(grounds)('coche des avantages, violet-300 sur %s ≥ 3:1', (bg) => expect(contrast('#c4b4ff', bg)).toBeGreaterThanOrEqual(3))
   it.each([
     ['solde de l\'en-tête, mentions et prix de la tuile, /60 sur le panneau', 4.5, fg(0.6, '--color-surface'), '--color-surface'],
-    ['pièce de la tuile sur sa pastille (pièce à 12 %), non textuelle', 3, '--color-coin', over(resolve('--color-coin'), 0.12, resolve('--color-surface'))],
   ] as const)('%s ≥ %s:1', (_label, min, c, bg) => expect(contrast(resolve(c), resolve(bg))).toBeGreaterThanOrEqual(min))
 })
 
 // Pages publiques (Task 17) : en-tête collé (fond de page à 84 % sur lui-même : le fond), pied sur le panneau, marches de l'échelle des
 // raretés (teinte à 20 % en haut, sur le fond de page), surtitres et faits de l'accueil, sommaire des textes légaux (softTone sur le fond).
+const hues = [...readFileSync(new URL('../app/(public)/(site)/home-demos.tsx', import.meta.url), 'utf8').matchAll(/^const (?:SCI|HIS|ECH) = '(#[0-9a-f]{6})'$/gm)].map((m) => m[1])
+const HUE_INK: Record<string, string> = { '#60a5fa': '#9ec8fe', '#fbbf24': '#fdd98e', '#34d399': '#95e5bf' }
 describe('pages publiques', () => {
+  it('trois teintes d\'étiquette lues dans home-demos.tsx', () => expect(hues).toHaveLength(3))
   const bg = resolve('--color-background')
   const accent = (a: number) => over(resolve('--color-accent'), a, bg)
   it.each([
@@ -574,7 +581,8 @@ describe('pages publiques', () => {
     ...RARITIES.map((r) => [`marche ${r}, vues /70 sur sa teinte à 20 %`, over(resolve('--color-foreground'), 0.7, over(resolve(`--color-rarity-${r}`), 0.2, bg)), over(resolve(`--color-rarity-${r}`), 0.2, bg)] as const),
     // Étiquettes des démonstrations (home-demos.tsx, Tag) : color-mix(in oklab, teinte 62 %, white), calculé par Chromium (canvas), sur la
     // teinte à 13 % (26 % quand elle est choisie) posée sur le panneau. « Chaque erreur te coûte des PV » (red-300 sur le panneau) : FormError.
-    ...([['Sciences', '#60a5fa', '#9ec8fe'], ['Histoire', '#fbbf24', '#fdd98e'], ['À échanger', '#34d399', '#95e5bf']] as const).flatMap(([name, hue, ink]) =>
-      [0.13, 0.26].map((a) => [`étiquette « ${name} » de la démonstration, sur sa teinte à ${a * 100} % du panneau`, ink, over(hue, a, resolve('--color-surface'))] as const)),
+    // Teintes lues dans la source : une teinte changée n'a plus son encre ici, et le test le dit.
+    ...hues.flatMap((hue) =>
+      [0.13, 0.26].map((a) => [`étiquette ${hue} des démonstrations, sur sa teinte à ${a * 100} % du panneau`, HUE_INK[hue] ?? 'encre à calculer', over(hue, a, resolve('--color-surface'))] as const)),
   ] as const)('%s ≥ 4,5:1', (_label, c, on) => expect(contrast(resolve(c), resolve(on))).toBeGreaterThanOrEqual(4.5))
 })

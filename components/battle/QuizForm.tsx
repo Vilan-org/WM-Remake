@@ -5,7 +5,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import { TONES } from '@/components/ui/Badge'
 import { playSm, playSmOff } from '@/components/ui/button'
-import { formatInt, frenchSpaces } from '@/lib/format'
+import { formatInt, frenchSpaces, sourceText } from '@/lib/format'
 import { toFace, type FrozenCard, type PendingAttack, type Turn } from './types'
 
 type Question = PendingAttack['questions'][number]
@@ -168,7 +168,7 @@ export function QuizForm({ question, k, n, busy, verdict, results, by, card, cos
                 // Wikidata ou vues, selon la question.
                 <p className="flex items-start gap-2 text-sm text-[var(--color-foreground)]/80 wrap-anywhere">
                   <BookOpen aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span>{`Source\u00a0: « ${frenchSpaces(verdict.evidence)} »`}</span>
+                  <span>{`Source\u00a0: « ${sourceText(verdict.evidence)} »`}</span>
                 </p>
               )}
             </div>

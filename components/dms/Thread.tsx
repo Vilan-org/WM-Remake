@@ -17,7 +17,7 @@ import { seenLine } from '@/components/ui/PlayerName'
 import { toastWrite } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { challengeToast } from '@/lib/challenge'
-import { formatDay, formatInt } from '@/lib/format'
+import { formatDay, formatInt, profileHref } from '@/lib/format'
 import { friendAdd, friendAnswer, RELATION_STATUS } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { usePoll } from '@/lib/poll'
@@ -306,7 +306,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
   }
   const name = head.peer.username
   // Pseudo lu en clair : encodé dans le lien (pseudo hérité).
-  const profile = `/profile/${encodeURIComponent(name)}`
+  const profile = profileHref(name)
   const off = sending || !value.trim()
   const status = relation && RELATION_STATUS[relation.kind]
   const presence = head.isFriend && seenLine(peer.seen)
@@ -383,7 +383,7 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
                   <Bubble key={m.id} mine={mine} name={who} content={m.content} at={m.created_at}>
                     {guild && !mine && (
                       <span className="flex flex-wrap items-center gap-x-2">
-                        <Link href={`/profile/${encodeURIComponent(who)}`} className={`${link} wrap-anywhere`}>{who}</Link>
+                        <Link href={profileHref(who)} className={`${link} wrap-anywhere`}>{who}</Link>
                         {channel.kind === 'guild' && m.sender_id === channel.leaderId && <ChefPill />}
                       </span>
                     )}

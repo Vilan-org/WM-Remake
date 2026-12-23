@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ShopDialog } from '@/components/shop/ShopDialog'
-import { toast, TOAST, TOAST_DOCK } from '@/components/ui/toast'
+import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { CHECKOUT_SESSION } from '@/lib/schemas'
@@ -44,7 +44,6 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const current = useRef<ShopState | null>(null)
   // Génération : une réponse de défausse (setBalance) ou une lecture plus récente rend périmée toute lecture partie avant.
   const gen = useRef(0)
@@ -104,6 +103,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     const shop = params.get('shop')
     if (shop !== 'success' && shop !== 'cancel') return
     let stopped = false
+    let endWait = () => {}
     const clean = () => {
       const url = new URL(window.location.href)
       url.searchParams.delete('shop')
@@ -124,7 +124,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         clean()
         return
       }
-      setConfirming(true)
+      endWait = toast('Paiement reçu, confirmation en cours…', 2 * POLL_UNTIL_MS)
       const until = Date.now() + POLL_UNTIL_MS
       for (;;) {
         const s = await read(session)
@@ -140,12 +140,12 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         await sleep(POLL_MS)
         if (stopped) return
       }
-      setConfirming(false)
+      endWait()
       clean()
     })()
     return () => {
       stopped = true
-      setConfirming(false)
+      endWait()
     }
   }, [read])
 
@@ -156,12 +156,6 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         <OnNavigate run={quiet} />
       </Suspense>
       {children}
-      {/* À la place des toasts, avec leur pastille : il leur cède la place quand l'issue arrive en toast. */}
-      {confirming && (
-        <div className={TOAST_DOCK}>
-          <p role="status" className={TOAST}>Paiement reçu, confirmation en cours…</p>
-        </div>
-      )}
       {open && <ShopDialog notice={notice} onClose={() => { setOpen(false); setNotice(null) }} />}
     </Ctx>
   )

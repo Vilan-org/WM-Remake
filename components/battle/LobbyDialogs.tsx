@@ -10,7 +10,7 @@ import { Countdown } from '@/components/ui/Countdown'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError } from '@/components/ui/Section'
 import { SheetDialog } from '@/components/ui/SheetDialog'
-import { formatAgo, formatInt, formatTime } from '@/lib/format'
+import { formatAgoIn, formatInt, formatTime } from '@/lib/format'
 import type { Player } from '@/lib/friends'
 import type { Battle, Quota, Rules } from './types'
 
@@ -240,7 +240,7 @@ export function ReceivedDialog({ battle: b, rules, busy, error, onClose, onAnswe
       onClose={onClose}
       icon={Swords}
       title={`Défi de ${from}`}
-      sub={<>{'reçu '}<time dateTime={b.created_at}>{formatAgo(b.created_at)}</time></>}
+      sub={<>{'reçu '}<time dateTime={b.created_at}>{formatAgoIn(b.created_at)}</time></>}
       closeLabel="Fermer le défi"
       body="grid gap-[18px]"
       footer={
