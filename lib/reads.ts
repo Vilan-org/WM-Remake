@@ -1,18 +1,28 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api } from '@/lib/api'
-import type { PlayerTags } from '@/lib/friends'
+import { acceptedFriends, type Friendship, type Player, type PlayerTags } from '@/lib/friends'
 import type { RarityCode } from '@/lib/rarity'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // Lectures du navigateur partagées par plusieurs écrans. Chacune rend null sur un échec, une ligne absente ou un 2xx illisible (règle 12).
 
+// Id du joueur de la session du navigateur (P16).
+export const ownId = (): Promise<string | null> =>
+  createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null)
+
+// GET /api/friends : ses amitiés et ses demandes.
+export const readFriendships = <F extends Friendship<unknown> = Friendship<Player>>(): Promise<F[] | null> =>
+  api<{ friendships?: unknown } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null)
+
+// Son id et ses amis (/battle, /trades) : friends null sans session ou sans amitiés lisibles.
+export const readFriends = (): Promise<{ me: string | null; friends: Player[] | null }> =>
+  Promise.all([readFriendships(), ownId()]).then(([rows, me]) => ({ me, friends: rows && me ? acceptedFriends(rows, me) : null }))
+
 // Sa ligne profiles, lue en direct sous RLS (`columns` : la liste du select) : section « Profil » de /settings, héros de /profile.
-export const ownRow = <T>(columns: string): Promise<T | null> => {
-  const sb = createBrowserSupabase()
-  return sb.auth.getSession()
-    .then(({ data: auth }) => sb.from('profiles').select(columns).eq('id', auth.session?.user.id ?? '').maybeSingle())
+export const ownRow = <T>(columns: string): Promise<T | null> =>
+  ownId()
+    .then((id) => createBrowserSupabase().from('profiles').select(columns).eq('id', id ?? '').maybeSingle())
     .then(({ data, error }) => (error || !data ? null : (data as T)), () => null)
-}
 
 // GET /api/my-collection/progress (wm.collection_progress, 2410) : copies, cartes différentes, les six succès de collection les plus proches.
 // Bandeau de la Collection, statistiques de /profile.

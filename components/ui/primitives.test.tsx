@@ -9,7 +9,7 @@ import { GuildCrest } from './GuildCrest'
 import { HelpDialog } from './HelpDialog'
 import { Modal } from './Modal'
 import { rule } from './RuleList'
-import { TabLinks, Tabs } from './Tabs'
+import { Tabs } from './Tabs'
 import { keyIndex } from './tabs'
 
 // Sans DOM (comme Bell.test.tsx) : on lit le HTML rendu. Texte d'un fragment, balises retirées, entités décodées.
@@ -79,15 +79,6 @@ describe('Tabs', () => {
     expect(browse).not.toContain('border-amber-500')
     const def = tags(renderToStaticMarkup(<Tabs label="Vues" tabs={TABS} value="browse" onChange={() => {}}>x</Tabs>), 'button')[0]
     expect(def).toContain('border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]')
-  })
-
-  test('TabLinks : même onglet en liens, aria-current="page" sur le courant seul', () => {
-    const links = tags(renderToStaticMarkup(
-      <TabLinks label="Vues" links={[{ href: '/a', label: 'A' }, { href: '/b', label: 'B' }]} current="/b" />,
-    ), 'a')
-    expect(links[0]).not.toContain('aria-current')
-    expect(links[1]).toContain('aria-current="page"')
-    expect(links[1]).toContain('border-b-2 border-[var(--color-accent)] text-[var(--color-accent)]')
   })
 })
 

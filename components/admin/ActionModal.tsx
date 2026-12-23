@@ -3,11 +3,8 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { danger, ghost, primary } from '@/components/ui/button'
 import { Modal } from '@/components/ui/Modal'
-import { ApiError, UNSURE, unsure, userMessage } from '@/lib/api'
+import { writeError } from '@/lib/api'
 import { ReasonField } from './ReasonField'
-
-// Texte d'un refus (français, de la route) ou d'une issue incertaine ; tout ce qui n'est pas une réponse du serveur (réseau, corps illisible) est incertain.
-export const actionError = (e: unknown): string => (e instanceof ApiError ? userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.') : UNSURE)
 
 // Confirmation d'une action du staff : conséquence en une ligne, motif obligatoire (3 à 500 caractères), bouton d'action en aria-disabled tant que
 // le motif ou `valid` manque. onConfirm(reason) lève l'échec, montré en alerte ; réussi, l'appelant ferme la modale. children : champs en plus.
@@ -38,7 +35,7 @@ export function ActionModal({ title, consequence, action, tone, valid = true, ch
     try {
       await onConfirm(reason.trim())
     } catch (err) {
-      setError(actionError(err))
+      setError(writeError(err))
     } finally {
       inflight.current = false
       setBusy(false)

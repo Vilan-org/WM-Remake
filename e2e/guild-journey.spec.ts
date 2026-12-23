@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, expectTargets, sql, test, toasts } from './fixtures'
+import type { BrowserContext, Page } from '@playwright/test'
+import { befriend, cookieFor, expect, expectTargets, giveCopies, hydrated, makePlayer, press, sql, test, toasts } from './fixtures'
 
 // Sélecteurs repris de guild.spec.ts, battle-journey.spec.ts et achievements.spec.ts. Une page quittée reste dans le DOM, masquée : seul le visible compte.
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
@@ -13,11 +13,6 @@ const chatLog = (page: Page) => page.getByRole('log', { name: 'Chat de la guilde
 // Le poll du chat passe toutes les 5 s : l'autre joueur voit le nouvel état en moins de 10 s.
 const POLL = { timeout: 10_000 }
 
-// Clavier seul : focus, puis Entrée.
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
 async function openGuild(page: Page) {
   await page.goto('/guild')
   await ready(page)

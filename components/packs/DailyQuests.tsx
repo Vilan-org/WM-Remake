@@ -12,7 +12,7 @@ import { useClockText } from '@/components/ui/Countdown'
 import { claimRow, picAccent, pic } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, calendarTz, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, calendarTz, UNSURE, writeError } from '@/lib/api'
 import { formatGain, formatHm, formatInt, plural } from '@/lib/format'
 import { useRead } from '@/lib/reads'
 
@@ -107,7 +107,7 @@ export function DailyQuests({ onRetried }: { onRetried: () => void }) {
       setData(r)
       toast(formatGain(title, q.reward))
     } catch (e) {
-      setError({ text: userMessage(e, unsure(e) ? UNSURE : 'La récompense n\'a pas pu être réclamée, réessaie.'), day: state?.day })
+      setError({ text: writeError(e, 'La récompense n\'a pas pu être réclamée, réessaie.'), day: state?.day })
       // Refus net (déjà réclamée ailleurs, minuit passé, saut de fuseau) : la relecture montre l'état ; issue incertaine : elle dit si la
       // réclamation a eu lieu.
       focusTo.current = q.id

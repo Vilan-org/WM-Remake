@@ -11,8 +11,9 @@ import { ClaimButton } from '@/components/ui/ClaimButton'
 import { claimRow, pic } from '@/components/ui/panel'
 import { toast } from '@/components/ui/toast'
 import { checkAchievements } from '@/lib/achievements-check'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, UNSURE, writeError } from '@/lib/api'
 import { formatGain, formatShortDate, frenchSpaces } from '@/lib/format'
+import { ownId } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 export type Ach = { id: string; title: string; description: string; wikibidous_reward: number; category: string; sort_order: number }
@@ -74,11 +75,9 @@ export function useAchievements({ root, head }: { root: RefObject<HTMLElement | 
   }
   const readMine = async (): Promise<Mine | null> => {
     const g = ++gen.current
-    const sb = createBrowserSupabase()
-    const { data: s } = await sb.auth.getSession()
-    const me = s.session?.user.id
+    const me = await ownId()
     if (!me) return null
-    const { data, error } = await sb.from('user_achievements').select('achievement_id,claimed_at').eq('user_id', me)
+    const { data, error } = await createBrowserSupabase().from('user_achievements').select('achievement_id,claimed_at').eq('user_id', me)
     if (error || !Array.isArray(data)) return null
     // Une lecture partie avant la dernière appliquée est jetée.
     if (g < applied.current) return mineRef.current
@@ -136,7 +135,7 @@ export function useAchievements({ root, head }: { root: RefObject<HTMLElement | 
       toast(formatGain(frenchSpaces(a.title), a.wikibidous_reward))
       await readMine()
     } catch (e) {
-      await refuse(unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
+      await refuse(writeError(e))
     } finally {
       inflight.current = false
       setBusy(false)

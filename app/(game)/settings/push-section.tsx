@@ -11,7 +11,7 @@ import { pic, subTitle } from '@/components/ui/panel'
 import { fieldHint } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, NOT_DONE, UNSURE, unsure, writeError } from '@/lib/api'
 import { brand } from '@/lib/brand'
 import { PUSH_FAMILIES } from '@/lib/notification-view'
 import { pushState, subscribePush, unsubscribePush } from '@/lib/push-browser'
@@ -23,7 +23,6 @@ type View = Prefs & { device: Device }
 const PREFS = '/api/settings/notifications' as const
 const SUBSCRIBE = '/api/push/subscribe' as const
 const FAILED = 'L\'activation a échoué, réessaie.'
-const NOT_DONE = 'L\'action n\'a pas abouti.'
 // Icône de chaque famille : celle de sa page dans la navigation.
 const ICON = {
   Messages: navEntry('/dms').icon, Échanges: navEntry('/trades').icon, Amis: navEntry('/friends').icon, Marché: navEntry('/marketplace').icon,
@@ -127,7 +126,7 @@ export function PushSection() {
       await write<Prefs>(JSON.stringify(next), PREFS, 'POST', { push_types: next }, (r) => Array.isArray(r.push_types))
       now = next
     } catch (e) {
-      text = unsure(e) ? UNSURE : userMessage(e, NOT_DONE)
+      text = writeError(e)
       if (unsure(e)) now = (await readPrefs())?.push_types
     }
     setSending(null)

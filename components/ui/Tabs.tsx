@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
 import { TONES } from '@/components/ui/Badge'
 import { tabKey } from '@/components/ui/tabs'
@@ -82,24 +81,5 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, counts, a
         </div>
       )}
     </>
-  )
-}
-
-// Les mêmes onglets en liens (aria-current="page"), seulement là où l'app navigue déjà par des liens.
-export function TabLinks({ label, links, current, counts }: {
-  label: string
-  links: readonly { href: string; label: string }[]
-  current: string
-  counts?: Partial<Record<string, number>>
-}) {
-  return (
-    <nav aria-label={label} className={ROW}>
-      {links.map((l) => (
-        <Link key={l.href} href={l.href} aria-current={l.href === current ? 'page' : undefined} className={`${TAB} ${l.href === current ? ACTIVE : IDLE}`}>
-          {l.label}
-          <Count n={counts?.[l.href]} on={l.href === current} />
-        </Link>
-      ))}
-    </nav>
   )
 }

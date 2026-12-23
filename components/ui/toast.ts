@@ -1,4 +1,4 @@
-import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { apiOnce, UNSURE, writeError } from '@/lib/api'
 
 // Place des toasts : au-dessus de la barre basse au téléphone (M .toasts : 86 px), en bas de l'écran dès md, centrée sur la colonne à
 // droite de la barre latérale (w-64).
@@ -32,7 +32,7 @@ export function toast(message: string, ms = 4000): () => void {
 }
 
 // Échec d'une écriture dit en toast : le refus du serveur, ou l'issue incertaine (réseau, ≥ 500), sinon le repli.
-export const toastFailure = (e: unknown, fallback = 'L\'action n\'a pas abouti.') => toast(userMessage(e, unsure(e) ? UNSURE : fallback))
+export const toastFailure = (e: unknown, fallback?: string) => toast(writeError(e, fallback))
 
 // Écriture idempotente dite en toast (/friends, profil, fil de /dms) : son message (fixe, ou tiré de la réponse), l'issue incertaine sur un
 // 2xx illisible (apiOnce rend null et garde la clé : la relance rejoue), ou son échec.

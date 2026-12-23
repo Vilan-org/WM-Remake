@@ -50,6 +50,10 @@ export function userMessage(e: unknown, fallback: string): string {
   return ours && typeof (b?.error ?? b?.message) === 'string' ? frenchSpaces((e as ApiError).message) : fallback
 }
 
+// Échec d'une écriture, pour l'écran : le message du serveur, même d'un 503 codé (tout annulé) ; sans verdict, UNSURE ; sinon le repli.
+export const NOT_DONE = 'L\'action n\'a pas abouti.'
+export const writeError = (e: unknown, failed = NOT_DONE): string => userMessage(e, unsure(e) ? UNSURE : failed)
+
 // Une Idempotency-Key par intention (design C6) : gardée dans `keys` tant que l'issue est inconnue, la relance rejoue
 // la réponse stockée au lieu d'agir deux fois ; oubliée dès qu'une réponse du serveur est lue (2xx au corps lisible, ou 4xx).
 // Un 2xx au corps illisible (connexion coupée après les en-têtes) rend null et garde la clé : l'appelant échoue sur null, la relance rejoue.

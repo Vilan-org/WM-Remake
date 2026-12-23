@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { balance, cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test, titleOf, toasts } from './fixtures'
+import { balance, cookieFor, expect, giveCopies, hydrated, makePlayer, press, sql, test, titleOf, toasts } from './fixtures'
 
 // Sélecteurs repris de friends.spec.ts, trades.spec.ts, notifications.spec.ts et market-journey.spec.ts.
 const section = (page: Page, title: string) =>
@@ -18,11 +18,6 @@ const badge = (page: Page) => page.locator('button[aria-label="Notifications"] +
 const bellLinks = (page: Page) => page.getByRole('dialog', { name: 'Notifications' }).getByRole('list', { name: 'Notifications récentes' }).getByRole('link')
 const TRADE_URL = /\/trades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-// Clavier seul : focus, puis Entrée, Espace sur une case, ou tout sélectionner et saisir.
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
 // Case cochée au clavier (Espace), comme une case native.
 async function tick(target: Locator) {
   await target.focus()

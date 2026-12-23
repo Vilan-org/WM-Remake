@@ -9,7 +9,7 @@ import { Loading } from '@/components/ui/Loading'
 import { Notice } from '@/components/ui/Notice'
 import { SheetDialog } from '@/components/ui/SheetDialog'
 import { toast } from '@/components/ui/toast'
-import { api, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, apiOnce, UNSURE, writeError } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 
 // Motifs du D (enum report_reason, M4b-10), dans l'ordre affiché, et leur description (M .motif small).
@@ -78,7 +78,7 @@ export function ReportModal({ user, onClose }: { user: { id: string; username: s
       // Démontée, la modale rend le focus à « Signaler ».
       onClose()
     } catch (err) {
-      setError(userMessage(err, unsure(err) ? UNSURE : 'L\'action n\'a pas abouti.'))
+      setError(writeError(err))
     } finally {
       inflight.current = false
       setBusy(false)

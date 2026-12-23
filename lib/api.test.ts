@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { api, ApiError, apiOnce, idemKey, UNSURE, unsure, userMessage } from './api'
+import { api, ApiError, apiOnce, idemKey, NOT_DONE, UNSURE, unsure, userMessage, writeError } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -97,6 +97,15 @@ test('userMessage : un 5xx JSON de nos routes avec son code (BUSY, catalogue vid
   expect(userMessage(empty, 'repli')).toBe('Catalogue indisponible, réessaie dans un instant.')
   // La clé reste gardée (sans danger : le serveur a tout annulé, la relance refait la demande).
   expect(unsure(busy)).toBe(true)
+  // Une écriture le dit tel quel, jamais « elle a peut-être eu lieu ».
+  expect(writeError(busy)).toBe('Le site est très sollicité, réessaie dans un instant.')
+})
+
+test('writeError : sans verdict (réseau, 5xx sans code) → UNSURE ; un refus → son message, ou le repli', () => {
+  expect(writeError(new TypeError('Failed to fetch'))).toBe(UNSURE)
+  expect(writeError(new ApiError(504, null), 'repli')).toBe(UNSURE)
+  expect(writeError(new ApiError(404, {}))).toBe(NOT_DONE)
+  expect(writeError(new ApiError(404, {}), 'repli')).toBe('repli')
 })
 
 test('apiOnce : un 2xx au corps illisible (connexion coupée après les en-têtes) garde la clé, la relance la rejoue', async () => {

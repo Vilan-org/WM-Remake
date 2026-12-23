@@ -21,12 +21,13 @@ import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Modal } from '@/components/ui/Modal'
-import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { api, ApiError, apiOnce, UNSURE, unsure, userMessage, writeError } from '@/lib/api'
 import { afterChallenge, challengeFriend } from '@/lib/challenge'
 import { formatDateTime, formatInt } from '@/lib/format'
+import { useOnScreen } from '@/lib/on-screen'
 import { usePoll } from '@/lib/poll'
 import { BattleParams } from '@/lib/schemas'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId } from '@/lib/reads'
 
 const entry = navEntry('/battle')
 // Réponse perdue ou 5xx : l'action a pu avoir lieu ; relancée, elle garde sa clé (apiOnce) et le serveur rejoue sa réponse.
@@ -93,8 +94,7 @@ export function ArenaClient() {
   const head = useRef<HTMLHeadingElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLAnchorElement>(null)
-  // Page affichée : une revanche répondue après un départ n'y ramène pas (afterChallenge).
-  const onScreen = useRef(false)
+  const onScreen = useOnScreen()
   // Écran du dernier rendu (screenOf, ou 'answered') : celui auquel une issue inconnue s'attache, et le repère d'un écran changé.
   const shown = useRef<string | null>(null)
   // Cible posée par une action, « Continuer » ou « Réessayer », prise après le rendu de l'écran attendu (`view`, null : le premier écran
@@ -136,17 +136,13 @@ export function ArenaClient() {
       },
     )
   }
-  const readMe = () => createBrowserSupabase().auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null), () => setMe(null))
+  const readMe = () => ownId().then(setMe)
   const onShow = useEffectEvent(() => {
     if (bad) return
     void read()
   })
   useEffect(() => onShow(), [])
   useEffect(() => void readMe(), [])
-  useEffect(() => {
-    onScreen.current = true
-    return () => { onScreen.current = false }
-  }, [])
   const over = missing || (!!detail && !isOpen(detail.battle))
   // Arrêté pendant une action : un passage ferait jeter la relecture qui suit un refus (génération), et l'alerte perdrait son écran.
   usePoll(read, 3_000, !over && !busy)
@@ -260,10 +256,9 @@ export function ArenaClient() {
     setBusy(true)
     setError(null)
     try {
-      // onScreen lu après la réponse : une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
       afterChallenge(router, await challengeFriend(keys.current, friend.id), friend.username, onScreen.current)
     } catch (e) {
-      setError({ text: userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), at })
+      setError({ text: writeError(e), at })
     } finally {
       inflight.current = false
       setBusy(false)

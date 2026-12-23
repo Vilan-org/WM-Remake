@@ -21,13 +21,14 @@ import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { frameless } from '@/components/ui/panel'
 import { Tabs } from '@/components/ui/Tabs'
-import { api, ApiError, apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { ApiError, apiOnce, UNSURE, unsure, userMessage, writeError } from '@/lib/api'
 import { afterChallenge, challengeFriend, readBattleList } from '@/lib/challenge'
 import { serverNow } from '@/lib/clock'
 import { formatAgo, formatInt } from '@/lib/format'
-import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
+import { type Player } from '@/lib/friends'
+import { useOnScreen } from '@/lib/on-screen'
 import { usePoll } from '@/lib/poll'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { readFriends } from '@/lib/reads'
 
 const entry = navEntry('/battle')
 const TABS = [{ id: 'open', label: 'En cours' }, { id: 'closed', label: 'Terminées' }] as const
@@ -83,8 +84,7 @@ export function BattleClient() {
   const panel = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const pickTitle = useRef<HTMLHeadingElement>(null)
-  // Page affichée : Activity la cache sans la démonter ; une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
-  const onScreen = useRef(false)
+  const onScreen = useOnScreen()
   // Cibles du focus quand l'élément focalisé disparaît, armées par une lecture réussie, par « Réessayer » ou par l'ouverture du défi reçu,
   // consommées après le rendu seulement si le focus est perdu : rang du contrôle focalisé dans l'onglet (ou l'onglet), ami de la modale
   // (ou son titre).
@@ -148,31 +148,24 @@ export function BattleClient() {
   }
 
   // À chaque affichage et après chaque défi ; sans session, ou un 2xx illisible ou sans friendships : une lecture en échec.
-  const readFriends = () => {
+  const loadFriends = () => {
     const g = ++friendsGen.current
-    return Promise.all([
-      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
-      createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null),
-    ]).then(([r, uid]) => {
+    return readFriends().then(({ me: uid, friends: next }) => {
       if (g !== friendsGen.current) return
       // Une session illisible après coup ne fait pas oublier le joueur déjà connu.
       setMe((m) => uid ?? m ?? null)
-      if (!uid || !Array.isArray(r?.friendships)) return setFriendsFailed(true)
+      if (!next) return setFriendsFailed(true)
       capture(false)
-      setFriends(acceptedFriends(r.friendships, uid))
+      setFriends(next)
       setFriendsFailed(false)
     })
   }
 
   const onShow = useEffectEvent(() => {
     void readBattles()
-    void readFriends()
+    void loadFriends()
   })
-  useEffect(() => {
-    onScreen.current = true
-    onShow()
-    return () => { onScreen.current = false }
-  }, [])
+  useEffect(() => onShow(), [])
   usePoll(readBattles, 15_000)
 
   const shown = list && me ? { list, me } : null
@@ -228,7 +221,6 @@ export function BattleClient() {
     setBusy(true)
     setError(null)
     try {
-      // onScreen lu après la réponse : une réponse tardive n'emmène pas ailleurs un joueur parti entre-temps.
       const r = await challengeFriend(keys.current, f.id)
       afterChallenge(router, r, f.username, onScreen.current)
     } catch (e) {
@@ -244,7 +236,7 @@ export function BattleClient() {
       // Compteur Bataille relu après toute issue, refus et incertitude compris.
       void reload()
     }
-    void readFriends()
+    void loadFriends()
   }
 
   // « Accepter le défi » → l'arène (choix des cartes) ; « Refuser » → la modale fermée, la liste relue. Une clé par intention (apiOnce) ;
@@ -269,7 +261,7 @@ export function BattleClient() {
         return
       }
     } catch (e) {
-      setAnswerError({ text: userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'), unsure: unsure(e) })
+      setAnswerError({ text: writeError(e), unsure: unsure(e) })
     } finally {
       inflight.current = false
       setBusy(false)
@@ -297,14 +289,14 @@ export function BattleClient() {
     // Sans joueur connu, la partie reste en échec : la session est relue avec les amis, en chargement jusque-là (le focus attend la lecture).
     if (me === null) {
       setMe(undefined)
-      void readFriends()
+      void loadFriends()
     }
   }
 
   function retryFriends() {
     pickFocus.current = 'title'
     setFriendsFailed(false)
-    void readFriends()
+    void loadFriends()
   }
 
   const ready = (list || listFailed) && (friends || friendsFailed)

@@ -21,9 +21,9 @@ import { ReadError } from '@/components/ui/Section'
 import { Tabs } from '@/components/ui/Tabs'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
-import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
+import { type Player } from '@/lib/friends'
 import { usePoll } from '@/lib/poll'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId, readFriends } from '@/lib/reads'
 
 const entry = navEntry('/trades')
 const TABS = [{ id: 'received', label: 'Reçues' }, { id: 'sent', label: 'Envoyées' }, { id: 'history', label: 'Historique' }] as const
@@ -84,10 +84,8 @@ export function TradesClient() {
   // l'erreur ne s'affiche que sans liste. Un 2xx au corps illisible (api() rend null) ou sans `trades` est une lecture en échec.
   const read = () => {
     const g = ++gen.current
-    return Promise.all([api<{ trades: Trade[] } | null>('/api/trades'), createBrowserSupabase().auth.getSession()]).then(
-      ([r, { data: auth }]) => (Array.isArray(r?.trades) && auth.session ? { me: auth.session.user.id, trades: r.trades } : null),
-      () => null,
-    ).then((next) => {
+    return Promise.all([api<{ trades: Trade[] } | null>('/api/trades').catch(() => null), ownId()]).then(([r, me]) => {
+      const next = Array.isArray(r?.trades) && me ? { me, trades: r.trades } : null
       if (g !== gen.current) return
       // Armé sur une lecture réussie seulement : setData la rend toujours, donc l'effet le consomme. Un échec ne retire rien de focalisé (la
       // liste reste, ou la carte d'erreur revient) et, sans changement d'état, laisserait l'armement en place.
@@ -99,22 +97,19 @@ export function TradesClient() {
     })
   }
   // À chaque affichage ; sans session, ou un 2xx illisible ou sans friendships : une lecture en échec.
-  const readFriends = () => {
+  const loadFriends = () => {
     const g = ++friendsGen.current
-    return Promise.all([
-      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').catch(() => null),
-      createBrowserSupabase().auth.getSession().then(({ data: auth }) => auth.session?.user.id ?? null, () => null),
-    ]).then(([r, uid]) => {
+    return readFriends().then(({ friends: next }) => {
       if (g !== friendsGen.current) return
-      if (!uid || !Array.isArray(r?.friendships)) return setFriendsFailed(true)
+      if (!next) return setFriendsFailed(true)
       if (aside.current?.contains(document.activeElement)) friendsRefocus.current = true
-      setFriends(acceptedFriends(r.friendships, uid))
+      setFriends(next)
       setFriendsFailed(false)
     })
   }
   const onShow = useEffectEvent(() => {
     void read()
-    void readFriends()
+    void loadFriends()
   })
   useEffect(() => onShow(), [])
   usePoll(read, 20_000)
@@ -277,7 +272,7 @@ export function TradesClient() {
               </div>
             )
           ) : friendsFailed ? (
-            <ReadError onRetry={() => void readFriends()}>Tes amis n&apos;ont pas pu être chargés.</ReadError>
+            <ReadError onRetry={() => void loadFriends()}>Tes amis n&apos;ont pas pu être chargés.</ReadError>
           ) : (
             <Loading label="Chargement des amis" />
           )}

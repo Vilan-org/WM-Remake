@@ -53,6 +53,15 @@ export const hex = (): string => randomUUID().replaceAll('-', '')
 // Lecture en échec (règle 12 du M6c) : une erreur, puis un 2xx illisible.
 export const FAILS = [['500', { status: 500 }], ['200 illisible', { status: 200, body: 'x' }]] as const
 
+// Issue incertaine d'une écriture (lib/api.ts), lue avec une espace ordinaire : Playwright normalise les espaces des chaînes.
+export const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
+
+// Clavier seul : focus, puis Entrée.
+export async function press(target: Locator): Promise<void> {
+  await target.focus()
+  await target.press('Enter')
+}
+
 // Retour de l'onglet au premier plan : les relectures (boutique, cloche, lib/poll.ts) partent tout de suite.
 export const comeBack = (page: Page): Promise<boolean> => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 

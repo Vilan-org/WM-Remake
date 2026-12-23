@@ -1,7 +1,6 @@
 import type { Page, Request } from '@playwright/test'
-import { expect, FAILS, giveCopies, hydrated, expectTargets, noSideScroll, routeOnce, sql, test, toasts } from './fixtures'
+import { expect, expectTargets, FAILS, giveCopies, hydrated, noSideScroll, routeOnce, sql, test, toasts, UNSURE } from './fixtures'
 
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const CATEGORIES = ['Cartes et rareté', 'Collection', 'Combat', 'Échanges', 'Enchères']
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const checks = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/achievements/check'

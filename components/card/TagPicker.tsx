@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { ownId } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 export type Tag = { id: string; name: string; color: string | null }
@@ -21,8 +22,7 @@ const byName = (a: Tag, b: Tag) => a.name.localeCompare(b.name, 'fr')
 // POST rest/v1/tags {user_id, name, color: null} ; 23505 : créée entre-temps (autre onglet), on reprend celle-là. Aussi pour l'étiquette en masse.
 export async function createTag(name: string): Promise<Tag> {
   const sb = createBrowserSupabase()
-  const { data: auth } = await sb.auth.getSession()
-  const res = await sb.from('tags').insert({ user_id: auth.session?.user.id, name, color: null }).select('id,name,color').single()
+  const res = await sb.from('tags').insert({ user_id: await ownId(), name, color: null }).select('id,name,color').single()
   const row = res.error?.code === '23505' ? (await sb.from('tags').select('id,name,color').eq('name', name).single()).data : res.data
   if (!row) throw res.error
   return row as Tag

@@ -1,6 +1,6 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
-import { cookieFor, expect, giveCopies, imageCopy, makePlayer, makeStaff, expectTargets, sql, test } from './fixtures'
+import { cookieFor, expect, expectTargets, giveCopies, imageCopy, makePlayer, makeStaff, press as pressEnter, sql, test } from './fixtures'
 
 const REASON = 'Motif de la recette'
 const ready = (page: Page) => page.locator('main [data-ready]').filter({ visible: true }).waitFor()
@@ -10,8 +10,7 @@ const toastOf = (page: Page, text: string) => page.getByRole('status').filter({ 
 // Cible de 44 px (A11y) sur ce qu'on active, puis clavier seul : focus et Entrée.
 async function press(target: Locator) {
   await expectTargets(target)
-  await target.focus()
-  await target.press('Enter')
+  await pressEnter(target)
 }
 const openButton = (page: Page) => page.getByRole('button', { name: 'Ouvrir', exact: true })
 
@@ -46,6 +45,8 @@ test('parcours M6a : image signalée puis masquée, bannissement effectif malgr�
     await pp.getByRole('button', { name: title, exact: true }).click()
     const report = pp.getByRole('dialog', { name: title }).getByRole('button', { name: 'Signaler l\'image' })
     await expect(report).toHaveAttribute('aria-pressed', 'false')
+    // Actif une fois son état lu : un appui avant serait perdu.
+    await expect(report).toHaveAttribute('aria-disabled', 'false')
     await press(report)
     await expect(report).toHaveAttribute('aria-pressed', 'true')
 

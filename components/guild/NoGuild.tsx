@@ -12,7 +12,7 @@ import { GuildCrest } from '@/components/ui/GuildCrest'
 import { Loading } from '@/components/ui/Loading'
 import { split, stack } from '@/components/ui/panel'
 import { ReadError } from '@/components/ui/Section'
-import { apiOnce, UNSURE, unsure, userMessage } from '@/lib/api'
+import { apiOnce, writeError } from '@/lib/api'
 import { formatAgo, formatInt, ordinal } from '@/lib/format'
 import { BOARD_FAILED, EMPTY, GuildName, pts, rankClass, ROW, type Board } from './GuildBoard'
 import { isGuildState, keepOnly, membersLabel, type GuildInvite, type GuildState } from './types'
@@ -63,7 +63,7 @@ export function NoGuild({ invites, onState, onRead, board }: {
       else await onRead()
       after?.()
     } catch (e) {
-      onFail(unsure(e) ? UNSURE : userMessage(e, 'L\'action n\'a pas abouti.'))
+      onFail(writeError(e))
       void onRead()
     } finally {
       inflight.current = false

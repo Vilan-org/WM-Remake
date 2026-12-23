@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, sql, test, toasts } from './fixtures'
+import { cookieFor, expect, giveCopies, hydrated, imageCopy, makePlayer, press, sql, test, toasts } from './fixtures'
 
 // Sélecteurs repris de trade-journey.spec.ts, profile.spec.ts et dms.spec.ts.
 const section = (page: Page, title: string) =>
@@ -19,11 +19,7 @@ const cardOf = (copy: string, col: 'wikipedia_title' | 'image_url') =>
   sql(`select c.${col} from public.user_cards u join public.cards c on c.id = u.card_id where u.id = :'copy'`, { copy })
 const isMarkRead = (method: string, url: string) => method === 'PATCH' && new URL(url).pathname === '/rest/v1/chat_messages'
 
-// Clavier seul : focus, puis Entrée, ou tout sélectionner et saisir.
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
+// Clavier seul : tout sélectionner et saisir.
 async function typeIn(target: Locator, text: string) {
   await target.focus()
   await target.press('ControlOrMeta+A')

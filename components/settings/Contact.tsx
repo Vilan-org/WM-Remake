@@ -8,7 +8,7 @@ import { SECTIONS } from '@/components/settings/sections'
 import { line, lineIcon } from '@/components/ui/button'
 import { control, fieldHint, fieldLabel } from '@/components/ui/field'
 import { Section } from '@/components/ui/Section'
-import { apiOnce, unsure, UNSURE, userMessage } from '@/lib/api'
+import { apiOnce, writeError } from '@/lib/api'
 import type { z } from 'zod'
 import type { ContactSubject } from '@/lib/schemas'
 
@@ -44,7 +44,7 @@ export function Contact() {
       form.reset()
       setDone(SENT)
     } catch (err) {
-      setError(userMessage(err, unsure(err) ? UNSURE : FAILED))
+      setError(writeError(err, FAILED))
     }
     setPending(false)
   }

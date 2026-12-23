@@ -30,6 +30,7 @@ import { ReadError } from '@/components/ui/Section'
 import { api, ApiError } from '@/lib/api'
 import { formatAgo, formatW, wikibidous, youHave } from '@/lib/format'
 import { usePoll } from '@/lib/poll'
+import { ownId } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 const entry = navEntry('/trades')
@@ -113,7 +114,7 @@ export function TradeClient() {
   const onShow = useEffectEvent(() => void read())
   useEffect(() => onShow(), [])
   useEffect(() => {
-    void createBrowserSupabase().auth.getSession().then(({ data }) => setUid(data.session?.user.id ?? null))
+    void ownId().then(setUid)
   }, [])
   const pending = trade?.status === 'pending'
   usePoll(read, 20_000, pending)

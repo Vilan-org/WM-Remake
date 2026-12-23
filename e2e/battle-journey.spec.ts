@@ -1,7 +1,7 @@
-import type { BrowserContext, Locator, Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 import { forbiddenKeys, idCounts } from '../contract/leak.ts'
 import { formatInt } from '../lib/format.ts'
-import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, sql, test } from './fixtures'
+import { befriend, cookieFor, expect, giveCopies, hydrated, makePlayer, press, sql, test } from './fixtures'
 
 // Une réponse d'une adresse de bataille, gardée pour la mesure de fuite (C23) : la requête qui l'a demandée et le texte du corps.
 type Kept = { who: string; method: string; action: string | null; questionId: string | null; body: string }
@@ -21,11 +21,6 @@ const isBattle = (url: string) => new URL(url).pathname.startsWith('/api/battles
 const POLL = { timeout: 10_000 }
 const ATTACK = 'À toi d\'attaquer : choisis une carte.'
 
-// Clavier seul : focus, puis Entrée.
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
 // Choix des cartes : la case de chaque carte, au clavier (Espace).
 async function pickDeck(page: Page, titles: string[]) {
   for (const t of titles) {

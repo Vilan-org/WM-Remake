@@ -20,7 +20,7 @@ import { daysAgo, formatInt, formatShortDate, formatTime } from '@/lib/format'
 import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
 import { unreadStore } from '@/lib/notifications'
 import { byPresence } from '@/lib/presence'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId, readFriendships } from '@/lib/reads'
 
 const entry = navEntry('/dms')
 // Au téléphone, la page est bord à bord (M .dm-page) : le panneau perd son cadre.
@@ -77,14 +77,13 @@ export function DmsClient() {
   const onShow = useEffectEvent(() => void read(list !== null))
   useEffect(() => onShow(), [version])
   useEffect(() => {
-    void createBrowserSupabase().auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null), () => setMe(null))
+    void ownId().then(setMe)
   }, [])
   // Sans conversation ni fil : les amis à qui écrire, lus à chaque affichage de cet état.
   const empty = list?.length === 0 && !peerId && !failed
   const onEmpty = useEffectEvent(() => {
     const g = ++friendsGen.current
-    void api<{ friendships?: unknown } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null)
-      .then((next) => { if (g === friendsGen.current) setRows(next) })
+    void readFriendships().then((next) => { if (g === friendsGen.current) setRows(next) })
   })
   useEffect(() => { if (empty) onEmpty() }, [empty])
 

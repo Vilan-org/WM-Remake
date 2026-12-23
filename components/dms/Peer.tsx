@@ -11,6 +11,7 @@ import { api } from '@/lib/api'
 import { readBattleList } from '@/lib/challenge'
 import { otherSide, relationOf, RELATION_STATUS, type Friendship, type Player, type Relation as Tie } from '@/lib/friends'
 import type { Presence } from '@/lib/presence'
+import { readFriendships } from '@/lib/reads'
 
 // Lien avec le pair d'un fil privé, lu dans /api/friends (relationOf) : demande reçue (son amitié, pour Accepter et Refuser), envoyée,
 // aucun. Inconnu (undefined) tant qu'il n'est pas lu, en échec ; une amitié acceptée que le fil ne voit pas encore est tenue pour inconnue
@@ -52,9 +53,7 @@ export function usePeer(peer: string, me: string) {
   const read = () => {
     const g = ++gen.current
     return Promise.all([
-      api<{ friendships?: unknown } | null>('/api/friends').then((r) => {
-        return Array.isArray(r?.friendships) ? relationOf<Row>(r.friendships, peer, me) : undefined
-      }).catch(() => undefined),
+      readFriendships<Row>().then((rows) => (rows ? relationOf(rows, peer, me) : undefined)).catch(() => undefined),
       api<{ trades?: unknown } | null>('/api/trades').then((r) => (Array.isArray(r?.trades) ? tradePills(r.trades, peer, me) : [])).catch(() => []),
       readBattleList().then((r) => (Array.isArray(r?.battles) ? battlePills(r.battles, peer, me) : [])).catch(() => []),
     ]).then(([f, t, b]) => {
