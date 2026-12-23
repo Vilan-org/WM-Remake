@@ -53,7 +53,7 @@ export const proofs: readonly Ligne[] = [
   { cle: '§5.1 Taille d\'un paquet', statut: 'ok', preuves: [{ fichier: PAQUETS, texte: '"pack_size":5' }, { fichier: PAQUETS, texte: '(select count(*) from public.user_cards where user_id = u) = 5' }] },
   { cle: '§5.1 Régénération gratuite', statut: 'ok', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'p.packs_last_regen_at + interval \'600 seconds\'' }] },
   { cle: '§5.1 Régénération Pro/VIP', statut: 'inféré', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'now() + interval \'180 seconds\'' }], note: 'trois minutes selon plusieurs sources, aucune constante du serveur lue' },
-  { cle: '§5.1 Réserve maximale', statut: 'ok', preuves: [{ fichier: 'e2e/pulls.spec.ts', texte: '5 cartes, toutes les 10 minutes, réserve de 10, Pro du jour de 15' }] },
+  { cle: '§5.1 Réserve maximale', statut: 'ok', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'p.packs_remaining = 10 and p.packs_last_regen_at is null and wm.next_regen_at(p) is null' }] },
   { cle: '§5.1 Calcul', statut: 'ok', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'régénération de sync_profile_packs non écrite' }] },
   { cle: '§5.1 Premier paquet', statut: 'inféré', preuves: [{ fichier: 'supabase/tests/21_regen.test.sql', texte: 'packs_remaining = 10 and packs_last_regen_at is null' }], note: 'dix paquets au départ : vu seulement chez un clone' },
   { cle: '§5.1 Révélation', statut: 'inféré', preuves: [{ fichier: PAQUETS, texte: 'cartes non triées : ' }, { fichier: 'e2e/pulls.spec.ts', texte: 'une L déclenche la cinématique' }], note: 'meilleure carte en dernier ; paliers d\'animation recréés' },

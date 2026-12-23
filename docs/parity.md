@@ -4,7 +4,7 @@ Fichier généré par `node parity/matrix.ts` et vérifié en CI (`--check`) : n
 sont tenus dans `parity/proofs.ts` ; les routes viennent des specs de contrat. R : `docs/rea-recap.md`.
 
 Routes : 31 conformes à une forme observée · 59 inférées · 0 comparée à l'original
-Écarts admis : 100 (parity/allowed-diffs.ts)
+Écarts admis : 104 (parity/allowed-diffs.ts)
 
 - **ok** : l'élément est observé (« conf. » au recap) et un test le tient chez nous ; une route est jugée sur sa forme seule.
 - **inféré** : notre valeur ou notre écran, à confirmer par l'exploitant ; la preuve dit seulement ce que nous faisons.
@@ -159,7 +159,7 @@ Limite : une preuve est un texte présent dans le fichier cité. La matrice ne l
 | §5.1 Taille d'un paquet | ok | supabase/tests/22_packs.test.sql : `"pack_size":5`<br>supabase/tests/22_packs.test.sql : `(select count(*) from public.user_cards where user_id = u) = 5` |  |
 | §5.1 Régénération gratuite | ok | supabase/tests/21_regen.test.sql : `p.packs_last_regen_at + interval '600 seconds'` |  |
 | §5.1 Régénération Pro/VIP | inféré | supabase/tests/21_regen.test.sql : `now() + interval '180 seconds'` | trois minutes selon plusieurs sources, aucune constante du serveur lue |
-| §5.1 Réserve maximale | ok | e2e/pulls.spec.ts : `5 cartes, toutes les 10 minutes, réserve de 10, Pro du jour de 15` |  |
+| §5.1 Réserve maximale | ok | supabase/tests/21_regen.test.sql : `p.packs_remaining = 10 and p.packs_last_regen_at is null and wm.next_regen_at(p) is null` |  |
 | §5.1 Calcul | ok | supabase/tests/21_regen.test.sql : `régénération de sync_profile_packs non écrite` |  |
 | §5.1 Premier paquet | inféré | supabase/tests/21_regen.test.sql : `packs_remaining = 10 and packs_last_regen_at is null` | dix paquets au départ : vu seulement chez un clone |
 | §5.1 Révélation | inféré | supabase/tests/22_packs.test.sql : `cartes non triées : `<br>e2e/pulls.spec.ts : `une L déclenche la cinématique` | meilleure carte en dernier ; paliers d'animation recréés |
