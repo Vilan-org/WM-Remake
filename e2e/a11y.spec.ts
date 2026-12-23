@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { befriend, cookieFor, expect, giveCopies, imageCopy, makeGuild, makePlayer, makePrivate, makeStaff, noSideScroll, sql, test } from './fixtures'
+import { latestOtp } from '../contract/mail.ts'
+import {
+  befriend, cookieFor, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, makeStaff, noSideScroll, rewriteJson, routeOnce, signUp, sql,
+  test,
+} from './fixtures'
 import { stubPush } from './push-stub'
 
 type Known = { rule: string; selector: string }
@@ -96,6 +100,26 @@ for (const path of [...PUBLIC, '/page-introuvable']) {
     await noSideScroll(page)
   })
 }
+
+// Suites de la confirmation d'une adresse (Task 27b) : « Adresse confirmée » avec ses deux avis, puis le choix du mot de passe.
+test('axe après la confirmation d\'une adresse, à 360 px : « Adresse confirmée », puis /reset-password?confirmed', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const { email } = await signUp(page)
+  await rewriteJson<{ user: { user_metadata: { username: string } } }>(page, '**/auth/v1/verify', (b) => { b.user.user_metadata.username = longUsername() })
+  await page.route('**/api/settings/username', (r) => r.fulfill({ status: 409, json: { code: 'username_taken', error: 'Ce pseudo est déjà pris' } }))
+  await routeOnce(page, '**/auth/v1/user', (r) => r.abort(), (r) => r.request().method() === 'PUT')
+  await page.locator('#signup-otp-code').fill(await latestOtp(email))
+  await page.getByRole('button', { name: 'Valider le code' }).click()
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(2)
+  await expectNoSeriousViolations(page)
+  await noSideScroll(page)
+  await page.getByRole('link', { name: 'Choisir mon mot de passe' }).click()
+  await expect(page).toHaveURL('/reset-password?confirmed')
+  await page.reload() // la page quittée, gardée par Activity, a aussi un main
+  await expect(page.getByLabel('Nouveau mot de passe')).toBeVisible()
+  await expectNoSeriousViolations(page)
+  await noSideScroll(page)
+})
 
 for (const path of ['/admin', '/admin/audit']) {
   test(`axe ${path} (staff)`, async ({ page, context, baseURL }) => {

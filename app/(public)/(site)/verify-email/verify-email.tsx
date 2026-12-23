@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { AddressChip, AuthAlt } from '@/components/auth/AuthLayout'
 import { OtpForm } from '@/components/auth/OtpForm'
 import { link, line } from '@/components/ui/button'
-import { VERIFY_EMAIL_KEY } from '@/lib/auth'
+import { CHOOSE_PASSWORD, VERIFY_EMAIL_KEY } from '@/lib/auth'
 
 const noop = () => () => {}
 const TEXT = 'text-sm leading-normal text-[var(--color-foreground)]/70'
@@ -44,8 +44,8 @@ export function VerifyEmail() {
         mailButton
         onVerified={() => {
           sessionStorage.removeItem(VERIFY_EMAIL_KEY)
-          // Chargement complet (voir LoginForm) : un /pulls préchargé sans session rendrait /login depuis le cache du routeur.
-          window.location.replace('/pulls')
+          // Aucun mot de passe en mémoire ici : le joueur choisit le sien. Chargement complet (voir LoginForm).
+          window.location.replace(CHOOSE_PASSWORD)
         }}
       />
       <AuthAlt>

@@ -158,6 +158,32 @@ export function fresh(): Account {
   return { username: `e2e_${id}`, email: `e2e_${id}@test.local`, password: 'mot-de-passe-e2e' }
 }
 
+// Textes exacts des deux cases de l'inscription (R§2.1).
+export const AGE = 'Je confirme avoir au moins 18 ans et je comprends que les cartes proviennent de Wikipédia et peuvent inclure du contenu sensible.'
+export const TERMS = 'J\'accepte les Conditions d\'utilisation et les Règles de la communauté.'
+
+export async function fillSignup(page: Page, a: Account): Promise<Locator> {
+  await page.goto('/signup')
+  const form = page.locator('form#signup-form')
+  await form.locator('#username').fill(a.username)
+  await form.locator('#email').fill(a.email)
+  await form.locator('#password').fill(a.password)
+  return form
+}
+
+// Cases cochées et envoi, jusqu'à l'étape du code : le compte existe mais n'est pas confirmé.
+export async function submitSignup(form: Locator): Promise<void> {
+  await form.getByLabel(AGE, { exact: true }).check()
+  await form.getByLabel(TERMS, { exact: true }).check()
+  await form.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(form.page().locator('#signup-otp-code')).toBeVisible()
+}
+
+export async function signUp(page: Page, a: Account = fresh()): Promise<Account> {
+  await submitSignup(await fillSignup(page, a))
+  return a
+}
+
 export async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Adresse courriel').fill(email)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)

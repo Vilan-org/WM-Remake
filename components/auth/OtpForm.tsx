@@ -1,5 +1,6 @@
 'use client'
 
+import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import { Pencil, RotateCcw, Send } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { authErrorMessage } from '@/lib/auth'
@@ -10,12 +11,16 @@ import { Field, FormError } from './Field'
 import { Submit } from './Submit'
 import { useCaptcha } from './Turnstile'
 
+// Réponse perdue : la confirmation a peut-être eu lieu, et avec elle le mot de passe d'avant a été vidé (2520) ; le code est alors consommé.
+const VERIFY_UNSURE = 'La réponse s\'est perdue\u00a0: ton adresse est peut-être déjà confirmée. Réessaie\u202f; si le code est refusé, choisis un mot de passe par « Mot de passe oublié\u202f? », à la connexion.'
+
 // Code à 6 chiffres de la config Auth ; le champ en accepte 6 à 12 (R§2.1), en gros chiffres espacés (M .otp).
 // mailButton : « Renvoyer le courriel » de la vue « Vérifie ta boîte » (M inscription--verifier), le même renvoi que « Renvoyer le code ».
+// onVerified : l'adresse est confirmée et la session posée ; l'appelant enregistre ou fait choisir le mot de passe, le formulaire reste occupé.
 // onChangeEmail : « Changer d'adresse » de l'étape du code (retour à l'étape 1, M inscription--code).
 export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
   email: string
-  onVerified: () => void
+  onVerified: (user: User | null) => void
   mailButton?: boolean
   onChangeEmail?: () => void
 }) {
@@ -30,10 +35,10 @@ export function OtpForm({ email, onVerified, mailButton, onChangeEmail }: {
     const token = String(new FormData(e.currentTarget).get('otp'))
     setPending(true)
     setError(null)
-    const { error } = await createBrowserSupabase().auth.verifyOtp({ email, token, type: 'signup' })
-    if (!error) return onVerified()
+    const { data, error } = await createBrowserSupabase().auth.verifyOtp({ email, token, type: 'signup' })
+    if (!error) return onVerified(data.user)
     setPending(false)
-    setError(authErrorMessage(error))
+    setError(isAuthRetryableFetchError(error) ? VERIFY_UNSURE : authErrorMessage(error))
   }
 
   async function resend() {

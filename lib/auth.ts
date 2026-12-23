@@ -35,10 +35,17 @@ const BY_CODE = new Map([
 // sessionStorage et non l'URL (/verify-email?email=…) : l'adresse resterait dans les journaux de requêtes et l'historique.
 export const VERIFY_EMAIL_KEY = 'wm.verifyEmail'
 
+// Choix du mot de passe juste après la confirmation d'une adresse (2520 : elle vide celui posé avant elle), quand le formulaire ne le tient
+// pas (/verify-email) ou que son enregistrement n'a pas abouti. Le mot de passe, lui, n'est jamais dans l'adresse.
+export const CHOOSE_PASSWORD = '/reset-password?confirmed'
+
 export function authErrorMessage(err: { message?: string; code?: string } | null): string {
   if (err?.message && KNOWN.has(err.message)) return err.message
   return BY_CODE.get(err?.code ?? '') ?? 'Une erreur est survenue, réessaie.'
 }
+
+// Pseudo du compte et où le changer : une inscription déjà en attente pour l'adresse a pu en porter un autre que celui saisi (Task 27b).
+export const usernameNote = (username: unknown): string => `Ton pseudo est ${String(username)}\u00a0: tu peux le changer dans les paramètres.`
 
 // Vérification préalable (inscription, paramètres) : message de refus du pseudo (réservé, pris, invalide), ou null s'il est libre.
 export async function usernameProblem(u: string): Promise<string | null> {

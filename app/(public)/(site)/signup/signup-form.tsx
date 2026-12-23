@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowRight, Check } from 'lucide-react'
+import type { User } from '@supabase/supabase-js'
+import { ArrowRight, Check, MailCheck } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react'
 import { AddressChip, AuthAlt, AuthHead } from '@/components/auth/AuthLayout'
@@ -8,10 +9,11 @@ import { Field } from '@/components/auth/Field'
 import { OtpForm } from '@/components/auth/OtpForm'
 import { Submit } from '@/components/auth/Submit'
 import { useCaptcha } from '@/components/auth/Turnstile'
-import { link, linkAccent } from '@/components/ui/button'
+import { SECTIONS } from '@/components/settings/sections'
+import { line, link, linkAccent, playBlock } from '@/components/ui/button'
 import { Notice } from '@/components/ui/Notice'
 import { api, unsure, userMessage } from '@/lib/api'
-import { TERMS_VERSION, authErrorMessage, releaseKey, usernameProblem } from '@/lib/auth'
+import { CHOOSE_PASSWORD, TERMS_VERSION, authErrorMessage, releaseKey, usernameNote, usernameProblem } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // supabase-js envoie X-Supabase-Api-Version : GoTrue masque alors le refus du trigger sous ce message (500, sans code côté client).
@@ -22,6 +24,10 @@ const MASKED_TRIGGER = 'Database error saving new user'
 // reste vrai tant que GoTrue n'a pas fini, puis faux).
 const RELEASE_FAILED = 'Ton inscription en attente n\'a pas pu être annulée, réessaie.'
 const RELEASE_UNSURE = 'L\'annulation de ton inscription en attente n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. Réessaie, rien ne sera fait deux fois.'
+
+// Adresse confirmée, mais mot de passe du formulaire non enregistré (refusé, ou réponse perdue), ou pseudo saisi sans verdict du serveur.
+const PASSWORD_LEFT = 'L\'enregistrement de ton mot de passe n\'a pas été confirmé. Choisis-le maintenant\u00a0: sans lui, tu ne pourras pas te reconnecter.'
+const USERNAME_UNSURE = 'Le pseudo que tu as saisi n\'est peut-être pas celui de ton compte\u00a0: vérifie-le dans les paramètres.'
 
 // Case de 22 px, toute la ligne cliquable sur 44 px au moins (M .check).
 const checkbox = '-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-[13.5px] leading-[1.45] text-[var(--color-foreground)]/80 hover:bg-[var(--color-surface-light)]'
@@ -61,8 +67,11 @@ export function SignupForm() {
   const [usernameError, setUsernameError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » (changed) les rend au formulaire.
-  const [sent, setSent] = useState<{ username: string; email: string } | null>(null)
+  // Valeurs envoyées : l'étape du code les lit ; « Changer d'adresse » (changed) les rend au formulaire, sauf le mot de passe, gardé en
+  // mémoire seulement pour être enregistré une fois l'adresse confirmée.
+  const [sent, setSent] = useState<{ username: string; email: string; password: string } | null>(null)
+  // Ce qui reste à faire une fois l'adresse confirmée ; null : rien, ou pas encore confirmée.
+  const [left, setLeft] = useState<{ password: boolean; username: string | null } | null>(null)
   // Inscription en attente créée par ce formulaire (id GoTrue et clé, Task 27) : le prochain envoi la libère d'abord, pseudo compris.
   // null sans clé (hors contexte sécurisé) : le pseudo reste tenu par elle, l'avis demande d'en choisir un autre.
   const [held, setHeld] = useState<{ id: string; key: string } | null>(null)
@@ -73,12 +82,12 @@ export function SignupForm() {
   const emailField = useRef<HTMLInputElement>(null)
   const off = !captcha.token || pending || !!usernameError
 
-  // À chaque changement d'étape, le bouton qui l'a demandée disparaît : le focus va au titre de l'étape du code, au champ de l'adresse
-  // au retour (jamais sur body, règle 11).
+  // À chaque changement d'étape, le bouton qui l'a demandée disparaît : le focus va au titre de l'étape du code ou d'« Adresse confirmée »,
+  // au champ de l'adresse au retour (jamais sur body, règle 11).
   useEffect(() => {
     if (step === 2) h1.current?.focus()
     else if (changed) emailField.current?.focus()
-  }, [step, changed])
+  }, [step, changed, left])
 
   // Vérification préalable du pseudo ; la réponse d'une ancienne valeur est ignorée.
   function checkUsername(e: FocusEvent<HTMLInputElement>) {
@@ -125,7 +134,7 @@ export function SignupForm() {
       setPending(false)
       // Adresse déjà en attente (autre onglet, rechargement) : GoTrue rend ce compte-là, métadonnées comprises ; tenu si l'empreinte est la nôtre.
       setHeld(release && data.user?.user_metadata.release_hash === release.hash ? { id: data.user.id, key: release.key } : null)
-      setSent({ username, email: address })
+      setSent({ username, email: address, password })
       return setStep(2)
     }
     // Refus masqué du trigger : le consentement étant garanti par le formulaire, seul le pseudo peut en être la cause.
@@ -133,6 +142,20 @@ export function SignupForm() {
     setPending(false)
     if (problem) setUsernameError(problem)
     else setError(authErrorMessage(error))
+  }
+
+  // Adresse prouvée : seuls le mot de passe et le pseudo saisis ici valent. La confirmation a vidé tout mot de passe posé avant elle (2520) ;
+  // GoTrue a pu rendre une inscription déjà en attente pour l'adresse, avec un autre pseudo. Rien n'en est dit avant la confirmation.
+  async function verified(user: User | null) {
+    if (!sent) return
+    const { error } = await createBrowserSupabase().auth.updateUser({ password: sent.password })
+    const current: unknown = user?.user_metadata.username
+    const problem = current === sent.username ? null : await api<object | null>('/api/settings/username', { method: 'POST', body: JSON.stringify({ username: sent.username }) })
+      .then((r) => (r ? null : USERNAME_UNSURE), (err: unknown) =>
+        unsure(err) ? USERNAME_UNSURE : `${userMessage(err, 'Ce pseudo est refusé')}. ${usernameNote(current)}`)
+    // Chargement complet (voir LoginForm) : un /pulls préchargé sans session rendrait /login depuis le cache du routeur.
+    if (!error && !problem) return window.location.replace('/pulls')
+    setLeft({ password: !!error, username: problem })
   }
 
   const back = (
@@ -145,6 +168,25 @@ export function SignupForm() {
     </AuthAlt>
   )
 
+  if (left) {
+    return (
+      <>
+        <AuthHead title="Adresse confirmée" icon={MailCheck} h1={h1}>Ton compte est activé.</AuthHead>
+        {left.password && <Notice kind="sale">{PASSWORD_LEFT}</Notice>}
+        {left.username && <Notice kind="sale">{left.username}</Notice>}
+        {left.password ? (
+          <Link href={CHOOSE_PASSWORD} className={playBlock}>Choisir mon mot de passe</Link>
+        ) : (
+          <>
+            {/* Chargements complets, comme après toute connexion : aucune page gardée d'une autre session. */}
+            <a href="/pulls" className={playBlock}>Continuer</a>
+            <a href={`/settings#${SECTIONS.profile.id}`} className={line}>Changer de pseudo</a>
+          </>
+        )}
+      </>
+    )
+  }
+
   if (step === 2 && sent) {
     return (
       <>
@@ -153,10 +195,9 @@ export function SignupForm() {
           {'On a envoyé un code à l\'adresse ci-dessous. Saisis-le pour activer ton compte.'}
         </AuthHead>
         <AddressChip email={sent.email} />
-        {/* Chargement complet (voir LoginForm) : un /pulls préchargé sans session rendrait /login depuis le cache du routeur. */}
         <OtpForm
           email={sent.email}
-          onVerified={() => window.location.replace('/pulls')}
+          onVerified={verified}
           onChangeEmail={() => {
             setChanged(true)
             setStep(1)
