@@ -3,8 +3,8 @@ import { SUPABASE_URL } from '../contract/harness.ts'
 import { latestLink, latestOtp } from '../contract/mail.ts'
 import { pageTitle } from '../lib/brand.ts'
 import {
-  AGE, confirmedAs, cutPassword, enterCode, expect, fillSignup, fresh, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle,
-  signUp, sql, submitSignup, TERMS, test,
+  AGE, askLink, confirmedAs, cutPassword, enterCode, expect, fillSignup, fresh, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce,
+  settle, signUp, sql, submitSignup, TERMS, test,
 } from './fixtures'
 
 // Renvoi du code permis par GoTrue (une seconde au moins entre deux envois au banc).
@@ -19,15 +19,6 @@ async function reLogIn(page: Page, email: string, password: string, accepted: bo
   else await expect(page.getByRole('main').getByRole('alert')).toHaveText('Adresse courriel ou mot de passe incorrect.')
 }
 
-// Lien « Mot de passe oublié ? » demandé dans cette page pour un joueur de makePlayer, tel que le courriel le porte.
-async function askLink(page: Page, u: { uid: string }): Promise<string> {
-  const email = `${u.uid}@test.local`
-  await page.goto('/forgot-password')
-  await page.getByLabel('Adresse courriel').fill(email)
-  await page.getByRole('button', { name: 'Envoyer le lien' }).click()
-  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lien envoyé')
-  return latestLink(email)
-}
 const EXPIRED = '/reset-password?error=invalid'
 
 const UNSURE_NAME = 'Le pseudo que tu as saisi n\'est peut-être pas celui de ton compte\u00a0: vérifie-le dans les paramètres.'
@@ -503,6 +494,8 @@ test('mot de passe oublié → lien → nouveau mot de passe → connexion', asy
 test('mot de passe oublié : le lien s\'ouvre dans un autre navigateur', async ({ page, browser }) => {
   const u = makePlayer()
   const link = await askLink(page, u)
+  // Un aperçu du lien (HEAD) ne consomme pas le jeton.
+  await page.request.head(link)
   const other = await browser.newContext()
   try {
     const elsewhere = await other.newPage()
