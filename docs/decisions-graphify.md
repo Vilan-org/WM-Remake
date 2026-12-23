@@ -1351,6 +1351,37 @@ Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajou
 
 - **G16 du M5b revu (V7, Task 23, O7).** Les barres de progression des succès et la notification de déblocage, sautées au M5b (« aucune donnée lisible par le client », D-C16), sont construites : les maquettes validées les montrent et V7 accepte tout ajout des maquettes. Progression : `wm.achievements_progress` (2470), valeur de la métrique bornée au seuil, comme `wm.collection_progress` (2410), lue par `GET /api/achievements/progress`. Déblocage : `wm.achievements_check` (2470) écrit une notification `achievement_unlocked` par succès débloqué ; cloche seulement à la Task 23, puis en push sur demande depuis la Task 25 (`push_types` de 2490, famille « Succès ») — coût si faux : une notification de plus par succès dans la cloche, rien d'autre (aucune règle du jeu ne change).
 
+## Décisions du plan M7
+
+### M7 — kit de migration et parité (2026-12-23)
+
+Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`. Procédure : `migration/RUNBOOK.md`. Écarts admis : `parity/allowed-diffs.ts`.
+
+**Défauts appliqués, sans réponse de l'utilisateur à ce jour : il peut rouvrir chacun**
+
+- **1. Trois colonnes du M6c ajoutées à `public`** (`profiles.collection_seen_at`, `profiles.collection_seen_prev_at`, `battles.end_reason`) : gardées, seule exception à C1 — pourquoi : elles sont livrées, et l'empreinte ne lit que les colonnes d'origine — coût si faux : une migration, et deux fonctions à relire (suppression de compte, batailles).
+- **2. Victoires héritées** comptées dans « depuis toujours » et pour les succès, sans verser de wikibidous — pourquoi : sinon les défaites seules compteraient — coût si faux : `wm.user_stats.battles_won` à remettre à zéro, et les succès débloqués à retirer.
+- **3. Inscriptions fermées pendant la fenêtre** — pourquoi : un compte créé pendant le gel n'aurait pas de profil — coût si faux : quelques minutes sans inscription.
+- **4. Outils tiers** : on ne promet plus que rien ne change — pourquoi : l'hébergeur retire les anciennes clés, bascule ou non — coût si faux : une annonce de trop.
+- **5. Paiements en mode test** : les deux gardes du code restent (clé hors test refusée, événement réel ignoré) — pourquoi : le passage en réel a ses propres prérequis — coût si faux : aucun abonnement réel repris tant qu'elles restent.
+- **6. Passage unique sur les six pages publiques de l'original** : non fait — pourquoi : il part de l'ordinateur de l'utilisateur, avec son oui — coût si faux : le critère reste ouvert, la matrice affiche 0 route comparée.
+- **7. Exploitant non contacté** (accord, comptes de test, dump) — pourquoi : c'est à l'utilisateur de le faire — coût si faux : pages connectées et DUMP-S attendent.
+- **8. « Voir l'image » pour le staff et auteur de l'image d'avatar** : pas au M7 — pourquoi : aucun des deux ne bloque la bascule — coût si faux : l'auteur est une exigence de licence, à trancher avant toute ouverture publique.
+- **9. Titres des 39 succès déduits** : gardés, « inféré » dans la matrice — pourquoi : l'original n'en montre que douze — coût si faux : une mise à jour de données.
+
+**Choix du plan et rulings du contrôleur**
+
+- **Un seul exécuteur** : `migration/cutover.sh` sert à la répétition et au jour J — pourquoi : ce qui est répété est ce qui sera lancé — coût si faux : nul.
+- **Empreinte sans liste blanche** : `reconcile.sql` recompose la forme de l'original avant de hacher, et la comparaison exige l'égalité — pourquoi : une exception admise cacherait un vrai écart — coût si faux : un NO-GO à expliquer.
+- **`RESERVE` choisi sur preuve écrite** : aucun contrôle ne voit une erreur — coût si faux : de l'argent créé ou débité deux fois après un GO.
+- **Ordre de la bascule** : fumée, GO, dégel, jobs, puis domaine ; `wm` exposé à l'API après les migrations — pourquoi : personne n'arrive sur une base gelée, et un schéma exposé mais absent met l'API en erreur — coût si faux : une ligne du RUNBOOK à déplacer.
+- **Événements Stripe rejoués** : seulement ceux que l'ancienne app n'a pas reçus — pourquoi : `wm.stripe_events` ne connaît que les nôtres, un achat déjà crédité le serait deux fois — coût si faux : un achat à créditer à la main.
+- **Répétition dans son propre job de CI** (`migration`), et non un workflow de plus — pourquoi : `integration` approche de sa limite de temps — coût si faux : un démarrage de machine de plus.
+- **Une migration livrée ne se retouche pas** : la note sur `wm.rebuild_draw_pool` (`1200`) est dans `migration/backfill.sql` et `docs/suivi.md` — coût si faux : nul.
+- **Gabarit « mot de passe oublié »** à recoller après le déploiement (étape humaine 24 de `HANDOFF.md`) — pourquoi : l'app en ligne ne connaît pas encore `token_hash` — coût si faux : des liens morts entre les deux.
+- **Invitations de guilde** : délai d'une heure par inviteur et par joueur — pourquoi : c'est la règle demandée — coût si faux : une condition à changer.
+- **Clés JSON ajoutées par le M6c** déclarées dans `parity/allowed-diffs.ts` — pourquoi : chaque écart observable doit y être (D:696) — coût si faux : des entrées à retirer.
+
 ## Résultats des vérifications du M0
 
 - Vérifications M0 (2026-10-19) : Next 16.4.2 (`proxy` en runtime Node, `cacheComponents` actif, `'use cache: remote'` via une fonction auxiliaire dans les route handlers, `revalidateTag(tag, profile)` à deux arguments) ; Vercel Hobby : 1 règle de rate limit WAF par projet, `checkRateLimit` disponible mais consomme cette règle, Runtime Cache partagé par toute l'équipe et purges limitées à 50/s ; image `diegosouzapw/omniroute:3.8.51` active sur Docker Hub (tirage à confirmer en CI au M5) ; PostgREST v12.2.3 épinglé `9f71269e…7c` ; GRANT explicites et exposition de `wm` vérifiés à la Task 12 ; clés JWT asymétriques reportées au M1 ; TypeScript 5.9.3 builde, et TS 7 est pris en charge par `next build` via le `tsc` local (contrairement à la note du plan). Détail : `docs/verifications.md`.
