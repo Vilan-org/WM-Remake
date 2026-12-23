@@ -541,7 +541,8 @@ returns jsonb language sql security definer set search_path = '' as $$
 $$;
 
 -- Redéfinie de 2480 : même signature, même corps et même réponse qu'en 2480 (non encore déployée, livrée avec elle), plus
--- subscriptions.started_at, contact_messages (ses messages au staff) et rate_events (ses demandes comptées) : droit d'accès.
+-- subscriptions.started_at, contact_messages (ses messages au staff), rate_events (ses demandes comptées) et ses deux dates de visite de
+-- la Collection (2410) dans account : droit d'accès.
 create or replace function wm.account_export(p_uid uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -562,7 +563,8 @@ begin
   return jsonb_build_object(
     'format', 'export-compte', 'version', 1, 'generated_at', now(),
     'account', (select jsonb_build_object('id', p.id, 'email', v_email, 'username', p.username, 'bio', p.bio, 'avatar_url', p.avatar_url,
-        'is_public', p.is_public, 'created_at', p.created_at, 'last_seen_at', p.last_seen_at, 'is_pro', p.is_pro, 'is_vip', p.is_vip,
+        'is_public', p.is_public, 'created_at', p.created_at, 'last_seen_at', p.last_seen_at,
+        'collection_seen_at', p.collection_seen_at, 'collection_seen_prev_at', p.collection_seen_prev_at, 'is_pro', p.is_pro, 'is_vip', p.is_vip,
         'pack_cap', p.pack_cap, 'packs_remaining', p.packs_remaining, 'packs_last_regen_at', p.packs_last_regen_at,
         'wikibidous_balance', p.wikibidous_balance) from public.profiles p where p.id = p_uid),
     'state', (select to_jsonb(s) from wm.user_state s where s.user_id = p_uid),

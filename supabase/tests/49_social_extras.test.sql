@@ -208,7 +208,8 @@ end $$;
 -- guild_get : invitations (avatar de l'invitant, membres, rang de la semaine ou null) ; week_members : les cinq meilleurs de la semaine
 -- (points > 0) et sa propre ligne, même à 0 ; sans guilde, [].
 do $$ declare k uuid[] := array(select pg_temp.player('WmxK' || i) from generate_series(0, 6) i); z uuid := pg_temp.player('WmxInvite');
-  n uuid := pg_temp.player('WmxNeuve'); g uuid; h uuid; r jsonb; i int; begin
+  n uuid := pg_temp.player('WmxNeuve'); q uuid[] := array(select pg_temp.player('WmxQ' || i) from generate_series(0, 2) i);
+  g uuid; h uuid; r jsonb; i int; begin
   g := pg_temp.guild(k[1], k[2:7]);
   for i in 2 .. 7 loop
     perform wm.guild_score_add(k[i], 'wb', 10 * (i - 1), now());
@@ -223,6 +224,11 @@ do $$ declare k uuid[] := array(select pg_temp.player('WmxK' || i) from generate
     'rank', 1, 'wins', 0, 'wb', 60, 'points', 60, 'pro', false, 'guild', jsonb_build_object('id', g, 'name', 'Guilde WmxK0')), 'en tête : ' || r::text;
   assert r -> 4 ->> 'rank' = '5' and wm.guild_get(k[1]) -> 'week_members' -> 5 ->> 'rank' = '7', 'rangs';
   assert wm.guild_get(z) -> 'week_members' = '[]', 'sans guilde';
+  -- Un autre membre à 0 n'y est pas, même quand les cinq places ne sont pas prises.
+  perform pg_temp.guild(q[1], q[2:3]);
+  perform wm.guild_score_add(q[2], 'wb', 10, now());
+  r := wm.guild_get(q[1]) -> 'week_members';
+  assert (select jsonb_agg(e ->> 'username') from jsonb_array_elements(r) e) = '["WmxQ1", "WmxQ0"]', 'autre membre à 0 : ' || r::text;
   -- Invitations : la guilde de K (210 points cette semaine) et une neuve sans point.
   update public.profiles set avatar_url = 'https://upload.wikimedia.org/k0.jpg' where id = k[1];
   perform pg_temp.friends(k[1], z);

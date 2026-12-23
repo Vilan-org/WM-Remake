@@ -264,6 +264,16 @@ do $$ declare a uuid; b uuid; ca uuid[]; cb uuid[]; x uuid; i int; begin
       perform pg_temp.turn(x, b, a, cb[i], 0);
     end loop;
     assert (select status::text || ' ' || end_reason from public.battles where id = x) = 'completed ratio', 'ratio';
+    -- Abandon au 6ᵉ tour, cinq tours joués : forfeit, pas ratio.
+    x := pg_temp.active(a, b, ca, cb);
+    for i in 1 .. 3 loop
+      perform pg_temp.turn(x, a, b, ca[i], 0);
+      if i < 3 then
+        perform pg_temp.turn(x, b, a, cb[i], 0);
+      end if;
+    end loop;
+    perform wm.battle_action(b, x, 'forfeit');
+    assert (select status::text || ' ' || end_reason from public.battles where id = x) = 'completed forfeit', 'abandon au 6e tour';
     -- Abandon avant toute attaque (turnHistory vide), puis pendant un quiz.
     x := pg_temp.active(a, b, ca, cb);
     perform wm.battle_action(b, x, 'forfeit');

@@ -91,11 +91,12 @@ do $$ begin
   assert wm.quest_key('2026-03-05') = 'quest:2026-03-05', 'clé du jour';
 end $$;
 
--- Mini-catalogue : une C, une SR ; gratuit → C (les blocs qui veulent une SR changent les poids) ; brillantes impossibles (scope L).
+-- Mini-catalogue : une C, une SR, une UR ; gratuit → C (les blocs qui veulent une SR changent les poids) ; brillantes impossibles (scope L).
 do $$ begin
   insert into public.cards (wikipedia_title, wikipedia_url, rarity, atk, def, category) values
     ('Quête C', 'https://fr.wikipedia.org/wiki/Quete_C', 'C', 10, 20, 'Essai'),
-    ('Quête SR', 'https://fr.wikipedia.org/wiki/Quete_SR', 'SR', 30, 40, 'Essai');
+    ('Quête SR', 'https://fr.wikipedia.org/wiki/Quete_SR', 'SR', 30, 40, 'Essai'),
+    ('Quête UR', 'https://fr.wikipedia.org/wiki/Quete_UR', 'UR', 50, 60, 'Essai');
   perform wm.rebuild_draw_pool();
   update wm.config set value = '{"free":{"C":1},"pro":{"C":1}}' where key = 'draw_weights';
   update wm.config set value = '0' where key = 'open_min_interval_s';
@@ -118,7 +119,7 @@ end $$;
 
 -- Progression par ouverture : chaque paquet ouvert compte 1 (open_pack, et les trois autres ouvertures par draw_cards), jauge bornée à la
 -- cible ; une SR ou mieux tirée compte pour « Trouve une SR » (une seule suffit, deux dans un paquet ne dépassent pas la cible), une C non.
-do $$ declare u uuid := pg_temp.player('Quest1'); sp uuid; begin
+do $$ declare u uuid := pg_temp.player('Quest1'); v uuid := pg_temp.player('QuestUR'); sp uuid; begin
   perform wm.open_pack(u, 'Europe/Paris');
   assert pg_temp.prog(wm.quest_state(u, 'Europe/Paris')) = 'open:1 sr:0 win:0', pg_temp.prog(wm.quest_state(u, 'Europe/Paris'));
   insert into wm.grace_grants (user_id, size) values (u, 1);
@@ -132,6 +133,9 @@ do $$ declare u uuid := pg_temp.player('Quest1'); sp uuid; begin
   perform wm.open_pack(u, 'Europe/Paris');
   assert pg_temp.prog(wm.quest_state(u, 'Europe/Paris')) = 'open:3 sr:1 win:0', 'SR tirée';
   assert (select progress from wm.quest_progress where user_id = u and day = pg_temp.today() and quest_id = 'sr') = 1, 'cinq SR, cible 1';
+  update wm.config set value = '{"free":{"UR":1},"pro":{"UR":1}}' where key = 'draw_weights';
+  perform wm.open_pack(v, 'Europe/Paris');
+  assert pg_temp.prog(wm.quest_state(v, 'Europe/Paris')) = 'open:1 sr:1 win:0', 'mieux qu''une SR';
   update wm.config set value = '{"free":{"C":1},"pro":{"C":1}}' where key = 'draw_weights';
 end $$;
 
@@ -322,6 +326,7 @@ do $$ declare u uuid := pg_temp.player('QuestExp'); v uuid := pg_temp.player('Qu
   assert x #>> '{state,quest_tz}' = 'Europe/Paris', 'fuseau exporté';
   perform wm.account_delete(u, 'QuestExp');
   assert exists (select from wm.quest_progress where user_id = u), 'progression gardée';
+  assert pg_temp.err(format('select wm.quest_state(%L, %L)', u, 'Europe/Paris')) ->> 'code' = 'unauthorized', 'compte supprimé refusé';
   assert (select quest_tz from wm.user_state where user_id = u) is null, 'fuseau effacé';
   perform pg_temp.inv('après la suppression');
   begin

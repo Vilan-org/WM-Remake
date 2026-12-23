@@ -84,7 +84,7 @@ end $$;
 -- et ceux de ses ventes en cours) et ceux en vente ; rien sur les éléments de l'autre ; le reste de l'objet = trade_json. Lu maintenant.
 do $$ declare a uuid := pg_temp.player('MesEx1'); b uuid := pg_temp.player('MesEx2'); c uuid := pg_temp.player('MesEx3');
   x uuid := pg_temp.card('Mes ex X'); y uuid := pg_temp.card('Mes ex Y', 'C'); z uuid := pg_temp.card('Mes ex Z', 'PC');
-  kx uuid := pg_temp.copy(a, x, 2); t uuid; e uuid; da jsonb; db jsonb; j jsonb; begin
+  kx uuid := pg_temp.copy(a, x, 2); t uuid; e uuid; v uuid; da jsonb; db jsonb; j jsonb; begin
   perform pg_temp.copy(a, x, 1, true);
   -- Une copie de X au marché avant l'offre (le verrou d'échange refuserait la vente après) ; celle d'un autre joueur ne compte pas.
   perform wm.create_auction(a, pg_temp.copy(a, x), 10, 60);
@@ -105,6 +105,11 @@ do $$ declare a uuid := pg_temp.player('MesEx1'); b uuid := pg_temp.player('MesE
   -- Lu maintenant, pas figé à l'offre : une copie de plus.
   perform pg_temp.copy(a, x);
   assert wm.trade_detail(a, t) #> '{trade,items,0,my_count}' = '5', 'copie de plus';
+  -- Une vente retirée : l'exemplaire est revenu, il n'est plus en vente.
+  select id into strict v from public.auctions where seller_id = a;
+  perform wm.cancel_auction(a, v);
+  j := wm.trade_detail(a, t) #> '{trade,items,0}';
+  assert j -> 'my_count' = '5' and j -> 'my_on_sale' = '0', 'vente close : ' || j::text;
   -- Sans élément : la liste vide, l'objet = trade_json.
   insert into public.trades (initiator_id, recipient_id, expires_at) values (a, b, clock_timestamp() + interval '1 day') returning id into e;
   assert wm.trade_detail(b, e) = jsonb_build_object('trade', (select wm.trade_json(r) from public.trades r where id = e)), 'sans élément';

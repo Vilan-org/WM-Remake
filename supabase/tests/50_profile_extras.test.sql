@@ -231,6 +231,12 @@ do $$ declare u uuid := pg_temp.player('CtcO10'); s uuid := pg_temp.player('StfC
   d := wm.staff_dashboard(s);
   assert d -> 'contact_open' = '4' and d #> '{contact_messages,0}' = jsonb_build_object('id', m, 'subject', 'bug', 'body', 'Une carte ne s''ouvre pas.',
     'created_at', now() - interval '50 minutes', 'user_id', u, 'username', 'CtcO10', 'email', u || '@test.local'), 'file : ' || d::text;
+  -- Au-delà de 20 messages ouverts, les plus anciens d'abord : aucun n'attend sans fin derrière les nouveaux.
+  insert into wm.contact_messages (user_id, subject, body) select u, 'game', 'File longue' from generate_series(1, 20);
+  d := wm.staff_dashboard(s);
+  assert d -> 'contact_open' = '24' and jsonb_array_length(d -> 'contact_messages') = 20 and d #> '{contact_messages,0,id}' = to_jsonb(m),
+    'file longue : ' || (d -> 'contact_messages')::text;
+  delete from wm.contact_messages where body = 'File longue';
   assert pg_temp.err(format('select wm.admin_contact_done(%L, %L, ''Réponse envoyée'')', u, m)) ->> 'status' = '403', 'joueur refusé';
   assert pg_temp.err(format('select wm.admin_contact_done(%L, %L, ''x'')', s, m)) ->> 'status' = '400', 'motif trop court';
   assert wm.admin_contact_done(s, m, 'Réponse envoyée') = '{"ok": true}' and wm.admin_contact_done(s, m, 'Réponse envoyée') = '{"ok": true}',

@@ -42,13 +42,14 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select p.id = p_uid or (p.is_public and wm.guild_of(p_uid) = wm.guild_of(p.id)) or wm.are_friends(p_uid, p.id)
 $$;
 
--- G1 (M6a) : la pierre tombale garde sa ligne profiles ; la date du dernier passage du joueur est effacée avec ses autres données
+-- G1 (M6a) : la pierre tombale garde sa ligne profiles ; la date du dernier passage du joueur et ses deux dates de visite de la Collection
+-- (2410) sont effacées avec ses autres données
 -- (account_delete écrit la pierre tombale en dernier ; ensuite access_check refuse le joueur et access_seen n'écrit plus rien). Trigger,
 -- comme pack_log (2420).
 create or replace function wm.presence_forget()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  update public.profiles set last_seen_at = null where id = new.user_id;
+  update public.profiles set last_seen_at = null, collection_seen_at = null, collection_seen_prev_at = null where id = new.user_id;
   return null;
 end $$;
 
@@ -358,7 +359,8 @@ returns jsonb language sql security definer set search_path = '' as $$
     union all
     -- Présence gardée par une pierre tombale (2500). Requête à part, comme quest_tz (seuil JIT).
     select jsonb_build_object('check', 'deleted_account', 'user_id', d.user_id, 'problem', 'last_seen')
-    from wm.deleted_accounts d join public.profiles p on p.id = d.user_id where p.last_seen_at is not null
+    from wm.deleted_accounts d join public.profiles p on p.id = d.user_id
+    where coalesce(p.last_seen_at, p.collection_seen_at, p.collection_seen_prev_at) is not null
     union all
     -- Ligne stripe sans achat wb_2500 de même session et même joueur, ou d'un autre montant ; jointure sur le texte (pas de cast).
     select jsonb_build_object('check', 'stripe_purchase', 'ref', l.ref, 'user_id', l.user_id,

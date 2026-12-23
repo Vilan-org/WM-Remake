@@ -149,20 +149,28 @@ do $$ declare me uuid := pg_temp.id('MoiO8'); m jsonb := wm.guild_members(me) ->
   assert wm.guild_get(pg_temp.id('InconnuO8')) -> 'online_count' = '0', 'sans guilde : 0';
 end $$;
 
--- Suppression du compte (G1) : last_seen_at effacé par le trigger, préférence partie avec wm.user_prefs ; garde-fou de check_invariants
+-- Suppression du compte (G1) : last_seen_at et les deux dates de visite de la Collection (2410), rendus par l'export, effacés par le
+-- trigger, préférence partie avec wm.user_prefs ; garde-fou de check_invariants
 -- pour une présence gardée par la pierre tombale, effacée par 2500 rejouée (pierres tombales d'avant 2500) ; access_seen refuse ensuite le
 -- compte sans rien écrire.
-do $$ declare u uuid := pg_temp.id('InconnuO8'); x jsonb; begin
+do $$ declare u uuid := pg_temp.id('InconnuO8'); x jsonb; c text; begin
   perform wm.set_pref(u, 'hide_presence', true);
+  perform wm.collection_seen(u);
+  perform wm.collection_seen(u);
   x := wm.account_export(u);
   assert x #> '{account,last_seen_at}' = to_jsonb(now() - interval '1 minute') and (x #>> '{preferences,hide_presence}')::boolean, 'export';
+  assert (select to_jsonb(array[p.collection_seen_at, p.collection_seen_prev_at]) = jsonb_build_array(x #> '{account,collection_seen_at}',
+    x #> '{account,collection_seen_prev_at}') and p.collection_seen_prev_at is not null from public.profiles p where p.id = u), 'export, visites';
   perform wm.account_delete(u, 'InconnuO8');
-  assert (select last_seen_at from public.profiles where id = u) is null, 'effacée';
+  assert (select num_nulls(last_seen_at, collection_seen_at, collection_seen_prev_at) from public.profiles where id = u) = 3, 'effacées';
   perform pg_temp.inv('après la suppression');
   assert pg_temp.err(format('select wm.access_seen(%L)', u)) ->> 'status' = '401', 'supprimé : 401';
-  update public.profiles set last_seen_at = now() where id = u;
-  assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', u, 'problem', 'last_seen')),
-    wm.check_invariants()::text;
+  foreach c in array array['collection_seen_at', 'collection_seen_prev_at', 'last_seen_at'] loop
+    execute format('update public.profiles set last_seen_at = null, collection_seen_at = null, collection_seen_prev_at = null where id = %L', u);
+    execute format('update public.profiles set %I = now() where id = %L', c, u);
+    assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'deleted_account', 'user_id', u, 'problem', 'last_seen')),
+      c || ' : ' || wm.check_invariants()::text;
+  end loop;
 end $$;
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
