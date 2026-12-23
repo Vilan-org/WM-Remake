@@ -304,8 +304,7 @@ test('aparté « Avec X » : « Ami », ses deux derniers messages, « Message �
 
   const failed = `Tes derniers messages avec ${other.username} n'ont pas pu être chargés.`
   for (const [label, reply] of [
-    ['500', { status: 500 }],
-    ['200 illisible', { status: 200, body: 'x' }],
+    ...FAILS,
     ['200 sans tableau', { status: 200, contentType: 'application/json', body: '{"messages":"x"}' }],
   ] as const) {
     await routeOnce(page, `**/api/chat/${other.uid}`, (r) => r.fulfill(reply))
@@ -457,10 +456,10 @@ test('cloche : le lien d\'une trade_received réelle mène au détail', async ({
   await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Détail de l\'échange')
 })
 
-// Lien contre-offre ↔ offre d'origine (M echange--e2, --e9) : « Voir sa contre-offre » sous la phrase de fin du parent ; l'enfant le dit
+// Lien contre-offre ↔ offre d'origine (M echange--e2, --e9) : « Voir sa contre-offre » (« ta » : la mienne) sous la phrase de fin du parent ; l'enfant le dit
 // dans son sous-titre, le lien sur l'offre d'origine (« ton offre » quand l'ami répond à la mienne).
 const toOrigin = (page: Page) => page.locator('main').getByRole('link', { name: /^(ton offre|l'offre de .+)$/ })
-test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir sa contre-offre », l\'enfant revient par « l\'offre de X »', async ({ page, login }) => {
+test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir ta contre-offre », l\'enfant revient par « l\'offre de X »', async ({ page, login }) => {
   const { me, other, mine, theirs } = await friends(login)
   const parent = proposeTrade(other, me, [theirs[0], mine[0]])
   const child = proposeTrade(me, other, [mine[0], theirs[0]], { parent })
@@ -468,7 +467,7 @@ test('contre-offre : le parent « Contre-offre » mène à l\'enfant par « Voir
   await expect(status(page)).toHaveText('Contre-offre')
   await expect(actions(page)).toHaveCount(0)
   await expect(page.locator('main')).toContainText('Tu as répondu à cette offre par une contre-offre.')
-  const toChild = page.getByRole('link', { name: 'Voir sa contre-offre' })
+  const toChild = page.getByRole('link', { name: 'Voir ta contre-offre' })
   await expect(toChild).toHaveAttribute('href', `/trades/${child}`)
   await expect(page.getByRole('link', { name: 'Proposer un autre échange' })).toHaveCount(0)
   await expect(toOrigin(page)).toHaveCount(0)
@@ -830,7 +829,6 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   const copy = sql(`select id from wm.grant_copy(:'u', :'card', false)`, { u: other.uid, card })
   const id = proposeTrade(other, me, [copy, mine[0]], { iwb: 10_000 })
   await page.setViewportSize({ width: 360, height: 800 })
-  const fits = () => noSideScroll(page)
   const big = async (targets: ReturnType<Page['locator']>, n: number) => {
     await expect(targets).toHaveCount(n)
     for (const target of await targets.all()) {
@@ -841,13 +839,13 @@ test('360 px, initiateur au pseudo de 24 caractères et carte au titre long : au
   await open(page)
   await expect(offers(page)).toContainText(`De ${long.username}`)
   await expect(offers(page).locator(`span[title="${t}"]`)).toHaveText(`SR · ${t.slice(0, 20)}…`)
-  await fits()
+  await noSideScroll(page)
   // Onglets, bouton de l'offre et ses actions en ligne (Accepter, Refuser, Contre-offre, Message).
   await big(page.getByRole('tab').or(offerButton(page)).or(inline(offers(page))), 8)
 
   await open(page, `/trades/${id}`)
   await expect(page.locator('main')).toContainText(`De ${long.username} à ${me.username}`)
-  await fits()
+  await noSideScroll(page)
   await big(actions(page), 3)
   // Flèche à 0,7 × la largeur de la carte depuis son haut (comme au bureau), calée sur la grille et non sur les marges de la coquille.
   const scene = page.getByRole('region', { name: 'Contenu de l\'offre' })
@@ -926,7 +924,7 @@ test('composer au clavier : ses cartes puis les miennes (M) ; une case de chaque
   await expect(toasts(page)).toContainText(`Échange proposé à ${other.username}.`)
 })
 
-test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, inactif au-delà ; « Un de moins » → 2 ; une pile d\'un exemplaire sans pas à pas ; décochée → 0', async ({ page, login }) => {
+test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, inactif au-delà ; « Un de moins » → 2 ; tapé : 3, borné à la pile, vide → 1 ; une pile d\'un exemplaire sans pas à pas ; décochée → 0', async ({ page, login }) => {
   const { other, mine } = await friends(login, 2)
   sql(`update public.user_cards set count = 3 where id = :'c'`, { c: mine[0] })
   await open(page, `/trades/new?with=${other.uid}`)
@@ -942,13 +940,28 @@ test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, i
   await more.click()
   await more.click()
   await expect(heading).toHaveText('Tu offres (3/100)')
-  await expect(steps).toContainText('3 / 3')
+  const typed = steps.getByRole('textbox', { name: 'Exemplaires, 3 au plus' })
+  await expect(typed).toHaveValue('3')
   await expect(more).toHaveAttribute('aria-disabled', 'true')
   // Inactif : Playwright n'y clique pas (aria-disabled), le clavier si (il garde le focus).
   await expect(more).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(heading).toHaveText('Tu offres (3/100)')
   await less.click()
+  await expect(heading).toHaveText('Tu offres (2/100)')
+  // Au clavier, sans 59 clics pour 60 exemplaires : la saisie remplace la valeur, le compte suit chaque frappe, 45 est ramené à 3.
+  await typed.focus()
+  await page.keyboard.type('1')
+  await expect(heading).toHaveText('Tu offres (1/100)')
+  await page.keyboard.press('Backspace')
+  await expect(typed).toHaveValue('')
+  await page.keyboard.type('45')
+  await expect(heading).toHaveText('Tu offres (3/100)')
+  await expect(typed).toHaveValue('45')
+  await page.keyboard.press('Tab')
+  await expect(more).toBeFocused()
+  await expect(typed).toHaveValue('3')
+  await typed.fill('2')
   await expect(heading).toHaveText('Tu offres (2/100)')
   await give(page, mine[1]).check()
   await expect(qty(offerPanel(page), mine[1])).toHaveCount(0)

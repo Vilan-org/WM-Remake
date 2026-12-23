@@ -2,7 +2,7 @@
 
 import { ArrowRight, Check, Eye, Globe, Lock, Medal, Pencil, Plus, Sparkles, TrendingUp, Trophy, X } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { AchievementRow, useAchievements } from '@/components/achievements/achievements'
 import { Card, copyFace } from '@/components/card/Card'
 import type { OwnedItem } from '@/components/card/CardModal'
@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/shell/PageHeader'
 import { navEntry } from '@/components/shell/nav'
 import { useShop } from '@/components/shop/ShopProvider'
 import { Badge } from '@/components/ui/Badge'
-import { line, lineSm, link, playSm, quiet } from '@/components/ui/button'
+import { line, lineIcon, lineSm, link, playSm, quiet } from '@/components/ui/button'
 import { LOAD_FAILED } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { split } from '@/components/ui/panel'
@@ -26,7 +26,7 @@ import { ReadError, Section } from '@/components/ui/Section'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { formatInt, ordinal, profileHref } from '@/lib/format'
-import { ownRarityCounts, ownRow, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
+import { ownRarityCounts, ownRow, profileApi, profileStatsOf, readBoard, type PlayerBoard, type ProfileStats, type RarityCounts } from '@/lib/reads'
 import { isPro } from '@/lib/shop'
 
 const entry = navEntry('/profile')
@@ -40,7 +40,7 @@ const keep = <T,>(set: (f: (old: Read<T>) => Read<T>) => void) => (v: T | null) 
 
 // Compteurs du profil (wm.profile_get, O10) et cartes différentes par rareté : un 2xx illisible est un échec (règle 12).
 const readStats = (username: string): Promise<Stats | null> => Promise.all([
-  api<{ stats?: unknown } | null>(`/api${profileHref(username)}`).then((r) => profileStatsOf(r?.stats), () => null),
+  api<{ stats?: unknown } | null>(profileApi(username)).then((r) => profileStatsOf(r?.stats), () => null),
   ownRarityCounts(username),
 ]).then(([stats, counts]) => (stats && counts ? { stats, counts } : null))
 
@@ -79,13 +79,15 @@ export function ProfileEditor() {
   // Le classement que « Voir le classement » ouvre par défaut : victoires de la semaine.
   const readRank = () => readBoard('battles', 'week').then(keep(setRank))
   const readGuild = () => api<unknown>('/api/guilds').then((r) => (isGuildState(r) ? { guild: r.guild } : null), () => null).then(keep(setGuild))
-  // 2xx sans `showcase` lisible (api() rend null) : une lecture en échec.
+  // 2xx sans `showcase` lisible (api() rend null) : une lecture en échec. Rend la vitrine lue, null en échec, undefined si une lecture plus
+  // récente (ou la page quittée) l'a remplacée.
   const readSlots = () => {
     const g = w.bump('showcase')
     return api<Mine | null>('/api/showcase').then((r) => (Array.isArray(r?.showcase) ? r.showcase : null), () => null).then((s) => {
       if (g !== w.gen('showcase')) return
       if (s) w.forget('showcase')
       keep(setSlots)(s)
+      return s
     })
   }
   const onShow = useEffectEvent(() => {
@@ -95,6 +97,12 @@ export function ProfileEditor() {
     void readGuild()
   })
   useEffect(() => onShow(), [])
+  // Page quittée (Activity la garde) : « Ma vitrine » se ferme, et une ouverture qui attend sa relecture ne s'ouvre pas dans la page cachée.
+  const onHide = useEffectEvent(() => {
+    w.bump('showcase')
+    setDraft(null)
+  })
+  useLayoutEffect(() => () => onHide(), [])
   // Les statistiques suivent le pseudo lu (cartes par rareté de wm.profile_collection) ; relues à chaque affichage et sur « Réessayer ».
   const username = row ? row.username : null
   useEffect(() => {
@@ -112,16 +120,21 @@ export function ProfileEditor() {
   }
 
   // Le brouillon en clair : l'intention de l'enregistrement et l'état auquel s'attache son échec (il tombe au premier changement).
-  const shown = (draft || []).map((s) => `${s.position}:${s.user_card_id}`).join()
+  const keyOf = (d: ShowcaseItem[]) => d.map((s) => `${s.position}:${s.user_card_id}`).join()
+  const shown = keyOf(draft || [])
   const at = (position: number) => (draft || []).find((x) => x.position === position)
   const busy = !!w.busy.showcase
-  // Ouverte sur le premier emplacement libre (M : « Choisis un emplacement, puis la carte »).
-  const openPicker = () => {
+  // Ouverte sur le premier emplacement libre (M : « Choisis un emplacement, puis la carte »), une fois la vitrine relue : l'enregistrement
+  // la remplace entière, un brouillon parti d'une lecture ancienne effacerait une carte posée ailleurs ou garderait une carte partie.
+  const openPicker = () => w.guard('showcase', async () => {
+    const s = await readSlots()
+    if (s === null) toast('Ta vitrine n\'a pas pu être lue. Réessaie.')
+    if (!s) return
     // L'échec d'un enregistrement de la modale fermée ne la suit pas à la réouverture.
     w.fail('showcase', null)
-    setSel([0, 1, 2, 3].find((p) => !(slots || []).some((x) => x.position === p)) ?? 0)
-    setDraft(slots || [])
-  }
+    setSel([0, 1, 2, 3].find((p) => !s.some((x) => x.position === p)) ?? 0)
+    setDraft(s)
+  })
   // Une copie déjà posée ailleurs change d'emplacement (une copie, un emplacement : wm.showcase_set_all).
   const place = (c: OwnedItem) => setDraft((d) => d && [
     ...d.filter((x) => x.position !== sel && x.user_card_id !== c.id),
@@ -132,13 +145,26 @@ export function ProfileEditor() {
     setDraft((d) => d && d.filter((x) => x.position !== position))
     w.refocusTo(() => slotList.current?.querySelector<HTMLElement>(`[data-slot="${position}"] button`))
   }
-  // La vitrine entière en une écriture (POST) ; en échec, la modale reste avec son brouillon.
-  const save = (d: ShowcaseItem[]) => w.act('showcase', shown, async () => {
-    const r = await w.send<Mine>('showcase', `showcase:${shown}`, '/api/showcase',
-      { method: 'POST', body: JSON.stringify({ slots: d.map(({ position, user_card_id }) => ({ position, user_card_id })) }) }, (x) => Array.isArray(x.showcase))
-    setSlots(r.showcase)
-    setDraft(null)
-    toast('Vitrine mise à jour.')
+  // La vitrine entière en une écriture (POST) ; en échec, la modale reste avec son brouillon, sans les cartes que la vitrine relue a
+  // perdues entre-temps (échangées, vendues) : l'alerte les nomme, l'essai suivant passe.
+  const save = (d: ShowcaseItem[]) => w.guard('showcase', async () => {
+    w.fail('showcase', null)
+    try {
+      const r = await w.send<Mine>('showcase', `showcase:${shown}`, '/api/showcase',
+        { method: 'POST', body: JSON.stringify({ slots: d.map(({ position, user_card_id }) => ({ position, user_card_id })) }) }, (x) => Array.isArray(x.showcase))
+      setSlots(r.showcase)
+      setDraft(null)
+      toast('Vitrine mise à jour.')
+    } catch (e) {
+      const now = await readSlots()
+      const has = (list: ShowcaseItem[], x: ShowcaseItem) => list.some((y) => y.user_card_id === x.user_card_id)
+      const gone = now ? d.filter((x) => has(slots || [], x) && !has(now, x)) : []
+      const rest = d.filter((x) => !gone.includes(x))
+      setDraft((open) => open && rest)
+      w.fail('showcase', gone.length
+        ? `Plus dans ta vitrine\u00a0: ${gone.map((x) => x.user_card.card.wikipedia_title).join(', ')}. Vérifie, puis enregistre à nouveau.`
+        : (e as Error).message, keyOf(rest))
+    }
   })
   // Étiquette d'une copie posée dans la grille de la modale (M .vit-grid .tag) ; pleine sur l'emplacement choisi.
   const mark = (c: OwnedItem) => {
@@ -171,12 +197,12 @@ export function ProfileEditor() {
           {name && (
             // Icône seule au téléphone : « Modifier le profil » tient sur la même ligne (M n'a que lui).
             <Link href={profileHref(name)} className={lineSm}>
-              <Eye aria-hidden="true" className="size-[18px] shrink-0" />
+              <Eye aria-hidden="true" className={lineIcon} />
               <span className="max-md:sr-only">Voir comme les autres</span>
             </Link>
           )}
           <Link href={`/settings#${SECTIONS.profile.id}`} className={line}>
-            <Pencil aria-hidden="true" className="size-[18px] shrink-0" />
+            <Pencil aria-hidden="true" className={lineIcon} />
             Modifier le profil
           </Link>
         </div>
@@ -238,8 +264,8 @@ export function ProfileEditor() {
         ref={head}
         className={SHOWCASE_PANEL}
         action={slots && (
-          <button type="button" onClick={openPicker} className={line}>
-            <Pencil aria-hidden="true" className="size-[18px] shrink-0" />
+          <button type="button" aria-disabled={busy || undefined} onClick={() => void openPicker()} className={line}>
+            <Pencil aria-hidden="true" className={lineIcon} />
             Modifier la vitrine
           </button>
         )}

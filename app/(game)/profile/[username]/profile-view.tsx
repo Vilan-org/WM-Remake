@@ -307,7 +307,8 @@ export function ProfileView() {
                           Refuser
                         </button>
                       </div>
-                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami ${formatAgoIn(f.created_at)}.`}</p>
+                      {/* Un mois abrégé (« le 3 déc. ») porte déjà le point final. */}
+                      <p className={`${hint} wrap-anywhere`}>{`${p.username} t'a demandé en ami ${formatAgoIn(f.created_at)}.`.replace(/\.\.$/, '.')}</p>
                     </>
                   ) : (
                     <>

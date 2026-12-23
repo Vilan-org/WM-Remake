@@ -3,7 +3,7 @@ import type { Locator, Page, Request } from '@playwright/test'
 import { formatMonthYear, ordinal } from '../lib/format.ts'
 import {
   befriend, expect, expectTargets, FAILS, giveCopies, hydrated, imageCopy, longUsername, makeGuild, makePlayer, makePrivate, noSideScroll,
-  routeOnce, seenAgo, sql, test, titleOf, toasts,
+  routeOnce, seenAgo, settle, sql, test, titleOf, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, copies, vitrine et signalements suivent).
@@ -162,6 +162,10 @@ test('demande reçue hier : « Accepter sa demande », « Refuser » et « <pseu
   await open(page, other.username)
   await expect(actions(page, other)).toHaveText(['Accepter sa demande', 'Refuser'])
   await expect(hero(page, other).getByText(`${other.username} t'a demandé en ami hier.`, { exact: true })).toBeVisible()
+  // Un mois abrégé porte déjà le point final : jamais « déc.. ».
+  sql(`update public.friendships set created_at = '2025-12-03T12:00:00Z' where requester_id = :'o'`, { o: other.uid })
+  await open(page, other.username)
+  await expect(hero(page, other).getByText(`${other.username} t'a demandé en ami le 3 déc.`, { exact: true })).toBeVisible()
   const refuse = page.getByRole('button', { name: 'Refuser' })
   await refuse.focus()
   await page.keyboard.press('Enter')
@@ -971,6 +975,122 @@ test('« Ma vitrine » : enregistrement refusé → l\'alerte, la modale et son 
   await save(page).click()
   await expect(dialog).toHaveCount(0)
   expect(slots(me)).toBe(`0:${copy}`)
+})
+
+// L'enregistrement remplace la vitrine entière : la modale part de la vitrine relue à l'ouverture, jamais de celle de l'affichage.
+test('« Ma vitrine », page ouverte depuis un moment : carte exposée partie ailleurs et carte posée sur un autre appareil → la modale les suit, une carte de plus s\'enregistre, rien d\'autre n\'est effacé', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [gone, elsewhere] = giveCopies(me, 'C', 2)
+  const copy = imageCopy(me)
+  showcase(me, gone, 0)
+  await edit(page)
+  await expect(region(page, 'Vitrine (1/4)')).toBeVisible()
+  sql(`select wm.discard(:'uid', :'copy')`, { uid: me.uid, copy: gone })
+  showcase(me, elsewhere, 1)
+  const dialog = await openShowcase(page)
+  await expect(slotIn(page, 1)).toHaveAccessibleDescription('')
+  await expect(slotIn(page, 1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(slotIn(page, 2)).toHaveAccessibleDescription(titleOf(elsewhere))
+  await pick(page, copy).click()
+  await save(page).click()
+  await expect(dialog).toHaveCount(0)
+  expect(slots(me)).toBe(`0:${copy},1:${elsewhere}`)
+})
+
+test('« Ma vitrine », modale ouverte : une carte exposée part ailleurs → refus, l\'alerte la nomme et son emplacement se vide, le choix reste, le second essai passe', async ({ page, login }) => {
+  const me = await viewer(login)
+  const [gone] = giveCopies(me, 'C')
+  const copy = imageCopy(me)
+  showcase(me, gone, 0)
+  const title = titleOf(gone)
+  await edit(page)
+  const dialog = await openShowcase(page)
+  await pick(page, copy).click()
+  sql(`select wm.discard(:'uid', :'copy')`, { uid: me.uid, copy: gone })
+  await save(page).click()
+  await expect(dialog.getByRole('alert')).toHaveText(`Plus dans ta vitrine : ${title}. Vérifie, puis enregistre à nouveau.`)
+  await expect(slotIn(page, 1)).toHaveAccessibleDescription('')
+  await expect(slotIn(page, 2)).toHaveAccessibleDescription(titleOf(copy))
+  await expect(save(page)).toBeFocused()
+  expect(slots(me)).toBe('')
+  await save(page).click()
+  await expect(dialog).toHaveCount(0)
+  expect(slots(me)).toBe(`1:${copy}`)
+})
+
+test('« Ma vitrine », réponse perdue après l\'écriture : l\'issue incertaine, puis « Annuler » laisse la page sur la vitrine enregistrée', async ({ page, login }) => {
+  const me = await viewer(login)
+  const copy = imageCopy(me)
+  await edit(page)
+  const dialog = await openShowcase(page)
+  await pick(page, copy).click()
+  await routeOnce(page, '**/api/showcase', async (r) => {
+    await r.fetch()
+    await r.fulfill({ status: 500 })
+  }, (r) => r.request().method() === 'POST')
+  await save(page).click()
+  await expect(dialog.getByRole('alert')).toHaveText(UNSURE)
+  expect(slots(me)).toBe(`0:${copy}`)
+  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click()
+  await expect(region(page, 'Vitrine (1/4)')).toBeVisible()
+})
+
+const readsShowcase = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/showcase'
+for (const [label, reply] of FAILS) {
+  test(`« Modifier la vitrine », relecture en échec (${label}) : le toast, pas de modale, la vitrine affichée et le focus restent ; un second clic ouvre`, async ({ page, login }) => {
+    const me = await viewer(login)
+    showcase(me, imageCopy(me))
+    await edit(page)
+    await routeOnce(page, '**/api/showcase', (r) => r.fulfill(reply), (r) => readsShowcase(r.request()))
+    await modify(page).focus()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toContainText('Ta vitrine n\'a pas pu être lue. Réessaie.')
+    await expect(myShowcase(page)).toHaveCount(0)
+    await expect(region(page, 'Vitrine (1/4)')).toBeVisible()
+    await expect(modify(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(myShowcase(page)).toBeVisible()
+  })
+}
+
+test('« Ma vitrine » et Activity : page quittée pendant la relecture, ou modale ouverte → au retour, aucune modale, la vitrine relue', async ({ page, login }) => {
+  await viewer(login)
+  await page.goto('/collection')
+  const nav = page.locator('nav a[href="/profile"]').first()
+  await hydrated(nav)
+  await nav.click()
+  await page.locator('main [data-ready]').filter({ visible: true }).waitFor()
+  await openShowcase(page)
+  const back = async () => {
+    await page.goBack()
+    await expect(page).toHaveURL('/collection')
+    const read = page.waitForResponse((r) => readsShowcase(r.request()))
+    await page.goForward()
+    await expect(page).toHaveURL('/profile')
+    await (await read).finished()
+    await expect(modify(page)).toBeVisible()
+    await expect(myShowcase(page)).toHaveCount(0)
+  }
+  await back()
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await routeOnce(page, '**/api/showcase', async (r) => {
+    await held
+    await r.continue()
+  }, (r) => readsShowcase(r.request()))
+  await modify(page).click()
+  await expect(modify(page)).toHaveAttribute('aria-disabled', 'true')
+  await page.goBack()
+  await expect(page).toHaveURL('/collection')
+  const late = page.waitForResponse((r) => readsShowcase(r.request()))
+  release()
+  await (await late).finished()
+  await settle(page)
+  await page.goForward()
+  await expect(page).toHaveURL('/profile')
+  await expect(modify(page)).toBeVisible()
+  await settle(page)
+  await expect(myShowcase(page)).toHaveCount(0)
 })
 
 test('« Ma vitrine » : 50 copies par page, « Charger la suite », « Filtrer mes cartes » sur Entrée, sans placeholder ; « Fermer la vitrine » rend le focus', async ({ page, login }) => {

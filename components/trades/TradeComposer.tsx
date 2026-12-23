@@ -15,7 +15,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { BackLink } from '@/components/ui/BackLink'
 import { ghost, iconBtn, link, playAgain } from '@/components/ui/button'
 import { Empty, EmptyIcon } from '@/components/ui/Empty'
-import { fieldBox, fieldHint, fieldInput, fieldLabel, wUnit } from '@/components/ui/field'
+import { controlFrame, fieldBox, fieldHint, fieldInput, fieldLabel, wUnit } from '@/components/ui/field'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LOAD_FAILED, LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
@@ -67,6 +67,29 @@ const readWishedAmong = (owner: string, me: string) =>
 const sideOf = (q: string, r: Collection): Side => ({ q, page: 0, items: r.collection, total: r.total, pending: r.pendingTradeCardIds })
 // « 1 carte + 20 W », « rien » (M .recap-c).
 const what = (n: number, w: number) => [n ? cartes(n) : '', w ? formatW(w) : ''].filter(Boolean).join(' + ') || 'rien'
+
+// Exemplaires d'une pile, tapés : la saisie reste telle quelle jusqu'à la sortie du champ (vidé : 1), le choix est déjà borné à [1, max].
+function Quantity({ n, max, off, onSet }: { n: number; max: number; off: boolean; onSet: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const clamp = (t: string) => Math.min(Math.max(Number(t), 1), max)
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={`Exemplaires, ${formatInt(max)} au plus`}
+      value={text !== null && clamp(text) === n ? text : n}
+      readOnly={off}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const digits = e.target.value.replace(/\D/g, '')
+        setText(digits)
+        onSet(clamp(digits))
+      }}
+      onBlur={() => setText(null)}
+      className={`${controlFrame} size-11 px-1 text-center text-[13px] font-bold tabular-nums`}
+    />
+  )
+}
 
 // /trades/new[?with=<ami>[&parent=<échange>]] (M4-15, P18 ; M6c : M echange?etat=proposer). La composition est remontée pour un autre ami
 // ou un autre parent (ses choix repartent de zéro, comme la maquette qui recharge la page) ; l'en-tête (retour, titre, aide, liste des
@@ -462,13 +485,13 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
                       onToggle={() => setQty(w, c.id, n ? 0 : 1)}
                     />
                   </div>
-                  {/* Plusieurs exemplaires d'une pile cochée : le pas à pas (la maquette n'en prend qu'un). */}
+                  {/* Plusieurs exemplaires d'une pile cochée : le pas à pas et la saisie (la maquette n'en prend qu'un) ; le total est sur la carte. */}
                   {n > 0 && c.count > 1 && (
-                    <div role="group" aria-label={`Quantité de ${face.wikipedia_title}`} className="flex items-center justify-center gap-1">
+                    <div role="group" aria-label={`Quantité de ${face.wikipedia_title}`} className="flex items-center justify-center">
                       <button type="button" aria-label="Un de moins" aria-disabled={n <= 1 || sending || undefined} onClick={() => { if (n > 1) setQty(w, c.id, n - 1) }} className={`${iconBtn} aria-disabled:opacity-50`}>
                         <Minus className="size-4" />
                       </button>
-                      <output className="min-w-10 text-center text-[13px] font-bold tabular-nums">{`${formatInt(n)} / ${formatInt(c.count)}`}</output>
+                      <Quantity n={n} max={c.count} off={sending} onSet={(v) => setQty(w, c.id, v)} />
                       <button type="button" aria-label="Un de plus" aria-disabled={n >= c.count || sending || undefined} onClick={() => { if (n < c.count) setQty(w, c.id, n + 1) }} className={`${iconBtn} aria-disabled:opacity-50`}>
                         <Plus className="size-4" />
                       </button>

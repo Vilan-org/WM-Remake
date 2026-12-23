@@ -19,7 +19,7 @@ import { useTradeAction } from '@/components/trades/useTradeAction'
 import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
 import { BackLink } from '@/components/ui/BackLink'
-import { dangerLine, line, link, linkAccent, play, quiet } from '@/components/ui/button'
+import { dangerLine, line, lineIcon, link, linkAccent, play, quiet } from '@/components/ui/button'
 import { Countdown } from '@/components/ui/Countdown'
 import { HelpDialog } from '@/components/ui/HelpDialog'
 import { LoadError } from '@/components/ui/LoadError'
@@ -269,7 +269,7 @@ export function TradeClient() {
                       {trade.counter_trade_id ? (
                         <Link href={`/trades/${trade.counter_trade_id}`} className={`${line} max-md:col-span-2`}>
                           <ArrowRightLeft aria-hidden="true" className="size-[18px]" />
-                          Voir sa contre-offre
+                          {uid === trade.recipient_id ? 'Voir ta contre-offre' : 'Voir sa contre-offre'}
                         </Link>
                       ) : (
                         <Link href={`/trades/new?with=${peer.id}`} className={`${line} max-md:col-span-2`}>
@@ -327,7 +327,7 @@ export function TradeClient() {
                   </Link>
                 ) : (
                   <Link href={`/dms?with=${peer.id}`} className={`${line} w-full wrap-anywhere`}>
-                    <MessageCircle aria-hidden="true" className="size-[18px] shrink-0" />
+                    <MessageCircle aria-hidden="true" className={lineIcon} />
                     {`Message à ${peer.username}`}
                   </Link>
                 )}

@@ -10,7 +10,7 @@ import type { ProfileView } from '@/components/profile/types'
 import { useSectionWrites } from '@/components/profile/useSectionWrites'
 import { SECTIONS } from '@/components/settings/sections'
 import { Avatar } from '@/components/ui/Avatar'
-import { line, link, quiet } from '@/components/ui/button'
+import { line, lineIcon, link, quiet } from '@/components/ui/button'
 import { control, fieldHint, fieldLabel } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
 import { ReadError, Section } from '@/components/ui/Section'
@@ -18,7 +18,7 @@ import { toast } from '@/components/ui/toast'
 import { api, ApiError, userMessage } from '@/lib/api'
 import { usernameProblem } from '@/lib/auth'
 import { formatInt, profileHref } from '@/lib/format'
-import { ownRow } from '@/lib/reads'
+import { ownRow, profileApi } from '@/lib/reads'
 import { ok, save } from './form'
 
 // Sa ligne profiles, lue en direct sous RLS (ownRow, comme le héros de /profile).
@@ -67,7 +67,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
   const shown = (p: Part) => (row ? String(row[FIELD[p]]) : '')
   // username lu en clair dans sa ligne : encodé dans l'URL de l'API (pseudo hérité).
   const patch = (p: Part, intent: string, body: object) =>
-    w.send<ProfileView>(p, intent, `/api${profileHref((row as Row).username)}`, { method: 'PATCH', body: JSON.stringify(body) },
+    w.send<ProfileView>(p, intent, profileApi((row as Row).username), { method: 'PATCH', body: JSON.stringify(body) },
       (r) => !!r.profile)
   const apply = (p: Part, r: ProfileView) => setRow((old) => old && { ...old, [FIELD[p]]: r.profile[FIELD[p]] ?? null })
 
@@ -133,7 +133,7 @@ export function ProfileSection({ onName }: { onName: (username: string) => void 
             <div className="flex flex-wrap gap-2 max-md:col-span-2">
               <button ref={changeAvatar} type="button" aria-haspopup="dialog" aria-disabled={w.busy.avatar || undefined}
                 onClick={() => { if (!w.busy.avatar) setPicking(true) }} className={line}>
-                <ImageIcon aria-hidden="true" className="size-[18px] shrink-0" />
+                <ImageIcon aria-hidden="true" className={lineIcon} />
                 Changer l&apos;avatar
               </button>
               {row.avatar_url && (
