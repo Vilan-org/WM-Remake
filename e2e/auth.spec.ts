@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { latestLink, latestOtp } from '../contract/mail.ts'
 import { pageTitle } from '../lib/brand.ts'
-import { type Account, expect, fresh, logIn, makePlayer, sql, test } from './fixtures'
+import { type Account, expect, fresh, logIn, makePlayer, routeOnce, sql, test } from './fixtures'
 
 // Textes exacts des deux cases (R§2.1).
 const AGE = 'Je confirme avoir au moins 18 ans et je comprends que les cartes proviennent de Wikipédia et peuvent inclure du contenu sensible.'
@@ -150,6 +150,51 @@ test('« Changer d\'adresse » : l\'inscription en attente libérée, le même p
     join wm.deleted_accounts d on d.user_id = u.id where u.id = :'old'`, { old })).toBe('t t')
   expect(sql(`select u.email from auth.users u join public.profiles p on p.id = u.id where p.username = :'u'`, { u: a.username })).toBe(email)
   await enterCode(page, await latestOtp(email))
+})
+
+// Libération en échec (correction 1 de la Task 27) : rien n'est inscrit tant qu'elle n'a pas abouti, l'issue incertaine est dite ; la relance passe.
+test('« Changer d\'adresse » : libération incertaine ou sans suppression GoTrue → dite, aucune inscription ; la relance aboutit', async ({ page }) => {
+  const a = await signUp(page)
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  const signups: string[] = []
+  page.on('request', (r) => r.url().includes('/auth/v1/signup') && signups.push(r.url()))
+  const form = page.locator('form#signup-form')
+  const email = `n${a.email}`
+  await form.locator('#email').fill(email)
+  await form.locator('#password').fill(a.password)
+  await form.getByLabel(AGE, { exact: true }).check()
+  await form.getByLabel(TERMS, { exact: true }).check()
+  const send = form.getByRole('button', { name: 'Créer mon compte' })
+  await routeOnce(page, '**/api/signup/release', (r) => r.fulfill({ status: 500, body: '' }))
+  await send.click()
+  await expect(form.getByRole('alert')).toHaveText('L\'annulation de ton inscription en attente n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. Réessaie, rien ne sera fait deux fois.')
+  // Pseudo libre mais ancien compte GoTrue vivant : la même adresse le ferait rendre par GoTrue, l'envoi s'arrête.
+  await routeOnce(page, '**/api/signup/release', (r) => r.fulfill({ json: { released: true, auth_pending: true } }))
+  await send.click()
+  await expect(form.getByRole('alert')).toHaveText('Ton inscription en attente n\'a pas pu être annulée, réessaie.')
+  expect(signups).toEqual([])
+  expect(sql(`select count(*) from auth.users where email = :'e'`, { e: email })).toBe('0')
+  await send.click()
+  await expect(page.locator('#signup-otp-code')).toBeVisible()
+  await expect(page.getByRole('main')).toContainText(email)
+  expect(sql(`select p.username from auth.users u join public.profiles p on p.id = u.id where u.email = :'e'`, { e: email })).toBe(a.username)
+})
+
+// GoTrue rend le compte déjà en attente pour l'adresse (rechargement, autre onglet), métadonnées comprises : son empreinte n'est pas celle de ce
+// formulaire, qui ne le tient donc pas (correction 1 de la Task 27) ; « Changer d'adresse » garde alors l'avis, sans pseudo.
+test('inscription d\'une adresse déjà en attente : l\'ancien compte rendu par GoTrue n\'est pas tenu par le formulaire', async ({ page }) => {
+  const a = await signUp(page)
+  // Renvoi du code permis par GoTrue (une seconde au moins entre deux envois au banc).
+  sql(`update auth.users set confirmation_sent_at = now() - interval '1 minute' where email = :'e'`, { e: a.email })
+  const form = await fillSignup(page, { ...fresh(), email: a.email })
+  await form.getByLabel(AGE, { exact: true }).check()
+  await form.getByLabel(TERMS, { exact: true }).check()
+  await form.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(page.locator('#signup-otp-code')).toBeVisible()
+  expect(sql(`select p.username from auth.users u join public.profiles p on p.id = u.id where u.email = :'e'`, { e: a.email })).toBe(a.username)
+  await page.getByRole('button', { name: 'Changer d\'adresse' }).click()
+  await expect(page.getByText(/^Ton pseudo reste réservé/)).toBeVisible()
+  await expect(form.locator('#username')).toHaveValue('')
 })
 
 test('connexion : œil « Afficher le mot de passe », champs signalés quand l\'accès est refusé', async ({ page }) => {

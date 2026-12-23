@@ -139,8 +139,10 @@ export const signupRelease: RouteSpec = {
         const taken = await gotrue(supabaseUrl, '/signup', signupBody(username))
         assert.match(await taken.text(), /Ce pseudo est déjà pris/)
         await ok(await release(key), Released)
-        assert.equal(psql(databaseUrl, `select format('%s %s %s', u.deleted_at is not null, u.email = :'email', d.auth_done_at is not null)
-          from auth.users u join wm.deleted_accounts d on d.user_id = u.id where u.id = :'id'`, { id, email }), 't f t')
+        // Métadonnées vidées par la suppression douce (G1) : ni l'empreinte release_hash ni le pseudo d'origine ne restent.
+        assert.equal(psql(databaseUrl, `select format('%s %s %s %s', u.deleted_at is not null, u.email = :'email', d.auth_done_at is not null,
+          coalesce(u.raw_user_meta_data, '{}') = '{}') from auth.users u join wm.deleted_accounts d on d.user_id = u.id where u.id = :'id'`,
+        { id, email }), 't f t t')
         // Le pseudo et l'adresse, pris de nouveau par une autre inscription.
         const again = await gotrue(supabaseUrl, '/signup', { ...signupBody(username), email })
         assert.equal(again.status, 200, await again.clone().text())

@@ -10,12 +10,18 @@ import { Submit } from '@/components/auth/Submit'
 import { useCaptcha } from '@/components/auth/Turnstile'
 import { link, linkAccent } from '@/components/ui/button'
 import { Notice } from '@/components/ui/Notice'
-import { api, userMessage } from '@/lib/api'
+import { api, unsure, userMessage } from '@/lib/api'
 import { TERMS_VERSION, authErrorMessage, releaseKey, usernameProblem } from '@/lib/auth'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 // supabase-js envoie X-Supabase-Api-Version : GoTrue masque alors le refus du trigger sous ce message (500, sans code côté client).
 const MASKED_TRIGGER = 'Database error saving new user'
+
+// Libération de l'inscription en attente refusée, ou faite sans la suppression GoTrue (auth_pending : l'ancien compte vit encore, et la
+// même adresse le ferait rendre par GoTrue) ; réponse perdue ou 5xx sans code : elle a peut-être eu lieu. La relance est sûre (released
+// reste vrai tant que GoTrue n'a pas fini, puis faux).
+const RELEASE_FAILED = 'Ton inscription en attente n\'a pas pu être annulée, réessaie.'
+const RELEASE_UNSURE = 'L\'annulation de ton inscription en attente n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. Réessaie, rien ne sera fait deux fois.'
 
 // Case de 22 px, toute la ligne cliquable sur 44 px au moins (M .check).
 const checkbox = '-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-[13.5px] leading-[1.45] text-[var(--color-foreground)]/80 hover:bg-[var(--color-surface-light)]'
@@ -96,11 +102,13 @@ export function SignupForm() {
     setPending(true)
     setError(null)
     if (held) {
-      try {
-        await api('/api/signup/release', { method: 'POST', body: JSON.stringify({ user_id: held.id, key: held.key }) })
-      } catch (err) {
+      // Corps illisible (null) : issue incertaine, comme une réponse perdue.
+      const body = JSON.stringify({ user_id: held.id, key: held.key })
+      const problem = await api<{ auth_pending?: boolean } | null>('/api/signup/release', { method: 'POST', body })
+        .then((r) => (!r ? RELEASE_UNSURE : r.auth_pending ? RELEASE_FAILED : null), (err: unknown) => userMessage(err, unsure(err) ? RELEASE_UNSURE : RELEASE_FAILED))
+      if (problem) {
         setPending(false)
-        return setError(userMessage(err, 'Ton inscription en attente n\'a pas pu être annulée, réessaie.'))
+        return setError(problem)
       }
     }
     const release = await releaseKey()
@@ -115,7 +123,8 @@ export function SignupForm() {
     })
     if (!error) {
       setPending(false)
-      setHeld(release && data.user ? { id: data.user.id, key: release.key } : null)
+      // Adresse déjà en attente (autre onglet, rechargement) : GoTrue rend ce compte-là, métadonnées comprises ; tenu si l'empreinte est la nôtre.
+      setHeld(release && data.user?.user_metadata.release_hash === release.hash ? { id: data.user.id, key: release.key } : null)
       setSent({ username, email: address })
       return setStep(2)
     }

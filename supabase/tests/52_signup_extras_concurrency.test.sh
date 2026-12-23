@@ -50,7 +50,7 @@ got="$(q -c "select format('%s %s', count(*), wm.check_invariants()) from public
 # (2) Deux libérations du même compte.
 twice="$(signup "${tag}t" "$tag-t@test.local" "$key")"
 ids+=("$twice")
-q -c "begin; select wm.signup_release('$twice', '$key'); select pg_sleep(2); commit;" >/dev/null 2>"$tmp/first" & first=$!
+q -c "begin; select wm.signup_release('$twice', '$key'); select pg_sleep(1); commit;" >/dev/null 2>"$tmp/first" & first=$!
 waiting "$first" "wait_event = 'PgSleep'"
 q -c "select wm.signup_release('$twice', '$key')" >"$tmp/second.out" 2>"$tmp/second" & second=$!
 waiting "$second" "wait_event_type = 'Lock' and query like 'select wm.signup_release%'"

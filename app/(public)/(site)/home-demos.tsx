@@ -9,7 +9,7 @@ import { claim, dangerLine, line, okLine, quiet } from '@/components/ui/button'
 import { GuildCrest } from '@/components/ui/GuildCrest'
 import { WCoin } from '@/components/ui/WCoin'
 import { formatInt, formatW, frenchSpaces } from '@/lib/format'
-import type { PublicRules } from '@/lib/public-rules'
+import type { DemoRule, PublicRules } from '@/lib/public-rules'
 import type { Showcase } from '@/lib/catalog-cache'
 import { Shown } from './scenes'
 
@@ -265,9 +265,9 @@ const ROW = 'flex min-h-14 items-center gap-3 border-t border-[var(--color-borde
 
 // Trois succès du jeu (first_l, wins_5, cards_250 : titre, but, gain et seuil lus par wm.public_rules, typographie à l'affichage, V11) et un
 // classement d'exemple ; sans la lecture, le classement seul.
-export function ProgressDemo({ demo }: { demo: PublicRules['demo'] | null }) {
+export function ProgressDemo({ demo }: { demo: PublicRules['demo'] }) {
   const { first_l: l, wins_5: w, cards_250: c } = demo ?? {}
-  const success: [PublicRules['demo']['wins_5'] | undefined, ReactNode, number?][] = [
+  const success: [DemoRule | undefined, ReactNode, number?][] = [
     [l, <Badge key="b" tone="accent"><Check />Réclamé</Badge>],
     [w, <span key="c" className={claim}>Réclamer<WCoin className="size-4 text-amber-300" />{w && formatInt(w.reward)}</span>],
     [c, <span key="w" className="inline-flex items-center gap-1 text-sm font-bold"><WCoin className="size-4 text-amber-300" />{c && formatInt(c.reward)}</span>,

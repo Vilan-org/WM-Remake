@@ -304,7 +304,8 @@ test('accueil et apartés : taille, recharge et réserve des paquets, défis, do
   await expect(page.getByText(`Ensuite, un paquet gratuit se recharge ${every(free)}, jusqu'à ${formatInt(cap)} en réserve, même quand`)).toBeVisible()
 
   await page.goto('/login')
-  const aside = page.locator('aside.auth-aside')
+  // Aparté de /signup sous Suspense : pendant le flux, sa version lue attend dans un div hidden à côté du repli ; seul le visible compte.
+  const aside = page.locator('aside.auth-aside').visible()
   await expect(aside).toContainText(`Un paquet gratuit se recharge ${every(free)}, même quand tu n'es pas là.`)
   await expect(aside).toContainText(`Ta réserve en garde jusqu'à ${formatInt(cap)}, le temps que tu viennes les ouvrir.`)
   await page.goto('/signup')

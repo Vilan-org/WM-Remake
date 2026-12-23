@@ -1,26 +1,20 @@
-import { cache, Suspense, type ReactNode } from 'react'
-import { connection } from 'next/server'
+import { Suspense, type ReactNode } from 'react'
 import { CardBack } from '@/components/card/CardBack'
 import { CardView } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { Aura } from '@/components/fx/Aura'
 import { FloatingPack, Pedestal } from '@/components/packs/Pedestal'
 import { showcaseCards } from '@/lib/catalog-cache'
+import { perRequest } from '@/lib/per-request'
 import { publicRules } from '@/lib/public-rules'
 import { rarityOf } from '@/lib/rarity'
 
-// Cartes de l'accueil et des apartés, lues à la requête (connection : jamais au build, où la base n'est pas là), une fois par requête
-// (cache de React) ; la lecture elle-même est en cache partagé (sharedCardsPage). null : lecture en échec, décor sans cartes.
-export const showcase = cache(async () => {
-  await connection()
-  return showcaseCards()
-})
+// Cartes de l'accueil et des apartés, lues à la requête ; la lecture elle-même est en cache partagé (sharedCardsPage). null : lecture en
+// échec, décor sans cartes.
+export const showcase = perRequest(showcaseCards)
 
-// Règles chiffrées des mêmes pages (Task 27), lues de la même façon ; null : lecture en échec, phrases sans chiffre.
-export const rules = cache(async () => {
-  await connection()
-  return publicRules()
-})
+// Règles chiffrées des mêmes pages (Task 27) ; null : lecture en échec, phrases sans chiffre.
+export const rules = perRequest(publicRules)
 
 type View<T> = (data: T | null, ready: boolean) => ReactNode
 

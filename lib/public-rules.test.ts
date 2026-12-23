@@ -42,6 +42,11 @@ describe('publicRules', () => {
       expect(await publicRules()).toBeNull()
     }
   })
+
+  it('succès de la démonstration absent ou illisible → les autres règles lues, demo null', async () => {
+    rpc.mockResolvedValueOnce({ data: { ...RULES, demo: { first_l: demo, wins_5: demo } }, error: null })
+    expect(await publicRules()).toMatchObject({ config: { pack_size: 5, pack_cap_default: 10 }, achievements: 51, demo: null })
+  })
 })
 
 describe('recharge', () => {

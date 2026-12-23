@@ -26,9 +26,11 @@ const Rules = z.object({
     guild: z.object({ donations_per_day: n }),
   }),
   achievements: n,
-  demo: z.object({ first_l: Demo, wins_5: Demo, cards_250: Demo }),
+  // Une ligne absente (code de succès renommé) ne retire que la démonstration « Succès », pas les autres nombres.
+  demo: z.object({ first_l: Demo, wins_5: Demo, cards_250: Demo }).nullable().catch(null),
 })
 export type PublicRules = z.infer<typeof Rules>
+export type DemoRule = z.infer<typeof Demo>
 
 // null : lecture en échec ou corps illisible ; les pages gardent alors leurs phrases sans chiffre (jamais un « 0 » ni une erreur 500).
 export async function publicRules(): Promise<PublicRules | null> {
