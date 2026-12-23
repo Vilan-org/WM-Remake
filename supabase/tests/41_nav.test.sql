@@ -34,6 +34,7 @@ select pg_temp.inv('début de 41');
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace and proname in ('packs_now', 'nav_state', 'shop_state'))

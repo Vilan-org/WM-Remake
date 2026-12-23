@@ -228,6 +228,22 @@ insert into wm.subscriptions (id, user_id, customer_id, status, event_created) v
       }),
     },
     {
+      name: 'dix demandes dans l\'heure (rate_limits.stripe_checkout) → la onzième en 429, Retry-After, sans appel Stripe ; un autre joueur servi',
+      run: (env) => withPlayers(env, async (player) => {
+        const uid = player()
+        for (let i = 0; i < 10; i++) await ok(await checkout(env, uid, 'wb_2500'), UrlReply)
+        await resetStripeRequests(env)
+        const res = await checkout(env, uid, 'wb_2500')
+        const after = Number(res.headers.get('retry-after'))
+        assert.ok(after > 3500 && after <= 3600, `Retry-After: ${after}`)
+        const text = await res.text()
+        assert.equal(res.status, 429, text)
+        assert.deepEqual(JSON.parse(text), { error: 'Le site demande de ralentir', message: 'Le site demande de ralentir', retry_after: after })
+        assert.deepEqual(await stripeRequests(env), [])
+        await ok(await checkout(env, player(), 'wb_2500'), UrlReply)
+      }),
+    },
+    {
       name: 'item: "x" → 400 « Article inconnu »',
       run: (env) => withPlayers(env, async (player) => {
         await refused(await checkout(env, player(), 'x'), 400, 'Article inconnu', 'invalid_request')

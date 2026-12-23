@@ -382,7 +382,7 @@ from unnest(string_to_array(:'ids', ',')::uuid[]) with ordinality x (id, o) orde
   await expect(page.locator('main').getByText(`disponibles · ${formatW(5100)} réservés`, { exact: true })).toBeVisible()
 })
 
-test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban « Gagnée » ; « Historique » en lignes : « Vendue » et l\'acheteur, « Retirée », « Invendue »', async ({ page, login }) => {
+test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban « Gagnée » ; « Mes enchères 0 » : 50 lignes terminées puis 51 ; « Historique » en lignes : « Vendue » et l\'acheteur, « Retirée », « Invendue »', async ({ page, login }) => {
   const me = await login()
   const seller = makePlayer()
   trash.uids.push(me.uid, seller.uid)
@@ -393,6 +393,7 @@ test('« Gagnées » : 50 tuiles puis 51, « Vendue pour 20 wikibidous », ruban
 select :'seller', :'card', gen_random_uuid(), 'C', 10, 10, 20, :'me', 1, 20, 'settled_sold', now() - make_interval(mins => g),
   now() - make_interval(mins => g + 60), now() - make_interval(mins => g), :'me'
 from generate_series(1, 51) g;
+insert into public.auction_bids (auction_id, bidder_id, amount, placed_at) select id, winner_id, 20, created_at from public.auctions where winner_id = :'me';
 insert into public.auctions (seller_id, card_id, user_card_id, snapshot_rarity, base_amount, listing_base_amount, current_bid, current_bidder_id,
   bids_count, final_price, status, end_at, created_at, settled_at, winner_id)
 values (:'me', :'card', gen_random_uuid(), 'C', 10, 10, null, null, 0, null, 'cancelled', now() + interval '1 hour', now() - interval '5 minutes', null, null),
@@ -411,6 +412,13 @@ returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
   await expect(tiles(page).first()).toContainText('Vendue pour 20 wikibidous')
   await expect(tiles(page).first()).toContainText('Gagnée')
   await expect(tiles(page).locator(':scope > a.card-frame.block.p-3')).toHaveCount(51)
+
+  // « Mes enchères » ne compte que les en cours (aucune), et charge pourtant la suite des terminées.
+  await tablist.getByRole('tab', { name: 'Mes enchères 0' }).click()
+  await expect(tiles(page)).toHaveCount(50)
+  await page.getByRole('button', { name: 'Charger la suite' }).click()
+  await expect(tiles(page)).toHaveCount(51)
+  await expect(page.getByRole('button', { name: 'Charger la suite' })).toHaveCount(0)
 
   // Historique en lignes (M6c) : chaque ligne garde son id et son a.card-frame du contrat (R§6.8), sans tuile ni compte à rebours.
   await tablist.getByRole('tab', { name: 'Historique 3' }).click()

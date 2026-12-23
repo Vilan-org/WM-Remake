@@ -55,13 +55,14 @@ do $$ begin
 end $$;
 select pg_temp.inv('début de 50');
 
--- Rejeu de 2490 deux fois, puis de 2530 (M5b-18, R-num : chaque test qui rejoue 2480 rejoue 2490, 2500 et 2530 après elle). Réglages des fonctions neuves et
+-- Rejeu de 2490 deux fois, puis de 2530 et 2540 (M5b-18, R-num : chaque test qui rejoue 2480 rejoue 2490, 2500, 2530 et 2540 après elle). Réglages des fonctions neuves et
 -- redéfinies, aucun droit hors service_role, tables fermées, trigger G1, colonnes.
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ declare fs text[] := array['account_export', 'admin_contact_done', 'check_invariants', 'contact_forget', 'contact_send', 'email_change_take',
   'get_prefs', 'notification_data', 'notifications_list', 'profile_get', 'rate_take', 'set_pref', 'shop_state', 'showcase_set_all',
   'staff_dashboard']; begin
@@ -201,6 +202,7 @@ end $$;
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select started_at from wm.subscriptions where id = 'sub_o10_b') = '2026-03-02', 'premier pro_started';
   assert (select started_at from wm.subscriptions where id = 'sub_o10_c') is null, 'sans pro_started : nulle';

@@ -40,6 +40,7 @@ select pg_temp.inv('début de 51');
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ declare fs text[] := array['access_seen', 'check_invariants', 'friendship_json', 'get_prefs', 'guild_get', 'guild_members',
   'presence', 'presence_forget', 'presence_seen_by', 'profile_get', 'set_pref']; begin
   assert (select array_agg(format('%s:%s:%s', proname, prosecdef, provolatile) order by proname)
@@ -174,6 +175,7 @@ do $$ declare u uuid := pg_temp.id('InconnuO8'); x jsonb; c text; begin
 end $$;
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 select pg_temp.inv('2500 rejouée sur une pierre tombale datée');
 
 select pg_temp.inv('fin de 51');

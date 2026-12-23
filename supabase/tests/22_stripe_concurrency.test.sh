@@ -21,6 +21,7 @@
 #    sous le verrou, clock_timestamp).
 # 9. place_bid contre stripe_apply du même joueur (son profil), dans les deux ordres → servis, solde 100 - 20 + 2 500, P meneur.
 # 10. stripe_customer_set contre stripe_apply qui tient déjà le profil et relie le même Customer → servis, aucun 40P01, un seul lien.
+# 11. Portail demandé pendant la suppression du compte (2540) → 401 sous le verrou, aucune demande comptée chez la pierre tombale.
 set -euo pipefail
 q() { psql "$DATABASE_URL" -qXAt -v ON_ERROR_STOP=1 "$@"; }
 tmp="$(mktemp -d)"
@@ -363,3 +364,15 @@ waitall
 quiet "$tmp/s10.err" "$tmp/10c"
 got="$(head -1 "$tmp/s10.out") $(cat "$tmp/10c.out") $(grep -c '"outcome": "applied"' "$tmp/s10.out") $(q -c "select count(*) from wm.stripe_customers where user_id = '$u'") $(inv)"
 [[ $got == "true $c 1 1 []" ]] || fail "stripe_customer_set contre stripe_apply : attente vue, Customer rendu, stripe_apply appliqué, liens, invariants : $got"
+
+# 11. stripe_portal_prepare arrivé pendant account_delete : ses refus sans verrou passent (la pierre tombale n'est pas validée), il attend le
+# profil, puis wm.lock_user le refuse. Sans l'acteur posé avant ce verrou, la demande serait comptée et resterait (deleted_account, rate_events).
+d="$(player 11d)"
+q -c "insert into wm.stripe_customers (customer_id, user_id) values ('$(cus "$d")', '$d')"
+held 11h "$(del "$d")" 1.5
+first 11p "select wm.stripe_portal_prepare('$d')"
+wait "$blocker" || fail "suppression contre Portail : suppression en erreur" "$tmp/11h"
+waitall
+quiet "$tmp/11h"
+got="$fails $(grep -c '"code": "unauthorized"' "$tmp/11p") $(deleted "$d") $(q -c "select count(*) from wm.rate_events where user_id = '$d'") $(inv)"
+[[ $got == "1 1 1 0 []" ]] || fail "suppression contre Portail : refus, 401, supprimé, demandes comptées, invariants : $got" "$tmp/11p"

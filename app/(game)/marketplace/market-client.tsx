@@ -93,12 +93,13 @@ export function MarketClient() {
     if (r.auctions.some((a) => (a.current_bid ?? 0) > (myBids.get(a.id)?.current_bid ?? Infinity))) await rereadMine()
     return { items: r.auctions, more: r.hasMore }
   }
-  // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17). Gagnées :
-  // l'état « Gagnée » de « Mes enchères », que la liste ne porte pas.
+  // Une page de ?mine=1 porte toutes les listes : celle de l'onglet, et les compteurs à la page 1 (« page × 50 < count », P17 ; « Mes
+  // enchères » garde les terminées, que son compteur ignore : une page pleine). Gagnées : l'état « Gagnée » de « Mes enchères », que la
+  // liste ne porte pas.
   const loadMine = (t: MineTab) => async (page: number): Promise<Page> => {
     const r = await readMine(page)
     if (page === 1) setMine(r)
-    return { items: t === 'won' ? r.won.map((a) => ({ ...a, my_state: 'won' as const })) : r[t], more: page * PAGE < r.counts[t] }
+    return { items: t === 'won' ? r.won.map((a) => ({ ...a, my_state: 'won' as const })) : r[t], more: t === 'bidding' ? r.bidding.length === PAGE : page * PAGE < r.counts[t] }
   }
 
   // Mes mises (page 1 : les 50 dernières) : surenchéri, en alerte. Réservé : mes mises en tête, débitées à la mise (wm.place_bid), toutes

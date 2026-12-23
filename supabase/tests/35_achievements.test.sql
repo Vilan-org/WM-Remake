@@ -140,6 +140,7 @@ update wm.achievement_rules set threshold = 7 where achievement_id = md5('wm-ach
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select count(*) from public.achievements) = 51 and (select count(*) from wm.achievement_rules) = 51, 'rejeu : 51';
   assert (select wikibidous_reward from public.achievements where id = md5('wm-ach:first_l')::uuid) = 999, 'récompense modifiée survit';

@@ -330,6 +330,17 @@ export const guilds: RouteSpec[] = [
         await refused(await post(env, '/invite', leader.uid, { user_id: stranger.uid }), 403, 'Vous devez être amis pour inviter ce joueur', 'FORBIDDEN')
       },
     },
+    {
+      name: 'invitation répétée dans l\'heure → 200 Ok, une seule notification',
+      run: async (env) => {
+        const { leader } = guildOf(env, 0)
+        const friend = player(env)
+        befriend(env, leader.uid, friend.uid)
+        await ok(await post(env, '/invite', leader.uid, { user_id: friend.uid }), Ok)
+        await ok(await post(env, '/invite', leader.uid, { user_id: friend.uid }), Ok)
+        assert.equal(sql(env, `select count(*) from public.notifications where user_id = :'u' and type = 'guild_invite'`, { u: friend.uid }), '1')
+      },
+    },
   ]),
   spec('POST', '/kick', [
     {

@@ -903,7 +903,7 @@ do $$ declare p uuid := pg_temp.player('Mes1', 1000); s uuid := pg_temp.player('
   perform wm.cancel_auction(p, h[3]);
   sell := array(select pg_temp.listing(p, cs) from generate_series(1, 2));
   r := wm.market_mine_lists(p);
-  assert r - array['selling', 'bidding', 'won', 'history'] = '{"mine":true,"counts":{"selling":2,"bidding":4,"won":1,"history":3},
+  assert r - array['selling', 'bidding', 'won', 'history'] = '{"mine":true,"counts":{"selling":2,"bidding":2,"won":1,"history":3},
     "wonHasMore":false,"historyHasMore":false,"sellingCount":2,"maxConcurrentAuctions":5,"reserved":13}', (r - array['selling', 'bidding', 'won', 'history'])::text;
   assert pg_temp.ids(r -> 'bidding') = array[lead, lost, outb, won], 'ordre de bidding';
   assert (select jsonb_agg(jsonb_build_array(e -> 'my_state', e -> 'my_last_bid', e -> 'owned') order by o)

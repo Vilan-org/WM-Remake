@@ -778,6 +778,7 @@ end $$;
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 
 create function pg_temp.friends(p_a uuid, p_b uuid) returns void language sql as $$
   insert into public.friendships (requester_id, addressee_id, status) values (p_a, p_b, 'accepted')

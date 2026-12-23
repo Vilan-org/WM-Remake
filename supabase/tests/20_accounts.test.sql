@@ -192,6 +192,7 @@ update wm.config set value = '7' where key = 'start_packs';
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select value from wm.config where key = 'start_packs') = '7'::jsonb, 'start_packs écrasé par le rejeu';
   assert (select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p) = (select v from start_profiles), 'profils existants modifiés';

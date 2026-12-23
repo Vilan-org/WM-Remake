@@ -97,6 +97,7 @@ create temp table stripe_ops_src as select proname, md5(prosrc) h from pg_proc
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select count(*) from stripe_ops_src) = 3 and not exists (select from stripe_ops_src s join pg_proc p on p.proname = s.proname
     and p.pronamespace = 'wm'::regnamespace where md5(p.prosrc) <> s.h), 'corps changé par le rejeu';
@@ -236,7 +237,7 @@ do $$ declare u uuid := tests.make_user('StrShop', 120); o uuid := tests.make_us
   perform pg_temp.inv('shop_state');
 end $$;
 
--- stripe_checkout_prepare (G9, G38) : wm.actor, article, abonnement non terminal ; aucune écriture.
+-- stripe_checkout_prepare (G9, G38) : wm.actor, article, abonnement non terminal ; aucune écriture, sauf la demande servie, comptée (2540).
 do $$ declare u uuid := tests.make_user('StrCo'); w uuid := tests.make_user('StrCoW'); r uuid := tests.make_user('StrCoR');
   d uuid := tests.make_user('StrCoD'); q text := 'select wm.stripe_checkout_prepare(%L, %L)'; s text; e jsonb;
   dup jsonb := '{"status":409,"code":"already_subscribed","error":"Tu as déjà un abonnement Pro : gère-le depuis les paramètres.","message":"Tu as déjà un abonnement Pro : gère-le depuis les paramètres."}';
@@ -273,6 +274,8 @@ do $$ declare u uuid := tests.make_user('StrCo'); w uuid := tests.make_user('Str
   assert pg_temp.err(format(q, d, 'wb_2500'))
     = '{"status":401,"code":"unauthorized","error":"Session expirée, reconnecte-toi.","message":"Session expirée, reconnecte-toi."}', 'supprimé';
   assert not exists (select from wm.stripe_customers where user_id in (w, r, d)), 'aucune écriture';
+  assert (select count(*) from wm.rate_events where user_id = u and kind = 'stripe_checkout') = 5
+    and not exists (select from wm.rate_events where user_id in (r, d)), 'demande refusée comptée';
   perform pg_temp.inv('checkout_prepare');
 end $$;
 

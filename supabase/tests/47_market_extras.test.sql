@@ -45,11 +45,13 @@ select pg_temp.inv('début de 47');
 -- Rejeu de 1520 (cards_list, cards_overlay redéfinie en 1850), 1640 (lectures du marché, aucune redéfinie ailleurs) et 1850, puis de 2460
 -- deux fois (M5b-18, R-num) : la suite exerce les corps de l'ordre lexical. 1600 (auction_json) n'est pas rejouée : elle définit aussi
 -- check_invariants, place_bid et d'autres que des migrations suivantes redéfinissent ; 2460 en reprend auction_json, sa seule définition.
+-- Puis 2540, qui redéfinit market_mine_lists.
 \ir ../migrations/1520_wm_catalog_pages.sql
 \ir ../migrations/1640_wm_market_read.sql
 \ir ../migrations/1850_wm_catalog_friends.sql
 \ir ../migrations/2460_wm_market_extras.sql
 \ir ../migrations/2460_wm_market_extras.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select array_agg(format('%s:%s:%s:%s', proname, prosecdef, provolatile, proconfig) order by proname)
     from pg_proc where pronamespace = 'wm'::regnamespace
