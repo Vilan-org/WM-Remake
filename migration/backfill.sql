@@ -2,7 +2,7 @@
 -- et le doit si les migrations sont rejouées (2050 remet nos succès) : chaque ligne n'agit que là où sa trace manque, tirage et réglages au
 -- premier passage seulement. Un succès qu'une migration future ajouterait serait retiré par ce rejeu : lui donner d'abord sa ligne dans
 -- wm_migration.succes.
---   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v marque=<colonne de user_cards>] -f migration/backfill.sql
+--   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage -v marque=<colonne de user_cards, vide en supprimee> -f migration/backfill.sql
 -- Déjà faits par les migrations : wm.user_rarity_counts (1300), wm.guild_member_scores (2480). wm.rebuild_draw_pool (1200), que son commentaire
 -- réserve au catalogue d'essai et promet de retirer, sert aussi ici. Comptes Auth sans profil : à la main, après le GO.
 \set ON_ERROR_STOP on
@@ -11,7 +11,7 @@ begin;
 create function pg_temp.refus(motif text) returns void language plpgsql as $$
 begin
   if motif is not null then
-    raise exception 'rattrapage refusé : %', motif;
+    raise exception 'refus : %', motif;
   end if;
 end $$;
 -- Un seul rattrapage à la fois, et aucun paiement pendant : le second attend, puis lit les mises que le premier vient de débiter.
@@ -61,20 +61,23 @@ from public.auctions a where a.status = 'active' and not exists (select from wm.
 \ir escrow/:forme.sql
 
 -- Succès : nos règles connues passent aux siens par le titre, puis les nôtres partent. Sans règle, un succès à lui ne se débloque pas.
--- Une liste vide supprimerait tous les siens, et avec eux les succès des joueurs.
-select pg_temp.refus('wm_migration.succes est vide') where not exists (select from wm_migration.succes);
 insert into wm.achievement_rules (achievement_id, metric, threshold, rarity, inferred)
 select sien.id, r.metric, r.threshold, r.rarity, false
 from wm.achievement_rules r join public.achievements a on a.id = r.achievement_id
 join public.achievements sien on sien.title = a.title and sien.id in (select id from wm_migration.succes)
 where not r.inferred and a.id not in (select id from wm_migration.succes)
 on conflict do nothing;
-delete from public.achievements where id not in (select id from wm_migration.succes);
+\ir succes.sql
 
 \if :premier
 select wm.rebuild_draw_pool();
 select wm.pool_remove(card_id) from wm.card_removals;
 -- Ses cartes n'ont pas encore de source : un chargement du catalogue les sortirait du tirage.
 update wm.config set value = 'true' where key in ('catalog_frozen', 'catalog_stats_frozen');
+-- Posée par « migrations » (cutover.sh) : à partir d'ici, notre app trouve le grand livre et le séquestre en place.
+update wm.config set value = 'false' where key = 'maintenance';
 \endif
+-- Lu par cutover.sh : ce rattrapage a eu lieu, et ce que retour aura à défaire. Il retire la table.
+create table if not exists wm_migration.choix as select :'forme' as forme, :'reserve' as reserve,
+  case :'forme' when 'marquee' then :'marque' end as marque;
 commit;

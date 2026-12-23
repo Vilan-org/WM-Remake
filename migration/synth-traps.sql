@@ -35,6 +35,15 @@ create trigger suit_profil after update on public.profiles for each row execute 
 create trigger coupe after update on public.profiles for each row execute function public.piege();
 alter table public.profiles disable trigger coupe;
 
+-- piège triggers_sans_chemin → trigger_sans_chemin avertissement 1
+create function public.piege() returns trigger language plpgsql as 'begin return null; end';
+create trigger suit_enchere after update on public.auctions for each row execute function public.piege();
+-- Chemin fixé, ou déjà coupé : ne compte pas.
+create function public.fixe() returns trigger language plpgsql set search_path = public as 'begin return null; end';
+create trigger suit_mise after insert on public.auction_bids for each row execute function public.fixe();
+create trigger coupe after update on public.auctions for each row execute function public.piege();
+alter table public.auctions disable trigger coupe;
+
 -- piège fonctions_changees → fonction_differente bloquant 2
 -- Un paramètre renommé d'un côté, un autre type rendu de l'autre.
 do $$ declare d text := pg_get_functiondef('public.sync_profile_packs(uuid)'::regprocedure); begin
@@ -117,6 +126,11 @@ select v.seller_id, places.position, copie.user_card_id
 from (values (6, 0, 6), (6, 1, 6), (7, 0, 8)) places (vendeur, position, copie)
 join vendues v on v.rang = places.vendeur join vendues copie on copie.rang = places.copie
 on conflict (user_id, position) do update set user_card_id = excluded.user_card_id;
+
+-- piège pile_epuisee → rien
+-- Deux unités d'une même pile en vente, la dernière partie avec elle (« supprimee ») : les deux enchères gardent son identifiant.
+update public.auctions set user_card_id = '00000000-0000-0000-0000-000000000001'
+where id in (select id from public.auctions where status = 'active' order by id limit 2);
 
 -- piège cles_etrangeres → cle_etrangere bloquant 2
 -- Une de plus, et une du miroir qui efface au lieu de vider.

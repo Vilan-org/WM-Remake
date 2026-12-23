@@ -15,6 +15,8 @@ set extra_float_digits = 1;
 set bytea_output = 'hex';
 -- Une ligne cachée par la RLS fait échouer, au lieu de manquer des deux côtés.
 set row_security = off;
+-- 40 000 joueurs, 1,2 M de copies : 15 s, et 17 à 21 avec la compilation à la volée, pour le même résultat.
+set jit = off;
 \if :{?avant}
   \set avant `cat :'avant'`
 \else

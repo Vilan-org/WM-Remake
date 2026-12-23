@@ -174,13 +174,23 @@ insert into public.user_achievements (user_id, achievement_id, claimed_at)
 select pg_temp.id('joueur', n), pg_temp.id('succes', 1 + (n + r) % 51), case when r = 0 then now() - interval '5 days' end
 from generate_series(1, :joueurs / 2) n, generate_series(0, 1) r;
 
--- pg_cron factice, colonnes et alter_job de la vraie extension ; trois jobs à lui, le dernier déjà coupé.
+-- pg_cron factice, colonnes, schedule, alter_job et unschedule de la vraie extension ; trois jobs à lui, le dernier déjà coupé.
 create schema cron;
 create table cron.job (jobid bigint generated always as identity primary key, schedule text not null, command text not null,
   nodename text not null default 'localhost', nodeport int not null default 5432, database text not null default current_database(),
-  username text not null default current_user, active boolean not null default true, jobname text);
+  username text not null default current_user, active boolean not null default true, jobname text, unique (jobname, username));
+-- Comme la vraie : un job du même nom garde son état.
+create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as $$
+  insert into cron.job (jobname, schedule, command) values ($1, $2, $3)
+  on conflict (jobname, username) do update set schedule = excluded.schedule, command = excluded.command returning jobid $$;
 -- Les autres paramètres de la vraie fonction (schedule, command…) ne sont pas simulés : les passer échoue.
-create function cron.alter_job(job_id bigint, active boolean) returns void language sql as $$ update cron.job j set active = $2 where j.jobid = $1 $$;
+create function cron.alter_job(job_id bigint, active boolean) returns void language plpgsql as $$ begin
+  update cron.job j set active = $2 where j.jobid = $1;
+  if not found then
+    raise exception 'Job % does not exist or you don''t own it', $1;
+  end if;
+end $$;
+create function cron.unschedule(job_id bigint) returns boolean language sql as $$ delete from cron.job j where j.jobid = $1 returning true $$;
 insert into cron.job (jobname, schedule, command, active) values
   ('settle-auctions', '* * * * *', 'select 1', true),
   ('refresh-rarity', '0 3 * * *', 'select 2', true),

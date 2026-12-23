@@ -38,6 +38,12 @@ defauts (controle, gravite, detail) as (
     where t.tgrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and not t.tgisinternal and t.tgenabled <> 'D'
       and f.pronamespace is distinct from to_regnamespace('wm')
   union all
+  -- Nos fonctions écrivent avec un search_path vide : celle d'un trigger à lui qui n'en fixe pas y échouerait si elle nomme une table sans schéma.
+  select 'trigger_sans_chemin', 'avertissement', t.tgrelid::regclass || '.' || quote_ident(t.tgname) from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid join pg_proc f on f.oid = t.tgfoid
+    where c.relnamespace = 'public'::regnamespace and c.relname <> 'profiles' and not t.tgisinternal and t.tgenabled <> 'D'
+      and f.pronamespace is distinct from to_regnamespace('wm') and array_to_string(f.proconfig, ' ') ~ '(^| )search_path=' is not true
+  union all
   -- Les deux fonctions publiques gardées telles quelles (0003) : nom et type des paramètres, colonnes rendues. Le corps se compare à la main.
   select 'fonction_differente', 'bloquant', 'public.' || nom
     from (values ('sync_profile_packs', 'user_id uuid', 'TABLE(username text, avatar_url text, is_pro boolean, is_vip boolean, pack_cap integer, '

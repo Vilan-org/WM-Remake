@@ -19,10 +19,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20 # C31 : budget Actions
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - &node
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -37,7 +39,7 @@ jobs:
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 45 # C31 remplacé par M2-R1 : dépôt public, minutes gratuites ; environ 30 min au M6c (858 E2E), plus l'aléa d'apt (--with-deps : jusqu'à 14 min 31 s, C24 du M5a)
-    services:
+    services: &services
       postgres:
         image: postgres:17
         env:
@@ -49,19 +51,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
+    env: &serveur
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - *checkout
+      - *node
       - run: npm ci
       # Archives du banc : la SHA-256 de get-tools.sh reste le contrôle, le cache évite seulement le téléchargement.
-      - uses: actions/cache@v6
+      - &outils
+        uses: actions/cache@v6
         with:
           path: |
             .cache/postgrest
@@ -87,3 +85,21 @@ jobs:
             .cache/logs/
           include-hidden-files: true
           retention-days: 7
+
+  # Répétition de la bascule (migration/rehearse.sh) : ni navigateur, ni application, ni dépendance npm.
+  migration:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15 # environ 2 min sur le banc
+    services: *services
+    env: *serveur
+    steps:
+      - *checkout
+      - *node
+      - *outils
+      - run: bash scripts/get-tools.sh
+      - run: npm run test:migration
+        env:
+          # Le client du runner est en 16 : il refuse de sauver un serveur 17. Celui de l'image du service a sa version.
+          PG_DUMP: docker exec ${{ job.services.postgres.id }} pg_dump
+          PG_RESTORE: docker exec -i ${{ job.services.postgres.id }} pg_restore
