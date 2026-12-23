@@ -9,6 +9,9 @@ select v collate "C" as violation from (
   select jsonb_build_object('check', 'opening', 'user_id', p.id, 'problem', 'missing')::text from public.profiles p
     where not exists (select from wm.wb_ledger l where l.user_id = p.id and l.reason = 'opening')
   union all
+  -- Tirage vide : aucun paquet ne s'ouvrirait.
+  select jsonb_build_object('check', 'draw_pool', 'problem', 'empty')::text where not exists (select from wm.draw_pool)
+  union all
   -- La copie au séquestre est celle de l'enchère, sur ce que l'enchère en dit.
   select jsonb_build_object('check', 'escrow', 'auction_id', a.id, 'problem', 'different')::text
     from public.auctions a join wm.auction_escrow e on e.auction_id = a.id

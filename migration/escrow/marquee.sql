@@ -7,10 +7,11 @@ create table if not exists wm_migration.liens (
   avatar boolean not null,
   avatar_url text
 );
--- Une pile n'est pas une copie en vente : le séquestre n'en rendrait qu'une.
-select pg_temp.refus('enchère active sans copie marquée, seule sur sa ligne : ' || string_agg(s.id::text, ' ' order by s.id))
-from a_sequestrer s left join public.user_cards u on u.id = s.copie
-where (u.count = 1 and to_jsonb(u) -> :'marque' = 'true') is not true;
+select pg_temp.refus('enchères actives sans copie marquée : ' || string_agg(s.id::text, ' ' order by s.id))
+from a_sequestrer s left join public.user_cards u on u.id = s.copie where (to_jsonb(u) -> :'marque' = 'true') is not true;
+-- liens ne rendrait pas ces copies telles quelles, ni ce qu'une autre clé étrangère emporterait avec elles.
+select pg_temp.refus('copies en vente à démêler : ' || string_agg(copie::text, ' ' order by copie)) from (:ventes) v;
+select pg_temp.refus('clés étrangères inconnues vers user_cards : ' || string_agg(cle, ' ' order by cle)) from (:cles) c;
 insert into wm_migration.liens (auction_id, etiquettes, position, avatar, avatar_url)
 select s.id, array(select tag_id from public.user_card_tags where user_card_id = u.id), v.position, p.id is not null, p.avatar_url
 from a_sequestrer s join public.user_cards u on u.id = s.copie

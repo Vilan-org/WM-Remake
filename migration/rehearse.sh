@@ -258,8 +258,14 @@ for FORME in supprimee marquee; do
     egal "$suite : tirage sans la carte retirée, catalogue gelé" "999|0|true true" q "$base" -c "select
       (select count(*) from wm.draw_pool), (select count(*) from wm.draw_pool join wm.card_removals using (card_id)),
       (select string_agg(value::text, ' ') from wm.config where key in ('catalog_frozen', 'catalog_stats_frozen'))"
-    # Rejeu, après deux décisions prises depuis : catalogue dégelé, une carte de moins au tirage.
-    q "$base" -c "update wm.config set value = 'false' where key = 'catalog_frozen'" \
+    for etape in migrations rattrapage; do
+      bascule 1 "$suite" $etape
+      egal "$suite : $etape rejouée sur un site ouvert, refus" \
+        "cutover : refus, rejeu sur un site ouvert : wm.config.maintenance d'abord à vrai, jusqu'à la fin de rattrapage" cat "$tmp/sortie"
+    done
+    # Rejeu en maintenance, après deux décisions prises depuis : catalogue dégelé, une carte de moins au tirage.
+    q "$base" -c "update wm.config set value = 'true' where key = 'maintenance'" \
+      -c "update wm.config set value = 'false' where key = 'catalog_frozen'" \
       -c "select wm.pool_remove(card_id) from wm.draw_pool order by card_id limit 1" >/dev/null
     etat "$suite" >"$tmp/etat.txt"
     bascule 0 "$suite" migrations
@@ -269,7 +275,26 @@ for FORME in supprimee marquee; do
   done
 done
 
-# Interrompue après 1900, puis relancée : la deuxième fonction de 1910 échoue cinq fois, trois au premier passage, deux au second.
+# Après le GO, une copie d'une pile mise en vente : son enchère garde l'identifiant de la pile, le contrôle n'y trouve rien à redire.
+copie wm_altere suite_marquee_blocage
+q "$(url wm_altere)" -f - >/dev/null <<'SQL'
+update wm.config set value = 'false' where key = 'maintenance';
+select id as pile, user_id as vendeur from public.user_cards where count > 1 order by id limit 1 \gset
+select wm.set_human_verified(:'vendeur');
+select wm.create_auction(:'vendeur', :'pile', 10, 60);
+SQL
+bascule 0 wm_altere controle
+egal "contrôle après le GO : une copie d'une pile en vente ne compte pas" "$(<"$sain")" cat "$tmp/wm_altere/controle.txt"
+
+# Interrompue après 1900, puis relancée : la deuxième fonction de 1910 échoue cinq fois, trois au premier passage, deux au second. Tant que la
+# dernière « migrations » n'a pas fini, un rejeu compris, ni rattrapage ni verdict.
+inachevee() {  # <moment>
+  local etape
+  for etape in rattrapage verdict; do
+    bascule 1 wm_coupee $etape
+    egal "$etape refusé : migrations interrompues, $1" "cutover : refus, la dernière « migrations » n'est pas allée au bout" cat "$tmp/sortie"
+  done
+}
 depart wm_coupee wm_marquee_blocage
 coupee="$(url wm_coupee)"
 q "$coupee" -f - <<'SQL'
@@ -288,10 +313,13 @@ egal "migrations interrompues : trois essais, cinq secondes d'attente au plus po
   sed -n 's/.*ERROR:  //p; /^cutover/p' "$tmp/sortie"
 egal "migrations interrompues : 1900 en place, rien de 1910" "t|t" q "$coupee" -c "select to_regclass('wm.card_quizzes') is not null,
   to_regprocedure('wm.quiz_norm(text)') is null"
+inachevee "première passe"
 bascule 0 wm_coupee migrations
-q "$coupee" -c "drop event trigger coupe" -c "drop schema essai cascade"
 etat migree_marquee_blocage >"$tmp/etat.txt"
 egal "migrations relancées : même base qu'en une fois" "" change wm_coupee "$tmp/etat.txt"
+q "$coupee" -c "alter sequence essai.coupures restart"
+bascule 1 wm_coupee migrations
+inachevee rejeu
 
 # migrations refuse sans référence, ou si les données ont changé depuis J-1 ; rien n'est migré.
 FORME=marquee RESERVE=blocage base=wm_marquee_blocage
@@ -315,17 +343,46 @@ refuse() {  # <libellé> <forme de la base> <SQL, qui rend la fin du message>
   egal "rattrapage : refus, $1, rien d'écrit" "" change wm_altere "$tmp/etat.txt"
 }
 menees="from public.auctions where status = 'active' and current_bidder_id is not null order by id limit 1"
-for nom in meneur_sans_mise mise_autre_montant; do
-  refuse "$nom" marquee "$(bloc "$nom"); select 'meneur sans sa mise : ' || id $menees"
+for nom in meneur_sans_mise mise_autre_montant compteur_a_zero mise_sans_meneur; do
+  refuse "$nom" marquee "select 'enchères où le meneur et les mises se contredisent : ' || id $menees; $(bloc "$nom")"
 done
+refuse ventes_ambigues marquee "$(bloc ventes_ambigues)
+  select 'copies en vente à démêler : ' || string_agg(user_card_id::text, ' ' order by user_card_id) from vendues where rang in (1, 2, 4, 6, 8)"
+refuse cles_etrangeres marquee "$(bloc cles_etrangeres)
+  select 'clés étrangères inconnues vers user_cards : auctions.copie_en_vente profiles.avatar'"
 en_vente="from public.auctions where status = 'active' and user_card_id"
 refuse "FORME=marquee sur une base supprimee" supprimee \
-  "select 'enchère active sans copie marquée, seule sur sa ligne : ' || string_agg(id::text, ' ' order by id) $en_vente is not null"
-refuse "copie en pile, copie sans marque" marquee "with u as (update public.user_cards u
-    set count = 1 + r.rang % 2, $MARQUE = r.rang = 1 from (select user_card_id, row_number() over (order by id) as rang $en_vente is not null) r
-    where u.id = r.user_card_id and r.rang <= 2 returning u.id)
-  select 'enchère active sans copie marquée, seule sur sa ligne : ' || string_agg(id::text, ' ' order by id) $en_vente in (select id from u)"
+  "select 'enchères actives sans copie marquée : ' || string_agg(id::text, ' ' order by id) $en_vente is not null"
+refuse "copie sans marque" marquee "with u as (update public.user_cards set $MARQUE = false
+    where id = (select user_card_id $en_vente is not null order by id limit 1) returning id)
+  select 'enchères actives sans copie marquée : ' || id $en_vente = (select id from u)"
 refuse "ses succès non relevés" marquee "delete from wm_migration.succes; select 'wm_migration.succes est vide'"
+
+# Deux rattrapages ensemble, retenus tous deux avant d'écrire, puis lâchés : chaque mise n'est débitée qu'une fois, même si tous ont de quoi payer.
+copie wm_double migree_supprimee_blocage
+double="$(url wm_double)"
+q "$double" -c "update public.profiles set wikibidous_balance = wikibidous_balance + 10000 where true"
+q "$double" -f - <<'SQL' &
+set statement_timeout = '30s';
+begin;
+lock table public.profiles in exclusive mode;
+do $$ begin
+  while (select count(*) from pg_locks where not granted and database = (select oid from pg_database where datname = current_database())) < 2 loop
+    perform pg_sleep(0.05);
+  end loop;
+end $$;
+commit;
+SQL
+lances=($!)
+until [[ "$(q "$double" -c "select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")" == 1 ]]; do
+  kill -0 "${lances[0]}"
+done
+for passe in 1 2; do
+  FORME=supprimee bascule 0 wm_double rattrapage &
+  lances+=($!)
+done
+for lance in "${lances[@]}"; do wait "$lance"; done
+egal "deux rattrapages ensemble : invariants" "[]" q "$double" -c "select wm.check_invariants()"
 
 # Le verdict sait refuser : chaque défaut à part, ses lignes et NO-GO.
 refus_verdict() {  # <libellé> <modèle> <SQL>
@@ -342,6 +399,7 @@ refus_verdict "une attaque figée changée" suite_supprimee_debit "update public
 refus_verdict "une ouverture retirée, sans autre ligne au grand livre" suite_supprimee_debit "delete from wm.wb_ledger
   where user_id = (select user_id from wm.wb_ledger group by 1 having count(*) = 1 and sum(delta) > 0 limit 1)
   returning jsonb_build_object('check', 'opening', 'user_id', user_id, 'problem', 'missing')"
+refus_verdict "un tirage vide" suite_supprimee_debit "delete from wm.draw_pool; select jsonb_build_object('check', 'draw_pool', 'problem', 'empty')"
 refus_verdict "une copie au séquestre qui n'est pas celle de l'enchère" suite_supprimee_debit "update wm.auction_escrow e
   set user_card = e.user_card || jsonb_build_object(champ, case champ when 'is_shiny' then to_jsonb(not (e.user_card ->> champ)::boolean) else 'null' end)
   from (select auction_id, row_number() over () as rang from wm.auction_escrow) r
@@ -361,7 +419,7 @@ egal "verdict : FORME=supprimee sur une base marquee" "$attendu"$'\nNO-GO' cat "
 
 # Ce que le verdict ne voit pas : RESERVE mal choisi rend GO, et la première surenchère rend une mise jamais débitée, ou n'en rend qu'une sur
 # deux. Seul le relevé écrit du choix protège. Masse vraie : celle de l'empreinte faite avec le bon choix.
-masse_vraie="$(grep -o '"masse": [0-9]*' "$tmp/wm_supprimee_debit/avant.json" | cut -d' ' -f2)"
+masse_vraie="$(masse debit | sed -n '1s/.* //p')"
 mises="$(q "$(url wm_supprimee_debit)" -c "select sum(current_bid) from public.auctions where status = 'active'")"
 FORME=supprimee
 for base in debit blocage; do

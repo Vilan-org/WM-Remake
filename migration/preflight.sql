@@ -8,7 +8,7 @@
 \set ON_ERROR_STOP on
 -- Noms toujours qualifiés dans les définitions comparées, quel que soit le search_path du rôle.
 select set_config('search_path', '', false) \gset
-\ir tetes.sql
+\ir communes.sql
 
 with tetes as (:tetes),
 defauts (controle, gravite, detail) as (
@@ -26,9 +26,10 @@ defauts (controle, gravite, detail) as (
       and cle.colonnes = (select array_agg(a.attname::text order by a.attname) from pg_attribute a
         where a.attrelid = i.indrelid and a.attnum = any ((i.indkey::int2[])[0:i.indnkeyatts - 1])))
   union all
-  -- Colonne inconnue de nous, que nos insertions laisseraient vide.
+  -- Colonne inconnue de nous : vide après nos insertions, ou calculée, donc refusée à la sortie du séquestre, qui recopie toute la ligne (1600).
   select 'colonne_obligatoire', 'bloquant', 'user_cards.' || quote_ident(attname) from pg_attribute
-    where attrelid = 'public.user_cards'::regclass and attnum > 0 and not attisdropped and attnotnull and not atthasdef and attidentity = ''
+    where attrelid = 'public.user_cards'::regclass and attnum > 0 and not attisdropped
+      and (attnotnull and not atthasdef and attidentity = '' or attidentity = 'a' or attgenerated <> '')
       and attname <> all (array['id', 'user_id', 'card_id', 'count', 'starred', 'is_shiny', 'snapshot_title', 'snapshot_rarity', 'snapshot_category',
         'snapshot_atk', 'snapshot_def', 'obtained_at'])
   union all
@@ -62,8 +63,13 @@ defauts (controle, gravite, detail) as (
   union all
   select 'souhait_double', 'bloquant', user_id::text from public.guild_wishlists where fulfilled_at is null group by user_id having count(*) > 1
   union all
-  -- place_bid (1620) rembourse au meneur dépassé sa dernière mise : absente ou d'un autre montant, des wikibidous se perdent ou naissent.
+  -- place_bid (1620) rembourse au meneur dépassé sa dernière mise : si le meneur, ses mises et leur compte se contredisent, des wikibidous se
+  -- perdent ou naissent.
   select 'meneur_sans_mise', 'bloquant', id::text from tetes where couverte is not true
+  union all
+  select 'vente_ambigue', 'bloquant', copie::text from (:ventes) v
+  union all
+  select 'cle_etrangere', 'bloquant', cle from (:cles) c
   union all
   select 'pseudo_double', 'bloquant', string_agg(id::text, ' ' order by id) from public.profiles group by lower(username) having count(*) > 1
   union all

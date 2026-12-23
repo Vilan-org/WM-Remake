@@ -1,6 +1,7 @@
 -- Rattrapages, après les migrations : ce que nos tables doivent déduire des données de l'original. Une transaction. Se rejoue, même après le GO,
 -- et le doit si les migrations sont rejouées (2050 remet nos succès) : chaque ligne n'agit que là où sa trace manque, tirage et réglages au
--- premier passage seulement.
+-- premier passage seulement. Un succès qu'une migration future ajouterait serait retiré par ce rejeu : lui donner d'abord sa ligne dans
+-- wm_migration.succes.
 --   psql "$URL" -XAtq -v forme=supprimee|marquee -v reserve=debit|blocage [-v marque=<colonne de user_cards>] -f migration/backfill.sql
 -- Déjà faits par les migrations : wm.user_rarity_counts (1300), wm.guild_member_scores (2480). wm.rebuild_draw_pool (1200), que son commentaire
 -- réserve au catalogue d'essai et promet de retirer, sert aussi ici. Comptes Auth sans profil : à la main, après le GO.
@@ -13,12 +14,15 @@ begin
     raise exception 'rattrapage refusé : %', motif;
   end if;
 end $$;
+-- Un seul rattrapage à la fois, et aucun paiement pendant : le second attend, puis lit les mises que le premier vient de débiter.
+lock table wm.wb_ledger in share row exclusive mode;
 select :'reserve' = 'blocage' as blocage, not exists (select from wm.wb_ledger where reason = 'opening') as premier \gset
 
 -- Grand livre. L'ouverture est le solde d'avant les mises en tête, puis chacune a sa ligne, sous la référence que wm.place_bid rembourse.
-\ir tetes.sql
+\ir communes.sql
 create temp table tetes on commit drop as select * from (:tetes) t where not debitee;
-select pg_temp.refus('meneur sans sa mise : ' || string_agg(id::text, ' ' order by id)) from tetes where couverte is not true;
+select pg_temp.refus('enchères où le meneur et les mises se contredisent : ' || string_agg(id::text, ' ' order by id))
+from tetes where couverte is not true;
 \if :blocage
 update public.profiles p set wikibidous_balance = p.wikibidous_balance - m.mises
 from (select meneur, sum(mise) as mises from tetes group by 1) m where p.id = m.meneur;
