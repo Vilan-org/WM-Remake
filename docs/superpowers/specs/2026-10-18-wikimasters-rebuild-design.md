@@ -75,7 +75,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 | @marsidev/react-turnstile | 1.6.2 |
 | vitest / @playwright/test (+ @axe-core/playwright) | 5.0.5 / 1.64.1 |
 | omniroute | 3.8.51, image `diegosouzapw/omniroute:3.8.51` (tag à vérifier au M0) |
-| rea-agents | 6.7.0 |
+| rea-agents | 7.2.0 (corrigé au M7 : la 6.7.0 laissait de côté les corps JSON) |
 | PostgREST (tests du bac à sable) | v12.2.3, binaire statique |
 | Postgres | 17.11 en prod ; 16 dans le bac à sable (SQL compatible 16 et 17, sans `MERGE … RETURNING`) |
 | Node | 24 en CI et sur Vercel ; le code doit aussi tourner sur 22.22 (bac à sable) |
@@ -949,10 +949,10 @@ Dès réception du DUMP-S, appliquer la porte de fidélité du §6.1 et corriger
 4. **Rattrapages** (`migration/backfill.sql`, en une transaction, rejouable ; corrigé au M7 : par lots, un échec au milieu laisserait un état que rien ne sait lire) :
    - une écriture d'ouverture par joueur dans le grand livre, égale au solde courant plus les mises réservées, qui ont chacune leur ligne `bid:<id>` (corrigé au M7 : sans elles, le remboursement d'une mise d'avant la bascule créerait de l'argent) ;
    - `user_rarity_counts` et `user_stats` (victoires comptées depuis l'historique, sans verser de wikibidous) ;
-   - `draw_pool`, `catalog_stats` et `card_source` (correspondance par titre) ;
+   - `draw_pool` et `catalog_stats` ;
    - `auction_escrow` pour les enchères actives, construit à partir de **sa** représentation du séquestre ;
    - `subscriptions`, via `stripe-backfill.ts`, après le dégel (corrigé au M7 : `wm.stripe_apply` refuse tout en maintenance) ;
-   - `catalog_frozen` et `catalog_stats_frozen` à vrai.
+   - `catalog_frozen` et `catalog_stats_frozen` à vrai (corrigé au M7 : ses cartes n'ont pas encore de source, et un chargement les sortirait du tirage ; `card_source` se remplit par titre au premier chargement complet, le catalogue dégelé).
 5. **`wm.apply_regen`** aligné sur sa fonction `sync_profile_packs`. Celle-ci n'est pas remplacée, et **la configuration Auth de son projet n'est pas modifiée**.
 6. **Clé de signature JWT asymétrique** ajoutée **avant T0**, **sans révoquer le secret hérité** : la clé anon et les jetons existants restent valides (à vérifier en répétition). Corrigé au M7 : les caches de clés mettent une vingtaine de minutes à se renouveler, plus que la fenêtre. `getClaims()` vérifie ensuite en local.
 7. **Bascule** : le domaine Vercel pointe vers la nouvelle app ; le webhook Stripe vers le nouveau point d'entrée ; ses clés Turnstile et VAPID passent dans l'environnement. **Personne n'est déconnecté** (même cookie, même clé anon). Les outils tiers, eux, dépendent de l'échéance des anciennes clés, que l'hébergeur retire bascule ou non : la relever avant J-7 (corrigé au M7 : on ne promet plus qu'ils continuent de marcher).
