@@ -1,7 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
 import {
-  balance, befriend, expect, FAILS, hydrated, imageCopy, makePlayer, proposeTrade, rewriteShop, routeOnce, sql, test,
+  balance, befriend, expect, FAILS, hydrated, imageCopy, makePlayer, proposeTrade, rewriteShop, routeOnce, sql, test, UNSURE,
 } from './fixtures'
 
 // 60 copies des cartes n° 0001 à 0060 du catalogue de test (L 1–6, UR 7–30, SR 31–60), la plus récente = le plus grand numéro.
@@ -581,6 +581,35 @@ test('bandeau : totaux, six anneaux vers le prochain succès, cinq dernières ob
     .toEqual([60, 59, 58, 57, 56].map((n) => `${title(n)}, Super rare`))
 })
 
+test('barre de sélection : les toasts passent au-dessus d\'elle, plus sur une autre page (Activity garde la Collection cachée)', async ({ page, login }) => {
+  give60((await login()).uid)
+  await page.goto('/collection')
+  await expect(tiles(page)).toHaveCount(50)
+  // Région posée ici (components/ui/toast.ts la crée au premier toast) : seule la règle d'app/globals.css la déplace.
+  await page.evaluate(() => { document.body.append(Object.assign(document.createElement('div'), { id: 'wm-toasts', style: 'position: fixed; height: 10px' })) })
+  const bottom = () => page.locator('#wm-toasts').evaluate((e) => getComputedStyle(e).bottom)
+  await page.getByRole('button', { name: 'Sélectionner', exact: true }).click()
+  await expect.poll(bottom).toBe('112px')
+  await page.locator('nav.hidden a[href="/global-collection"]').click()
+  await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Collection Globale')
+  await expect(page.locator('[data-selbar]')).toHaveCount(1)
+  expect(await bottom()).not.toBe('112px')
+})
+
+// Un 200 illisible faisait lever la page : « This page couldn't load », coquille comprise.
+for (const [label, reply] of FAILS) {
+  test(`grille en échec (${label}) : « Réessayer » dans la page, la coquille reste ; relue au clic`, async ({ page, login }) => {
+    const { uid } = await login()
+    give60(uid)
+    await routeOnce(page, isCollectionApi, (r) => r.fulfill(reply))
+    await page.goto('/collection')
+    await expect(page.getByText('Ta collection n\'a pas pu être chargée.')).toBeVisible()
+    await expect(page.locator('nav.hidden a')).toHaveCount(13)
+    await page.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(tiles(page)).toHaveCount(50)
+  })
+}
+
 for (const [label, reply] of FAILS) {
   test(`bandeau en échec (${label}) : « Progression indisponible. » et « Réessayer », la grille reste`, async ({ page, login }) => {
     const { uid } = await login()
@@ -736,7 +765,6 @@ for (const [rules, text] of [
 
 // Page d'erreur de la plateforme (délai de la fonction dépassé) : texte brut, aucun JSON.
 // lib/api.ts UNSURE, recopié : les e2e n'importent pas le code de l'app.
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const PLATFORM_504 = { status: 504, contentType: 'text/plain', body: 'An error occurred with your deployment\n\nFUNCTION_INVOCATION_TIMEOUT' }
 const DISCARD_UNSURE = 'La défausse n\'a pas été confirmée : la carte a peut-être été défaussée. Ton solde et ta collection se mettent à jour.'
 const BULK_UNSURE = 'La défausse n\'a pas été confirmée : une partie a peut-être eu lieu. Ton solde et ta collection se mettent à jour.'

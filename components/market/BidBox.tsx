@@ -59,6 +59,12 @@ export function BidBox({ auction, leading, onBid, onSync }: {
   // boutique (navigation, premier plan, ma mise). Relu quand le manque apparaît (pas à chaque frappe), puis à chaque appui sur « Miser »
   // qu'il bloque : une mise rendue ailleurs après son apparition ne le change pas.
   useEffect(() => { if (lacking) void reload() }, [lacking, reload])
+  // Surenchéri sous les yeux du joueur : sa mise lui est rendue, le solde de la note et de la coquille est relu.
+  const led = useRef(leading)
+  useEffect(() => {
+    if (led.current && !leading) void reload()
+    led.current = leading
+  }, [leading, reload])
   // En tête, en vérification ou au-delà du solde : rien à envoyer (aria-disabled et garde de submit, règle 10). Le serveur reste juge.
   const off = leading || verify !== null || lacking
   const refused = error && (error.min === undefined || error.min === auction.min_next_bid) ? error : null

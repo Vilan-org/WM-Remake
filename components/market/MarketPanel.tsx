@@ -15,6 +15,9 @@ export type SalesSummary = { summary: Summary; window: number }
 // « Marché · Rare : 12 wikibidous (2 ventes) », ou « aucune vente récente » : la fiche (MarketPanel) et la boîte de vente (SellBox).
 export const marketLine = (label: string, s?: { average: number; count: number }) =>
   `Marché · ${label}\u00a0: ${s ? `${formatInt(s.average)} ${wikibidous(s.average)} (${formatInt(s.count)} ${plural(s.count, 'vente')})` : 'aucune vente récente'}`
+// Échec des deux lectures : la fiche et la boîte de vente disent le premier.
+export const NO_SUMMARY = 'Le résumé du marché n\'a pas pu être lu.'
+const NO_SALES = 'Les ventes n\'ont pas pu être lues.'
 type Sale = { id: string; rarity: RarityCode; is_shiny: boolean; final_price: number; settled_at: string }
 
 const muted = 'text-sm text-[var(--color-foreground)]/70'
@@ -29,16 +32,17 @@ export function MarketPanel({ cardId }: { cardId: string }) {
   useEffect(() => {
     let live = true
     const path = `/api/marketplace/cards/${cardId}/sales`
-    api<SalesSummary>(`${path}?scope=summary`).then(
-      (r) => { if (live) setSummary(r) },
-      (e) => { if (live) setSummary(userMessage(e, 'Le résumé du marché n\'a pas pu être lu.')) },
+    // Un 2xx illisible est une lecture en échec (règle 12).
+    api<SalesSummary | null>(`${path}?scope=summary`).then(
+      (r) => { if (live) setSummary(r?.summary ? r : NO_SUMMARY) },
+      (e) => { if (live) setSummary(userMessage(e, NO_SUMMARY)) },
     )
-    api<{ recent: Sale[] }>(path).then(
-      (r) => { if (live) setSales(r.recent) },
+    api<{ recent?: Sale[] } | null>(path).then(
+      (r) => { if (live) setSales(Array.isArray(r?.recent) ? r.recent : NO_SALES) },
       (e) => {
         if (!live) return
         setLocked(e instanceof ApiError && (e.body as { code?: unknown } | null)?.code === 'pro_required')
-        setSales(userMessage(e, 'Les ventes n\'ont pas pu être lues.'))
+        setSales(userMessage(e, NO_SALES))
       },
     )
     return () => { live = false }

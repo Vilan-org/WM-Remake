@@ -15,6 +15,7 @@ import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
 import { usePrefs } from '@/lib/prefs'
 import { playRip, unlockAudio } from '@/lib/sounds'
+import { ownId } from '@/lib/reads'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
 
 type SyncRow = { pack_cap: number; packs_remaining: number; packs_last_regen_at: string | null; next_regen_at: string | null }
@@ -40,11 +41,9 @@ const NAME: Record<string, string> = { [OPEN]: 'Paquet standard', [PRO_DAILY]: '
 // Comme l'original, chaque visite appelle sync_profile_packs : le serveur régénère le stock à la lecture (R§3.1). null = illisible.
 async function readStock(): Promise<Stock | null> {
   try {
-    const sb = createBrowserSupabase()
-    const { data: auth } = await sb.auth.getSession()
-    const uid = auth.session?.user.id
+    const uid = await ownId()
     if (!uid) return null
-    const { data, error } = await sb.rpc('sync_profile_packs', { user_id: uid })
+    const { data, error } = await createBrowserSupabase().rpc('sync_profile_packs', { user_id: uid })
     const row = (Array.isArray(data) ? data[0] : data) as SyncRow | null | undefined
     return error || !row ? null : { remaining: row.packs_remaining, cap: row.pack_cap, ...timing(row.packs_last_regen_at, row.next_regen_at) }
   } catch {
@@ -149,6 +148,8 @@ export function PullsClient() {
         // Dernier paquet ouvert ailleurs ; PackStock annonce le stock vide dans sa région polie.
         keepFocus(0)
         setStock((s) => s && { ...s, remaining: 0, nextAt: at(body.next_regen_at) })
+        // Vidé ailleurs : le compteur Paquets de la navigation aussi.
+        reload()
       } else if (body?.code === 'human_verification_required' && !token) {
         // Le panneau de vérification dit le message de l'API ; la relance part du jeton.
         setVerify({ path, text: userMessage(e, 'Vérification anti-bot requise pour continuer.') })
@@ -168,7 +169,12 @@ export function PullsClient() {
   }
 
   // Après un échec, plus de relecture automatique : « Réessayer » la relance (pas de requête toutes les 5 s pour rien).
-  const elapsed = () => { if (!failed && Date.now() - lastSync.current > RESYNC_MS) void read() }
+  // Un paquet revenu : le compteur de la navigation se relit avec le stock.
+  const elapsed = () => {
+    if (failed || Date.now() - lastSync.current <= RESYNC_MS) return
+    void read()
+    reload()
+  }
 
   if (pack) {
     return (

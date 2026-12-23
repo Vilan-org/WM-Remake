@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test'
 import { formatInt, sourceText } from '../lib/format.ts'
 import {
-  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hydrated, makeGuild, makePlayer, noSideScroll, rewriteJson,
-  routeOnce, sql, test, toasts,
+  befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hydrated, makeGuild, makePlayer, noSideScroll, press, rewriteJson, routeOnce,
+  sql, test, toasts, UNSURE,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (batailles, decks, amitiés, grand livre et
@@ -61,7 +61,6 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name })
 const battles = (page: Page) => page.getByRole('tabpanel').getByRole('link')
 const row = (page: Page, u: User) => page.getByRole('tabpanel').getByRole('button', { name: `Contre ${u.username}` })
 const BATTLE_URL = /\/battle\/[0-9a-f-]{36}$/
-const UNSURE = 'L\'action n\'a pas été confirmée : elle a peut-être eu lieu.'
 const LIMIT = 'Limite quotidienne de défis atteinte'
 
 // Modale « Défier un ami » (panneau « Défis du jour ») : l'ami en radio, « Voir la bataille » à la place d'un ami déjà en bataille.
@@ -901,10 +900,6 @@ const source = (page: Page) => page.locator('main').getByText(/^Source\s:/).filt
 const quizSteps = (page: Page) => page.locator('main').getByRole('list', { name: 'Questions de l\'attaque', exact: true }).filter({ visible: true }).getByRole('listitem')
 const ATTACK = 'À toi d\'attaquer : choisis une carte.'
 
-async function press(target: Locator) {
-  await target.focus()
-  await target.press('Enter')
-}
 // Cases des cartes au clavier (Espace), dans l'ordre : chacune cochée, le focus sur elle.
 async function pickDeck(page: Page, titles: string[]) {
   for (const t of titles) {
@@ -1684,6 +1679,23 @@ test('arène en échec à la première lecture : « Réessayer » la relit → l
   await page.getByRole('button', { name: 'Réessayer' }).click()
   await expect(choice(page, ca[0].title)).toHaveAccessibleDescription(new RegExp(` ATK · chaque erreur de ${friend.username}\\s:\\s`))
   await expect(page.getByRole('button', { name: 'Comment ça marche ?' })).toBeVisible()
+})
+
+test('360 px, attaque avec une carte au titre d\'un seul mot de 44 lettres : « Attaquer avec … » passe à la ligne, aucun défilement horizontal', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  const { id, ca } = active(me, friend)
+  const word = 'Hexakosioihexekontahexaphobieanticonstitution'
+  await page.route(`**/api/battles/${id}`, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replaceAll(JSON.stringify(ca[0].title).slice(1, -1), word) })
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await enter(page, id)
+  await choice(page, word).check()
+  await expect(page.getByRole('button', { name: `Attaquer avec ${word}`, exact: true })).toBeVisible()
+  await noSideScroll(page)
 })
 
 test('360 px, en partie contre un pseudo de 24 caractères larges : les trois mini-cartes de chacun au face-à-face, entières à l\'écran et de même taille ; « Abandonner » en icône de 44 px ; aucun défilement horizontal, à l\'attaque (coût d\'une erreur sur la carte cochée et sur chaque ligne) ni à la fin (raison, part de PV)', async ({ page, login }) => {

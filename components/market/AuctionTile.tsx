@@ -6,6 +6,7 @@ import { Amount } from '@/components/ui/Amount'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
 import { Countdown } from '@/components/ui/Countdown'
+import { frameless } from '@/components/ui/panel'
 import { formatAgo, formatInt, formatW, wikibidous } from '@/lib/format'
 import { auctionFace, type Auction } from './types'
 
@@ -90,7 +91,8 @@ export function AuctionTile({ auction: a }: { auction: Auction }) {
 }
 
 // Enchère terminée en ligne (M .row de « Terminées » et de « Tes ventes terminées ») : vignette, titre, ce qui s'est passé, issue et
-// prix. Elle garde l'id du contrat et son lien vers l'enchère (« Historique », « Mes enchères » ; détail d'une retirée : 404, M3-16).
+// prix. Elle garde l'id du contrat et a.card-frame vers l'enchère (R§6.8, règle 1), son cadre effacé (« Historique », « Mes enchères » ;
+// détail d'une retirée : 404, M3-16).
 export function AuctionRow({ auction: a }: { auction: Auction }) {
   const date = a.settled_at && <time dateTime={a.settled_at}>{formatAgo(a.settled_at)}</time>
   const price = a.final_price ?? a.current_bid
@@ -103,7 +105,7 @@ export function AuctionRow({ auction: a }: { auction: Auction }) {
     : [<Badge key="b" tone="muted">Retirée</Badge>, 'Revenue dans ta collection']
   return (
     <div id={`marketplace-auction-${a.id}`}>
-      <Link href={`/marketplace/${a.id}`} className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-[var(--color-surface-light)] max-sm:items-start">
+      <Link href={`/marketplace/${a.id}`} className={`${frameless} flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-[var(--color-surface-light)] max-sm:items-start`}>
         <Card size="mini" card={auctionFace(a)} />
         <span className="min-w-0 flex-1">
           <b className="block font-semibold wrap-anywhere">{a.card.wikipedia_title}</b>

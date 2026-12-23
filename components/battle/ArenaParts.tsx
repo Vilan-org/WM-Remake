@@ -128,7 +128,7 @@ export function AttackChoice({ player, used, against, questions, cost, views, se
       {pick && (
         <button type="button" aria-disabled={busy || undefined} onClick={() => { if (!busy) onAttack(pick.id) }} className={`${playSm} self-end max-sm:w-full`}>
           <Swords aria-hidden="true" className="size-5 shrink-0" />
-          {`Attaquer avec ${pick.wikipedia_title}`}
+          <span className="min-w-0 wrap-anywhere">{`Attaquer avec ${pick.wikipedia_title}`}</span>
         </button>
       )}
     </>

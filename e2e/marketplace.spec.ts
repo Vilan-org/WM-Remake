@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { formatInt, formatW } from '../lib/format.ts'
-import { comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, shop, sql, test } from './fixtures'
+import {
+  balance, comeBack, expect, FAILS, makeCard, makePlayer, noSideScroll, routeOnce, sellCopy, settle as rendered, shop, sql, test,
+} from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a sa carte au titre unique, filtre par ce titre et nettoie à la fin (Global Constraints).
 const title = () => `Zz marché e2e ${randomUUID().slice(-12)}`
@@ -410,12 +412,12 @@ returning id`, { me: me.uid, seller: seller.uid, card }).split('\n')
   await expect(tiles(page).first()).toContainText('Gagnée')
   await expect(tiles(page).locator(':scope > a.card-frame.block.p-3')).toHaveCount(51)
 
-  // Historique en lignes (M6c) : chaque ligne garde son id du contrat et son lien vers l'enchère, sans tuile ni compte à rebours.
+  // Historique en lignes (M6c) : chaque ligne garde son id et son a.card-frame du contrat (R§6.8), sans tuile ni compte à rebours.
   await tablist.getByRole('tab', { name: 'Historique 3' }).click()
   await expect(tiles(page)).toHaveCount(3)
-  await expect(tiles(page).locator(':scope > a.card-frame')).toHaveCount(0)
+  await expect(tiles(page).locator(':scope > a.card-frame.block.p-3')).toHaveCount(0)
   await expect(tiles(page).locator('time.text-amber-600')).toHaveCount(0)
-  await expect(tile(page, sold).locator(':scope > a')).toHaveAttribute('href', `/marketplace/${sold}`)
+  await expect(tile(page, sold).locator(':scope > a.card-frame')).toHaveAttribute('href', `/marketplace/${sold}`)
   await expect(page.getByRole('region', { name: 'Tes ventes terminées' })).toBeVisible()
   // Issue de chaque vente : une retirée ne ressemble plus à une invendue.
   await expect(tile(page, cancelled)).toContainText('Retirée')
@@ -621,6 +623,59 @@ test('en tête : « Miser » inactif, ni clic ni Entrée n\'envoient ; la surenc
   await expect(rows.filter({ hasText: 'En tête' })).toHaveCount(0, { timeout: 1_000 })
   await expect(rows.first()).toHaveText(new RegExp(`^.${me.username}toià l'instantEn tête73 wikibidous$`))
 })
+
+test('surenchéri avec un solde large : ma mise rendue, le solde de la note et de la coquille est relu sans que rien ne manque', async ({ page, login }) => {
+  // Jusqu'à 12 s d'attente du polling, seul (rereadUntil relirait aussi la boutique).
+  test.setTimeout(60_000)
+  const me = await login({ balance: 1000, humanVerified: true })
+  const seller = makePlayer({ humanVerified: true })
+  const other = makePlayer({ balance: 100, humanVerified: true })
+  trash.uids.push(me.uid, seller.uid, other.uid)
+  const { id } = sellOne(seller.uid)
+  sql(`select from wm.place_bid(:'me', :'id', 60) \\g /dev/null`, { me: me.uid, id })
+  await page.goto(`/marketplace/${id}`)
+  await expect(page.getByText(/^Ton solde\s: 940\sW\./)).toBeVisible()
+  sql(`select from wm.place_bid(:'o', :'id', 66) \\g /dev/null`, { o: other.uid, id })
+  await expect(page.getByText(/^Ton solde\s: 1\s000\sW\. 73\sW y seront réservés/)).toBeVisible({ timeout: 25_000 })
+  await expect(balance(page)).toContainText(formatInt(1000))
+})
+
+test('surenchéri vu de « Parcourir » : les réservés et le solde de l\'en-tête changent ensemble', async ({ page, login }) => {
+  test.setTimeout(60_000)
+  const me = await login({ balance: 1000, humanVerified: true })
+  const rival = makePlayer({ balance: 1000, humanVerified: true })
+  trash.uids.push(me.uid, rival.uid)
+  const t = title()
+  const { ids: [id] } = listAuctions(1, t)
+  sql(`select from wm.place_bid(:'me', :'id', 600) \\g /dev/null`, { me: me.uid, id })
+  await search(page, t)
+  await expect(page.getByText('disponibles · 600 W réservés', { exact: true })).toBeVisible()
+  await expect(page.locator('main').getByText('400 W', { exact: true })).toBeVisible()
+  sql(`select from wm.place_bid(:'rival', :'id', 700) \\g /dev/null`, { rival: rival.uid, id })
+  await expect(page.locator('main').getByText(formatW(1000), { exact: true })).toBeVisible({ timeout: 40_000 })
+  await expect(page.getByText('disponibles', { exact: true })).toBeVisible()
+})
+
+for (const [label, reply] of FAILS) {
+  test(`détail : une relecture en échec (${label}) garde l'enchère, le montant tapé et le focus ; la première en échec se dit et se relit`, async ({ page, login }) => {
+    const me = await login({ balance: 1000, humanVerified: true })
+    const seller = makePlayer({ humanVerified: true })
+    trash.uids.push(me.uid, seller.uid)
+    const { id } = sellOne(seller.uid)
+    const isDetail = (u: URL) => u.pathname === `/api/marketplace/${id}`
+    await routeOnce(page, isDetail, (r) => r.fulfill(reply))
+    await page.goto(`/marketplace/${id}`)
+    await expect(page.locator('main').getByRole('alert')).toHaveText('L\'enchère n\'a pas pu être chargée.')
+    await amountField(page).fill('77')
+    let failed = 0
+    await page.route(isDetail, (r) => { failed++; return r.fulfill(reply) })
+    await comeBack(page)
+    await expect.poll(() => failed).toBeGreaterThan(0)
+    await rendered(page)
+    await expect(amountField(page)).toHaveValue('77')
+    await expect(amountField(page)).toBeFocused()
+  })
+}
 
 test('solde insuffisant : « Il te manque n W pour miser m W. », « Boutique » ouvre la boutique, « Miser » inactif ; un montant à portée le rend ; ma mise rendue ailleurs, « Miser » relit le solde', async ({ page, login }) => {
   // 64 W, dont 60 misés sur une autre enchère : 4 W de solde ici.
@@ -860,6 +915,22 @@ test('« Finaliser la vente » à l\'échéance, par l\'horloge et sans règleme
   await expect(page.locator('main').getByText('Remportée', { exact: true })).toBeVisible()
   await expect(page.getByText('Vendue pour 10 wikibidous', { exact: true })).toBeVisible()
   await expect(settle).toHaveCount(0)
+})
+
+test('vendeur à 360 px : un titre d\'un seul mot de 46 lettres ne déborde ni dans « Retirer la vente », ni dans la fiche', async ({ page, login }) => {
+  const me = await login({ humanVerified: true })
+  trash.uids.push(me.uid)
+  const t = `Zz${'anticonstitutionnelle'.repeat(2)}${randomUUID().slice(-2)}`
+  const { card, id } = sellOne(me.uid, t)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(`/marketplace/${id}`)
+  await expect(page.getByText(`Possible tant que personne n'a misé : ${t} revient dans ta collection.`)).toBeVisible()
+  await noSideScroll(page)
+  sql(`select from wm.grant_copy(:'u', :'card', false) \\g /dev/null`, { u: me.uid, card })
+  const dialog = await openCopy(page, t)
+  await expect(dialog.getByRole('heading', { level: 2, name: t })).toBeVisible()
+  expect(await dialog.evaluate((e) => [e, ...e.querySelectorAll('*')].filter((x) => x.scrollWidth > x.clientWidth && /auto|scroll/.test(getComputedStyle(x).overflowX)
+    && x.getAttribute('role') !== 'tablist').length)).toBe(0)
 })
 
 test('détail à 360 px : un titre d\'un seul long mot passe à la ligne, ni la page ni main ne défilent en largeur', async ({ page, login }) => {
@@ -1371,6 +1442,19 @@ test('clavier : Tab jusqu\'à « Mettre aux enchères », Entrée, mise, Tab ver
   await expect(page).toHaveURL(AUCTION_URL)
   expect(listed(page, me.uid)).toBe('77 180')
 })
+
+for (const [label, reply] of FAILS) {
+  test(`onglet « Marché » de la modale en échec (${label}) : les deux lectures le disent, jamais un panneau vide`, async ({ page, login }) => {
+    const { uid } = await login()
+    trash.uids.push(uid)
+    const { t } = copyOf(uid)
+    await page.route('**/api/marketplace/cards/*/sales*', (r) => r.fulfill(reply))
+    const dialog = await openCopy(page, t)
+    await dialog.getByRole('tab', { name: /^Marché/ }).click()
+    await expect(dialog.getByText('Le résumé du marché n\'a pas pu être lu.', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Les ventes n\'ont pas pu être lues.', { exact: true })).toBeVisible()
+  })
+}
 
 test('onglet « Marché » de la modale : pastille PRO, résumé pour tous ; joueur gratuit → « Fonction réservée aux membres Pro » ; un Pro voit les ventes', async ({ page, login }) => {
   const free = await login()

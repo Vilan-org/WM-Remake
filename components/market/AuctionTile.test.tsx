@@ -114,10 +114,10 @@ describe('AuctionTile (DOM du contrat, R§6.8)', () => {
 const row = (a: Partial<Auction> = {}) => renderToStaticMarkup(<AuctionRow auction={{ ...base, ...a }} />)
 
 describe('AuctionRow (historique et enchères terminées en lignes, M6c)', () => {
-  test('div#marketplace-auction-<id> > a vers /marketplace/<id> ; ni tuile du contrat, ni compte à rebours, ni classe glow- (vignette)', () => {
+  test('div#marketplace-auction-<id> > a.card-frame vers /marketplace/<id> (R§6.8), cadre effacé ; ni tuile du contrat, ni compte à rebours, ni classe glow- (vignette)', () => {
     const h = row({ status: 'cancelled' })
-    expect(h).toMatch(new RegExp(`^<div id="marketplace-auction-${ID}"><a [^>]*href="/marketplace/${ID}"`))
-    expect(h).not.toContain('card-frame')
+    expect(h).toMatch(new RegExp(`^<div id="marketplace-auction-${ID}"><a class="card-frame border-0 bg-transparent [^>]*href="/marketplace/${ID}"`))
+    expect(h).not.toContain('block p-3')
     expect(h).not.toContain('text-amber-600')
     expect(h).not.toContain('glow-')
     expect(h).toContain('role="img" aria-label="Chat, Ultra rare"')

@@ -16,8 +16,9 @@ export function ProDailyBlock({ busy, onClaim }: { busy: boolean; onClaim: () =>
 
   useEffect(() => {
     let live = true
-    api<Status>('/api/packs/pro-daily', { headers: calendarTz() }).then(
-      (s) => { if (live) setStatus(s) },
+    api<Status | null>('/api/packs/pro-daily', { headers: calendarTz() }).then(
+      // Un 2xx illisible est une lecture en échec (règle 12).
+      (s) => { if (live) setStatus(typeof s?.eligible === 'boolean' ? s : 'error') },
       // S:82 gardé tel quel (G22 du M6b, docs/decisions-graphify.md).
       () => { if (live) setStatus('error') },
     )

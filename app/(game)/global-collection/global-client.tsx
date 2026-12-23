@@ -92,9 +92,12 @@ export function GlobalClient() {
 
   useEffect(() => {
     let live = true
-    api<CardsPage>(`/api/cards?${query}`)
-      .then((r) => { if (live) setData({ ...r, key, page, q, wishlist, missing }) })
-      .catch(() => { if (live) setFailedKey(key) })
+    // Un 2xx illisible ou sans cartes est une lecture en échec (règle 12).
+    api<CardsPage | null>(`/api/cards?${query}`).catch(() => null).then((r) => {
+      if (!live) return
+      if (Array.isArray(r?.cards)) setData({ ...r, key, page, q, wishlist, missing })
+      else setFailedKey(key)
+    })
     // Nouvelle requête : l'échec d'avant s'efface.
     return () => {
       live = false

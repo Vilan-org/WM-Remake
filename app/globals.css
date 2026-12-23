@@ -142,8 +142,9 @@ html.reduce-motion ::after {
 }
 
 /* Barre d'actions de la sélection collée en bas (Collection, M .selecting .toasts) : les toasts passent au-dessus d'elle. Hors calque,
-   comme l'id qu'il vise : les utilitaires de la région (components/ui/toast.ts) cèdent. :has() : Baseline depuis 2023-12. */
-body:has([data-selbar]) #wm-toasts {
+   comme l'id qu'il vise : les utilitaires de la région (components/ui/toast.ts) cèdent. :has() : Baseline depuis 2023-12. Sauf la barre d'une
+   Collection quittée, gardée par Activity sous un display: none en ligne. */
+body:has([data-selbar]):not(:has([style*='display: none'] [data-selbar])) #wm-toasts {
   bottom: calc(230px + env(safe-area-inset-bottom, 0px));
   @media (width >= 48rem) {
     bottom: 7rem;

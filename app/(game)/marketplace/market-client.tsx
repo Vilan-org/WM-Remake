@@ -55,7 +55,7 @@ const readMine = async (page: number) => {
 // shortcut: onglet et filtres en mémoire et non dans l'adresse (comme /global-collection) ; les passer en ?tab/q/sort/rarity si on le demande.
 export function MarketClient() {
   const id = useId()
-  const { state: shop, failed: shopFailed } = useShop()
+  const { state: shop, failed: shopFailed, reload } = useShop()
   const [tab, setTab] = useState<Tab>('browse')
   // Compteurs des onglets, quota, mes mises : page 1 de ?mine=1, lecture par joueur non cachée, sans polling sur Parcourir (M3-R14).
   const [mine, setMine] = useState<MineLists | null>(null)
@@ -107,6 +107,13 @@ export function MarketClient() {
   const reserved = mine?.reserved ?? 0
   const outbid = bids.filter((a) => a.my_state === 'outbid').length
   const myBids = new Map(bids.map((a) => [a.id, a]))
+  // Réservés ou surenchéris changés depuis la lecture d'avant : une mise a été placée ou rendue, le solde affiché à côté se relit.
+  const held = mine && `${reserved}|${outbid}`
+  const wasHeld = useRef(held)
+  useEffect(() => {
+    if (wasHeld.current && held !== wasHeld.current) void reload()
+    wasHeld.current = held
+  }, [held, reload])
   // Tuile de Parcourir : la plus fraîche des deux lectures (liste en cache jusqu'à 3 s, mes mises non ; le prix d'une enchère misée ne fait
   // que monter), sans « Ta mise » ; je mène si et seulement si son prix est ma dernière mise (une mise dépasse le prix, wm.min_next_bid).
   const mark = (a: Auction): Auction => {

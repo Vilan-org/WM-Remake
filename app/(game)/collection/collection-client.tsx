@@ -133,9 +133,12 @@ function CollectionBody() {
   useEffect(() => {
     if (waiting) return
     let live = true
-    api<CollectionPage>(`/api/my-collection${query}`)
-      .then((r) => { if (live) setData({ ...r, key }) })
-      .catch(() => { if (live) setFailedKey(key) })
+    // Un 2xx illisible ou sans collection est une lecture en échec (règle 12).
+    api<CollectionPage | null>(`/api/my-collection${query}`).catch(() => null).then((r) => {
+      if (!live) return
+      if (Array.isArray(r?.collection)) setData({ ...r, key })
+      else setFailedKey(key)
+    })
     // Nouvelle requête : l'échec d'avant s'efface, une adresse qui avait échoué ne remontre pas l'erreur pendant sa relecture.
     return () => {
       live = false

@@ -404,6 +404,18 @@ test('« Effacer la recherche » dans le champ : champ vidé et focalisé, catal
 })
 
 for (const [label, reply] of FAILS) {
+  test(`catalogue en échec (${label}) : « Réessayer » dans la page, la coquille reste ; relu au clic`, async ({ page, login }) => {
+    await login()
+    await routeOnce(page, (u) => u.pathname === '/api/cards', (route) => route.fulfill(reply))
+    await page.goto('/global-collection')
+    await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible()
+    await expect(page.locator('nav.hidden a')).toHaveCount(13)
+    await page.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(cards(page)).toHaveCount(50)
+  })
+}
+
+for (const [label, reply] of FAILS) {
   test(`« n à toi » illisible (${label}) : le bandeau du catalogue reste, sans « à toi »`, async ({ page, login }) => {
     await login()
     await routeOnce(page, isMineApi, (route) => route.fulfill(reply))

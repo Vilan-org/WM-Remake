@@ -26,8 +26,9 @@ import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
 import { api, ApiError, apiOnce, calendarTz, unsure, userMessage } from '@/lib/api'
 import { cartes, formatAgo, formatInt, formatW } from '@/lib/format'
-import { acceptedFriends, type Friendship, type Player } from '@/lib/friends'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { acceptedFriends, type Player } from '@/lib/friends'
+import { useOnScreen } from '@/lib/on-screen'
+import { ownId, readFriendships } from '@/lib/reads'
 import { buildBody, invertTrade, sideCount, type Picks } from './compose'
 import { Swap } from './parts'
 import { TradeRules } from './TradeRules'
@@ -82,7 +83,8 @@ function Quantity({ n, max, off, onSet }: { n: number; max: number; off: boolean
       onFocus={(e) => e.target.select()}
       onChange={(e) => {
         const digits = e.target.value.replace(/\D/g, '')
-        setText(digits)
+        // « 0 » n'est pas gardé : le champ montre l'exemplaire resté choisi (la case de la carte le retire).
+        setText(digits && !Number(digits) ? null : digits)
         onSet(clamp(digits))
       }}
       onBlur={() => setText(null)}
@@ -193,6 +195,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
   const [error, setError] = useState<string | null>(null)
   const busy = useRef({ offer: false, ask: false })
   const inflight = useRef(false)
+  const onScreen = useOnScreen()
   const keys = useRef(new Map<string, string>())
   // Générations : une lecture tardive n'écrase pas une plus récente ; la lecture de la page relance les deux panneaux en page 0.
   const gens = useRef({ head: 0, offer: 0, ask: 0 })
@@ -224,9 +227,9 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
     const go = ++gens.current.offer
     const ga = ++gens.current.ask
     const qs = { offer: sides?.offer.q ?? '', ask: sides?.ask.q ?? '' }
-    const session = createBrowserSupabase().auth.getSession().then(({ data }) => data.session?.user.id ?? null, () => null)
+    const session = ownId()
     void Promise.all([
-      api<{ friendships: Friendship<Player>[] } | null>('/api/friends').then((r) => (Array.isArray(r?.friendships) ? r.friendships : null), () => null),
+      readFriendships(),
       session,
       parentId
         ? api<{ trade: Trade } | null>(`/api/trades/${encodeURIComponent(parentId)}`).then((r) => r?.trade ?? null,
@@ -374,7 +377,7 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
       setWb({ offer: '', ask: '' })
       // Compteur Échanges de la barre (E6).
       void reload()
-      router.push(`/trades/${t.id}`)
+      if (onScreen.current) router.push(`/trades/${t.id}`)
     } catch (e) {
       // Refus : le message du serveur. Issue inconnue : la clé reste ; un 503 codé (BUSY) garde son texte.
       setError(userMessage(e, unsure(e) ? UNSURE : 'L\'action n\'a pas abouti.'))
@@ -495,6 +498,8 @@ function Composer({ withId, parentId, onFriends, sending, setSending }: {
                       <button type="button" aria-label="Un de plus" aria-disabled={n >= c.count || sending || undefined} onClick={() => { if (n < c.count) setQty(w, c.id, n + 1) }} className={`${iconBtn} aria-disabled:opacity-50`}>
                         <Plus className="size-4" />
                       </button>
+                      {/* Effet d'« Un de plus » et « Un de moins », annoncé : le champ n'est pas une région vivante. */}
+                      <output className="sr-only">{`${formatInt(n)} / ${formatInt(c.count)}`}</output>
                     </div>
                   )}
                   {(lock || wish) && (

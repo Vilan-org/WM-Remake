@@ -940,6 +940,8 @@ test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, i
   await more.click()
   await more.click()
   await expect(heading).toHaveText('Tu offres (3/100)')
+  // L'effet des deux boutons, annoncé.
+  await expect(steps.getByRole('status')).toHaveText('3 / 3')
   const typed = steps.getByRole('textbox', { name: 'Exemplaires, 3 au plus' })
   await expect(typed).toHaveValue('3')
   await expect(more).toHaveAttribute('aria-disabled', 'true')
@@ -951,8 +953,11 @@ test('pas à pas : une pile de 3 cochée → 1 ; « Un de plus » jusqu\'à 3, i
   await expect(heading).toHaveText('Tu offres (2/100)')
   // Au clavier, sans 59 clics pour 60 exemplaires : la saisie remplace la valeur, le compte suit chaque frappe, 45 est ramené à 3.
   await typed.focus()
-  await page.keyboard.type('1')
+  // « 0 » n'est pas gardé : le champ montre l'exemplaire qui reste offert.
+  await page.keyboard.type('0')
+  await expect(typed).toHaveValue('1')
   await expect(heading).toHaveText('Tu offres (1/100)')
+  await typed.fill('1')
   await page.keyboard.press('Backspace')
   await expect(typed).toHaveValue('')
   await page.keyboard.type('45')
@@ -1140,8 +1145,8 @@ test('pages (E15) et filtre : « Suivant » → la page 2 (12 par page), le choi
   await filter.fill(titleOf(kept).slice(-4))
   await filter.press('Enter')
   await arrived
-  // Pendant la lecture, une case de l'ancienne liste prend le focus ; elle disparaît avec elle.
-  await offer.getByRole('checkbox').nth(1).focus()
+  // Pendant la lecture, une case de l'ancienne liste (pas celle que le filtre garde) prend le focus ; elle disparaît avec elle.
+  await offer.getByRole('checkbox').and(page.locator(`:not([aria-label=${JSON.stringify(`Donner ${titleOf(kept)}`)}])`)).nth(1).focus()
   release()
   await expect(offer.getByRole('checkbox')).toHaveCount(1)
   await expect(filter).toBeFocused()
@@ -1375,6 +1380,20 @@ test('clé gardée (M4-8) : POST passé au serveur puis 503, l\'incertitude dite
   expect(keys).toHaveLength(3)
   expect(new Set(keys).size).toBe(1)
   expect(sql(`select count(*) from public.trades where initiator_id = :'me'`, { me: me.uid })).toBe('1')
+})
+
+test('réponse tardive de l\'envoi, le joueur déjà sur une autre page : le toast, sans l\'emmener vers l\'échange', async ({ page, login }) => {
+  const { other, mine } = await friends(login, 1)
+  const { release, arrived } = await holdOnce(page, '**/api/trades', (r) => r.request().method() === 'POST')
+  await open(page, `/trades/new?with=${other.uid}`)
+  await give(page, mine[0]).check()
+  await page.getByRole('button', { name: 'Proposer l\'échange' }).click()
+  await arrived
+  await page.locator('nav.hidden a[href="/collection"]').click()
+  await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Collection')
+  release()
+  await expect(toasts(page)).toContainText(`Échange proposé à ${other.username}.`)
+  await expect(page).toHaveURL(/\/collection/)
 })
 
 test('envoi en vol : case, pas à pas, « Retirer », wikibidous, filtre et liste des amis figés pendant le POST ; le 503 qui suit vaut pour le corps envoyé, la relance garde sa clé, un seul échange', async ({ page, login }) => {

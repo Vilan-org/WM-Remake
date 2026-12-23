@@ -27,9 +27,10 @@ import { toast } from '@/components/ui/toast'
 import { api, ApiError, apiOnce, unsure, userMessage } from '@/lib/api'
 import { serverNow, subscribeClock } from '@/lib/clock'
 import { formatAgo, formatInt, formatTime, formatW, profileHref, wikibidous } from '@/lib/format'
+import { useOnScreen } from '@/lib/on-screen'
 import { usePoll } from '@/lib/poll'
 import { rarityOf } from '@/lib/rarity'
-import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { ownId } from '@/lib/reads'
 import { readWished, saveWished, WISH_FAILED } from '@/lib/wishlist'
 
 type Bid = { amount: number; placed_at: string; bidder: { username: string; avatar_url: string | null } }
@@ -40,6 +41,7 @@ const entry = navEntry('/marketplace')
 const STALE_MS = 2_000
 // Réponse perdue ou 5xx : l'action a pu avoir lieu ; relancée, elle garde sa clé (apiOnce) et le serveur rejoue sa réponse.
 const UNSURE = 'L\'action n\'a pas été confirmée\u00a0: elle a peut-être eu lieu. L\'enchère se met à jour.'
+const UNREAD = 'L\'enchère n\'a pas pu être chargée.'
 // Chiffre clé (M .ench-kpi) et bloc de gestion du vendeur (M .ench-g) : surface claire dans le panneau.
 const kpi = 'grid content-start gap-1 rounded-[14px] bg-[var(--color-surface-light)] px-4 py-3.5 outline-none max-lg:p-3'
 const kpiSub = 'text-[13px] text-[var(--color-foreground)]/70 tabular-nums'
@@ -83,6 +85,7 @@ export function AuctionClient() {
   // Relecture programmée après une écriture (STALE_MS) : un minuteur d'effet, coupé au démontage et au masquage par Activity.
   const [reread, setReread] = useState(0)
   const inflight = useRef(false)
+  const onScreen = useOnScreen()
   const keys = useRef(new Map<string, string>())
   // Lectures parties avant cet instant (performance.now) jetées : elles déferaient la réponse d'une écriture.
   const hold = useRef(0)
@@ -97,9 +100,14 @@ export function AuctionClient() {
   // Rend le détail appliqué, ou null (lecture jetée ou en échec).
   const read = () => {
     const started = performance.now()
-    return api<Detail>(`/api/marketplace/${id}`).then(
+    return api<Detail | null>(`/api/marketplace/${id}`).then(
       (d) => {
         if (started < hold.current) return null
+        // Un 2xx illisible est une lecture en échec (règle 12) : l'enchère affichée, le montant tapé et le focus restent.
+        if (!d?.auction) {
+          setFailed(UNREAD)
+          return null
+        }
         setDetail(d)
         setFailed(null)
         return d
@@ -107,7 +115,7 @@ export function AuctionClient() {
       (e) => {
         // Inconnue ou retirée (404), adresse invalide (400) : « Auction not found ». Autre échec : l'enchère affichée reste.
         if (e instanceof ApiError && (e.status === 404 || e.status === 400)) setMissing(true)
-        else setFailed(userMessage(e, 'L\'enchère n\'a pas pu être chargée.'))
+        else setFailed(userMessage(e, UNREAD))
         return null
       },
     )
@@ -124,7 +132,7 @@ export function AuctionClient() {
   }, [reread])
 
   useEffect(() => {
-    void createBrowserSupabase().auth.getSession().then(({ data }) => setUid(data.session?.user.id ?? null))
+    void ownId().then(setUid)
   }, [])
   const cardId = a?.card_id
   useEffect(() => {
@@ -200,7 +208,7 @@ export function AuctionClient() {
 
   const cancel = () => act('cancel', `/api/marketplace/${id}`, { method: 'DELETE' }, () => {
     toast('Enchère retirée\u00a0: la carte est revenue dans ta collection.')
-    router.push('/marketplace')
+    if (onScreen.current) router.push('/marketplace')
   })
 
   function reprice(e: FormEvent) {
@@ -417,7 +425,7 @@ export function AuctionClient() {
                 </div>
                 <div className={box}>
                   <h2 className={boxTitle}><Undo2 />Retirer la vente</h2>
-                  <p className={boxText}>
+                  <p className={`${boxText} wrap-anywhere`}>
                     {canCancel
                       ? `Possible tant que personne n'a misé\u00a0: ${title} revient dans ta collection.`
                       : 'Une enchère en cours ne peut pas être retirée\u00a0: quelqu\'un a déjà misé.'}

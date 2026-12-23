@@ -11,7 +11,7 @@ import { toast } from '@/components/ui/toast'
 import { WCoin } from '@/components/ui/WCoin'
 import { tabKey } from '@/components/ui/tabs'
 import { danger, ghost, iconBtn } from '@/components/ui/button'
-import { api, apiOnce, unsure, UNSURE, userMessage } from '@/lib/api'
+import { api, apiOnce, unsure, UNSURE, userMessage, writeError } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { usePrefs } from '@/lib/prefs'
 import { rarityOf, type RarityCode } from '@/lib/rarity'
@@ -177,7 +177,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
         closeRef.current?.focus()
       }
     } catch (e) {
-      setReportError(unsure(e) ? UNSURE : userMessage(e, UNSURE))
+      setReportError(writeError(e, UNSURE))
     }
     reportBusy.current = false
   }
@@ -276,7 +276,7 @@ export function CardModal({ item, onClose, onDiscarded, onChanged, onListed, onU
         </div>
         <div className="flex-1 flex flex-col min-w-0 md:pr-2 gap-4">
           <div className="md:pr-10">
-            <h2 id={`${id}-title`} className="text-xl font-bold" style={{ fontFamily: 'var(--font-heading)' }}>
+            <h2 id={`${id}-title`} className="text-xl font-bold wrap-anywhere" style={{ fontFamily: 'var(--font-heading)' }}>
               {face.wikipedia_title}
             </h2>
             <p className="text-sm font-semibold" style={{ color: `var(--color-rarity-${r.css})` }}>

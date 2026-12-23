@@ -512,6 +512,17 @@ test('réponse perdue après l\'ouverture (504) : message français, stock relu,
   expect(sql(`select packs_remaining from public.profiles where id = :'uid'`, { uid })).toBe('2')
 })
 
+for (const [label, reply] of FAILS) {
+  test(`« Paquet PRO du jour » en échec (${label}) : dit dans son bloc, plus en chargement`, async ({ page, login }) => {
+    await login()
+    await page.route('**/api/packs/pro-daily', (r) => r.fulfill(reply))
+    await page.goto('/pulls')
+    const block = page.getByRole('region', { name: 'Paquet PRO du jour' })
+    await expect(block).toContainText('Le paquet du jour n\'a pas pu être lu.')
+    await expect(block).toHaveAttribute('aria-busy', 'false')
+  })
+}
+
 test('stock vidé ailleurs : « Ouvrir » refusé (0 paquet) garde le focus dans la page et annonce le stock vide', async ({ page, login }) => {
   const { uid } = await login({ humanVerified: true })
   onePack(uid)
@@ -519,9 +530,12 @@ test('stock vidé ailleurs : « Ouvrir » refusé (0 paquet) garde le focus dans
   await expect(stockFrame(page)).toContainText('1 / 10')
   // Un autre onglet vient d'ouvrir le dernier paquet : la base dit 0, la page montre encore 1.
   sql(`update public.profiles set packs_remaining = 0, packs_last_regen_at = now() where id = :'uid'`, { uid })
+  const badge = page.locator('nav.hidden a[href="/pulls"] + span[aria-hidden="true"]')
+  await expect(badge).toHaveText('1')
   await openButton(page).focus()
   await page.keyboard.press('Enter')
   await expect(stockFrame(page)).toContainText('0 / 10')
+  await expect(badge).toHaveCount(0)
   await expect(openButton(page)).toBeDisabled()
   await expect(page.getByRole('status').filter({ hasText: 'Plus de paquets disponibles' })).toBeVisible()
   await expect(page.locator('body')).not.toBeFocused()
