@@ -80,7 +80,7 @@ export function NotificationPanel({ onClose, anchor }: { onClose: () => void; an
 
   // Voulu, même sous « Aucune notification. » : « Tout marquer comme lu » suit aussi le badge, pour effacer les non-lues au-delà des 50 affichées.
   const none = !unread && !list?.some((n) => !n.read)
-  // Non lues parmi les 50 affichées (list_caps) : au-delà, le sous-titre décrit la liste, pas le total (docs/suivi.md, E9) ;
+  // Non lues parmi les 50 affichées (list_caps) : au-delà, le sous-titre décrit la liste, pas le total (parity/allowed-diffs.ts, E9) ;
   // « Tout est lu » seulement si le badge le dit aussi.
   const shown = list?.filter((n) => !n.read).length ?? 0
   const sub = !list ? null : none ? 'Tout est lu' : shown ? `${formatInt(shown)} non lue${shown > 1 ? 's' : ''}` : null

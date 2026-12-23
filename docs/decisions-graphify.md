@@ -1316,7 +1316,7 @@ Format : ce qui a été tranché — pourquoi — coût si c'est faux. Les rulin
 
 ### M6c — interface « jeu » (2026-12-06 au 2026-12-23)
 
-Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajouts, un par ligne avec leurs tests : `docs/suivi.md`, « Écarts permis » (E1 à E19, V11) et « Ajouts du M6c ».
+Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajouts, un par ligne avec leurs tests : `parity/allowed-diffs.ts` (E1 à E19, V11) et `docs/suivi.md`, « Ajouts du M6c ».
 
 **Décisions de l'utilisateur, validées le 2026-12-06 avec les maquettes**
 
@@ -1328,7 +1328,7 @@ Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajou
 - **V8. Économie : pas maintenant.** Ni recharge de paquets, ni « meilleures chances » (E18) ; G1 et G7 du M6b tiennent.
 - **V9. Présence en ligne** : montrée aux amis et à la guilde seulement, jamais à un inconnu ni sur un profil privé, « Masquer ma présence » dans `/settings`.
 - **V10.** Là où la maquette change le fonctionnement : profil de soi en vue et édition dans `/settings` (E11), ouverture de paquet menée comme la maquette (E19) ; quiz et guilde gardés.
-- **V11. Typographie française de tous les textes visibles.** Règle du contrôleur, seule exception : les chaînes lues par les sélecteurs des extensions gardent leur forme exacte (liste blanche dans `docs/suivi.md`) — pourquoi : casser une extension retirerait une fonction aux joueurs — coût si faux : quelques chaînes à convertir.
+- **V11. Typographie française de tous les textes visibles.** Règle du contrôleur, seule exception : les chaînes lues par les sélecteurs des extensions gardent leur forme exacte (liste blanche dans `parity/allowed-diffs.ts`, V11) — pourquoi : casser une extension retirerait une fonction aux joueurs — coût si faux : quelques chaînes à convertir.
 
 **Choix par défaut du plan, que l'utilisateur peut rouvrir** (« pourquoi » et détail dans le plan)
 

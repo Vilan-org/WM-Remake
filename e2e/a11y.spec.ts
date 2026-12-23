@@ -28,7 +28,7 @@ async function expectNoSeriousViolations(page: Page, known?: Known) {
   expect(serious).toEqual([])
 }
 
-// R21 : écart de contrat connu, consigné pour le M7 (parity/allowed-diffs) — le DOM de R§6.5 `[role=listbox] li[role=option] button`
+// R21 : exception axe, DOM gardé fidèle (donc hors de parity/allowed-diffs.ts) — le DOM de R§6.5 `[role=listbox] li[role=option] button`
 // fait lever nested-interactive à axe tant que la liste est ouverte (boutons hors tabulation, clavier par aria-activedescendant).
 const TAG_OPTION: Known = { rule: 'nested-interactive', selector: '[role=listbox] li[role=option]' }
 
@@ -751,7 +751,7 @@ test('axe /battle/<id> : choix des cartes, une carte cochée ; quiz ; fin', asyn
   }
 })
 
-// Écart de contrat connu, comme R21 (à consigner pour le M7) : l'offre de R§6.8 garde le nom figé « Voir le détail de l'échange » sur un
+// Exception axe, comme R21 (DOM gardé fidèle) : l'offre de R§6.8 garde le nom figé « Voir le détail de l'échange » sur un
 // bouton qui contient « De <pseudo> », le statut, la date et les colonnes ; axe y lève label-content-name-mismatch (WCAG 2.5.3). Les
 // offres se distinguent par aria-describedby (M4-15).
 const TRADE_OFFER: Known = { rule: 'label-content-name-mismatch', selector: 'div.card-frame.p-4 > button[aria-label="Voir le détail de l\'échange"]' }
