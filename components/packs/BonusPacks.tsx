@@ -1,7 +1,7 @@
 'use client'
 
 import { Gift } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { HumanCheck } from '@/components/auth/HumanCheck'
 import type { CardInPack } from '@/components/packs/PackOpening'
 import { primary } from '@/components/ui/button'
@@ -52,6 +52,15 @@ export function BonusPacks({ onCards, onRetried }: { onCards: (cards: CardInPack
     return okS && okG
   }, [])
 
+  // Liste relue après un refus, une fois rendue : le dernier paquet a pu disparaître avec son bouton focalisé, le focus ne reste pas sur body.
+  const relisted = useRef(false)
+  const onList = useEffectEvent(() => {
+    if (!relisted.current) return
+    relisted.current = false
+    if (document.activeElement === document.body) onRetried()
+  })
+  useEffect(() => onList(), [specials, grace])
+
   // Relue à chaque montage : PullsClient remonte la page au retour d'une révélation.
   useEffect(() => {
     live.current = true
@@ -81,9 +90,9 @@ export function BonusPacks({ onCards, onRetried }: { onCards: (cards: CardInPack
       if (code === 'human_verification_required' && !token) setVerify({ intent, path, name, body, text: userMessage(e, 'Vérification anti-bot requise pour continuer.') })
       else setError(userMessage(e, sent && unsure(e) ? UNSURE_TEXT : 'Le paquet n\'a pas pu être récupéré, réessaie.'))
       // Introuvable ou déjà réclamé ailleurs : la liste est périmée.
-      // Le dernier paquet peut disparaître avec son bouton focalisé : le focus ne reste pas sur body.
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
-        void read().then(() => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) onRetried() }))
+        relisted.current = true
+        void read()
       }
     } finally {
       inflight.current = false

@@ -784,6 +784,8 @@ test('paquet spécial retiré côté serveur avant le clic : 404 « Paquet intro
     const button = offered(page).getByRole('button', { name: `Récupérer ${name}` })
     await expect(button).toBeVisible()
     sql(`delete from wm.special_packs where id = :'id'`, { id })
+    // Machine lente : la liste relue n'est rendue qu'après l'image suivante, le focus doit l'attendre.
+    await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 8 })
     await button.click()
     await expect(page.getByRole('alert').filter({ hasText: 'Paquet introuvable' })).toBeVisible()
     await expect(button).toHaveCount(0)
