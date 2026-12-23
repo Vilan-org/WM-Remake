@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/Modal'
 // Boîte « jeu » (M .dlg.modal) : 680 px centrée au bureau, feuille du bas au téléphone ; en-tête (icône, titre, sous-titre, croix),
 // corps qui défile seul, pied d'actions. L'aide (HelpDialog), le défi et le défi reçu de /battle ; l'analyse du marché et la carte en
 // grand de l'enchère, sans pied (et la carte sans icône, comme M .ench-dlg). narrow : 460 px au bureau (M .dlg-retirer, retrait d'un ami) ;
-// wide : 940 px (M .dlg-vitrine, « Ma vitrine » de /profile).
+// wide : 940 px (M .dlg-vitrine, les choix d'une carte : « Ma vitrine », avatar, demande à la guilde).
 export function SheetDialog({ onClose, icon: Icon, title, sub, closeLabel, closeOff, titleRef, body, footer, narrow, wide, children }: {
   onClose: () => void
   icon?: LucideIcon

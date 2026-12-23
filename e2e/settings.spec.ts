@@ -1058,6 +1058,7 @@ test('/settings à 360 px, avatar et bio de 280 posés : aucun défilement horiz
   const me = await login()
   trash.push(me.uid)
   const copy = imageCopy(me)
+  imageCopy(me)
   sql(`update public.profiles p set avatar_user_card_id = uc.id, avatar_url = k.image_url, bio = :'bio'
 from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy' and p.id = :'uid'`, { copy, uid: me.uid, bio: 'b'.repeat(280) })
   await page.setViewportSize({ width: 360, height: 800 })
@@ -1071,8 +1072,15 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
   await expectTargets(...await targets.all())
   await profile(page).getByRole('button', { name: 'Changer l\'avatar' }).click()
   const dialog = page.getByRole('dialog', { name: 'Choisir ton avatar' })
-  await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(1)
+  await expect(dialog.locator('div[class*="glow-"]')).toHaveCount(2)
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
+  // Feuille du bas (SheetDialog) : deux cartes de front, la croix et « Annuler » sous le pouce ; la croix rend le focus à l'ouvreur.
+  expect(new Set(await dialog.getByRole('listitem').evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetTop))).size).toBe(1)
+  const x = dialog.getByRole('button', { name: 'Fermer le choix de l\'avatar' })
+  await expectTargets(x, dialog.getByRole('button', { name: 'Annuler' }))
+  await x.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(profile(page).getByRole('button', { name: 'Changer l\'avatar' })).toBeFocused()
 })
 
 // Ajouts de la Task 25 (O10) : familles push en plus, « Réduire les animations », « Pro depuis », contact au staff, changement d'adresse.

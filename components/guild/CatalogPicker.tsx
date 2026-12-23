@@ -1,12 +1,13 @@
 'use client'
 
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { Search } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Card } from '@/components/card/Card'
 import type { CatalogCard } from '@/components/card/CardModal'
 import { ghost } from '@/components/ui/button'
 import { control } from '@/components/ui/field'
 import { Loading } from '@/components/ui/Loading'
-import { Modal } from '@/components/ui/Modal'
+import { SheetDialog } from '@/components/ui/SheetDialog'
 import { api } from '@/lib/api'
 import { frenchSpaces } from '@/lib/format'
 
@@ -15,8 +16,7 @@ const field = `${control} w-full py-2.5`
 // Choix d'une carte du catalogue à demander à la guilde : recherche envoyée sur Entrée (2 caractères au moins, comme le catalogue), première
 // page de /api/cards?q=… seulement. onPick lève le texte d'un refus ou d'une issue incertaine : la modale le montre et reste ouverte
 // (modèle CardPicker).
-export function CatalogPicker({ onPick, onClose, title: heading = 'Choisir une carte à demander' }: { onPick: (cardId: string, title: string) => Promise<void>; onClose: () => void; title?: string }) {
-  const id = useId()
+export function CatalogPicker({ onPick, onClose, title = 'Choisir une carte à demander' }: { onPick: (cardId: string, title: string) => Promise<void>; onClose: () => void; title?: string }) {
   const [cards, setCards] = useState<CatalogCard[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -25,7 +25,6 @@ export function CatalogPicker({ onPick, onClose, title: heading = 'Choisir une c
   const inflight = useRef(false)
   // Génération : la réponse d'une recherche quittée est jetée.
   const gen = useRef(0)
-  const title = useRef<HTMLHeadingElement>(null)
 
   function search(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -70,11 +69,16 @@ export function CatalogPicker({ onPick, onClose, title: heading = 'Choisir une c
   }
 
   return (
-    <Modal onClose={close} labelledBy={`${id}-title`} className="card-frame relative w-full max-w-3xl animate-fade-in-up space-y-4 p-6 max-h-[90vh] overflow-y-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 ref={title} id={`${id}-title`} tabIndex={-1} className="text-xl font-bold outline-none">{heading}</h2>
-        <button type="button" aria-disabled={busy || undefined} onClick={close} className={ghost}>Annuler</button>
-      </div>
+    <SheetDialog
+      onClose={close}
+      icon={Search}
+      title={title}
+      closeLabel="Fermer le choix de la carte"
+      closeOff={busy}
+      body="space-y-4"
+      footer={<button type="button" aria-disabled={busy || undefined} onClick={close} className={ghost}>Annuler</button>}
+      wide
+    >
       <form role="search" onSubmit={search}>
         <input type="search" name="q" aria-label="Rechercher une carte" className={field} />
       </form>
@@ -94,6 +98,6 @@ export function CatalogPicker({ onPick, onClose, title: heading = 'Choisir une c
           <p className="text-sm text-[var(--color-foreground)]/70">Aucune carte trouvée.</p>
         )
       ) : null}
-    </Modal>
+    </SheetDialog>
   )
 }

@@ -651,10 +651,12 @@ test('entraide, demande : « Demander une carte » → modale ; « a » → « T
   await clear.click()
   await expect(mine.getByRole('button', { name: 'Demander une carte' })).toBeFocused()
   await expect(mine).toContainText('Tu ne demandes aucune carte.')
-  // Annuler rend le focus à l'ouvreur.
-  await mine.getByRole('button', { name: 'Demander une carte' }).click()
-  await d.getByRole('button', { name: 'Annuler' }).click()
-  await expect(mine.getByRole('button', { name: 'Demander une carte' })).toBeFocused()
+  // « Annuler » et la croix rendent le focus à l'ouvreur.
+  for (const name of ['Annuler', 'Fermer le choix de la carte']) {
+    await mine.getByRole('button', { name: 'Demander une carte' }).click()
+    await d.getByRole('button', { name }).click()
+    await expect(mine.getByRole('button', { name: 'Demander une carte' })).toBeFocused()
+  }
 })
 
 test('entraide, don : deux copies (une brillante) → modale à deux radios et la ligne vitrine-avatar → toast, la demande disparaît, « Aucune demande dans la guilde. » focalisé ; base, invariants, entraide de la semaine ; chez B « Tu as reçu un don aujourd\'hui. »', async ({ page, login, browser, baseURL }) => {
