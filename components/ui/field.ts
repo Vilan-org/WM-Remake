@@ -3,7 +3,7 @@
 // de sélection et de la création de guilde).
 // controlFrame : son cadre seul, pour un champ aux tailles à part (code de vérification en gros chiffres, OtpForm).
 export const controlFrame = 'rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)]'
-export const control = `min-h-11 ${controlFrame} px-3 text-sm`
+export const control = `min-h-11 ${controlFrame} px-3 text-sm not-forced-colors:[&:is(select)]:pr-7 not-forced-colors:[&:is(select)]:pl-4`
 // fieldBox : le même cadre autour d'une icône (ou d'un avatar) et de son champ, fieldInput ; l'anneau de focus est celui du cadre.
 export const fieldBox = `flex h-[46px] min-w-0 items-center gap-2 ${controlFrame} px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-accent)]`
 export const fieldInput = 'h-11 min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--color-foreground)]/60'

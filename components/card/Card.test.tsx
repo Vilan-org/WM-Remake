@@ -228,6 +228,8 @@ describe('Dos de carte et paquet (marque configurée, aucun monogramme)', () => 
     const h = html(<PackArt />)
     expect(h).toMatch(/^<svg [^>]*aria-hidden="true"/)
     expect(textOf(h)).toBe(`${brand.prefix ?? ''}${brand.rest}`)
+    // Safari ne l'étend pas au tspan du préfixe : « Wiki » se décale de « Cartes ».
+    expect(h).not.toContain('dominant-baseline')
     const ids = html(<><PackArt /><PackArt size="sm" /></>).match(/<clipPath id="([^"]+)"/g) ?? []
     expect(new Set(ids).size).toBe(2)
   })

@@ -427,7 +427,7 @@ export function FriendsClient() {
                 }}
                 aria-invalid={note === SHORT || undefined}
                 aria-describedby={note ? `${id}-hint ${id}-note` : `${id}-hint`}
-                className={`${fieldInput} text-sm`}
+                className={`${fieldInput} text-sm text-ellipsis`}
               />
             </label>
             <button type="submit" className={`${line} h-[46px] max-md:px-3`}>Rechercher</button>

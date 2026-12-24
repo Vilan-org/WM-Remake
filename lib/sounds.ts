@@ -7,7 +7,8 @@ let ctx: AudioContext | null = null
 function audio(): AudioContext | null {
   if (!currentPrefs().sounds || typeof AudioContext === 'undefined') return null
   ctx ??= new AudioContext()
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
+  // Pas « suspended » seul : Safari dit « interrupted » après un appel ou un passage en arrière-plan.
+  if (ctx.state !== 'running') void ctx.resume().catch(() => undefined)
   return ctx
 }
 

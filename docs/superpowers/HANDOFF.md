@@ -2,12 +2,12 @@
 
 > À lire en premier par toute nouvelle session Claude sur ce dépôt.
 
-## Où on en est (2026-12-23)
+## Où on en est (2026-12-24)
 
-- **M7, kit de migration et parité, construit sur la branche `claude/clever-cannon-59x0dj`, pas encore livré** : plan `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, Tasks 1 à 14 relues une à une, revue finale et sa vague de correction. Les neuf décisions du plan sont prises avec leurs défauts. Reste la Task 15 : `deploy-m7.sql` par l'utilisateur, la fusion sur son ordre, puis l'étape humaine 24.
+- **M7, kit de migration et parité, publié sur la démo** (2026-12-24) : `deploy-m7.sql` lancé par l'utilisateur, fusion 5b13720 dans `develop`, contrôles dans `docs/verifications.md` (« M7 — livraison »). Plan `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, Tasks 1 à 14 relues une à une, revue finale et sa vague de correction. Les neuf décisions du plan sont prises avec leurs défauts. Restent les étapes humaines 24 (gabarit `recovery.html`) et 25 (fumée).
   - Livré :
     - une migration, `2540` (débit par joueur sur Checkout et le Portail, compteur « Mes enchères », invitations de guilde répétées, `check_invariants`), sans table, ni colonne, ni job neufs ;
-    - côté app : le lien « Mot de passe oublié ? » s'ouvre sur tout appareil (gabarit `recovery.html` à recoller **après** le déploiement), l'état des notifications après un changement de clé, le repère « Nouveau message » ;
+    - côté app : le lien « Mot de passe oublié ? » s'ouvre sur tout appareil (gabarit `recovery.html` à recoller, étape 24), l'état des notifications après un changement de clé, le repère « Nouveau message » ;
     - le kit de bascule, `migration/` : `RUNBOOK.md` à lire en premier, `cutover.sh <étape>` pour chaque commande, `rehearse.sh` (`npm run test:migration`, job `migration` de la CI) qui répète les options A et B sur une base simulée, `smoke.ts` et `stripe-backfill.ts` ;
     - la parité : `docs/parity.md` (généré), `parity/allowed-diffs.ts` (écarts admis), `npm run parity` (comparateur) ;
     - `scripts/make-deploy.sh` et `scripts/rehearse-deploy.sh`, qui génèrent et répètent tout `deploy-*.sql`.
@@ -258,11 +258,11 @@
 22. **Livraison du M6c** (tableau de bord Supabase de la démo, puis l'essai ; seuls des « fait » reviennent dans la conversation). Le SQL est passé et la fusion est faite ; restent les points 2 et 3 à confirmer et le point 5 :
     1. **fait (2026-12-23)** : sort des comptes déjà confirmés avant `2520`, que la migration ne touche pas : l'utilisateur les reconnaît tous, rien à faire ;
     2. **vérifier** : « Confirm signup » porte bien notre `confirmation.html` (le code seul, aucun lien) ; l'avis « mot de passe modifié » (Authentication → Emails) n'est **pas** activé, il partirait à chaque inscription (**fait le 2026-12-23** : les sept avis de sécurité sont désactivés, vu sur une capture de l'utilisateur) ; un trigger sur `auth.users` est permis au SQL Editor (précédent : `wm_on_auth_user_created`) ;
-    3. **coller les trois gabarits de `develop`** (Authentication → Emails → Templates), jamais ceux de la branche du M7, dont `recovery.html` ne marche pas avec l'app en ligne (étape 24) : `supabase/templates/confirmation.html` dans « Confirm signup » et `supabase/templates/recovery.html` dans « Reset password », sujets inchangés ; `supabase/templates/email_change.html` dans « Change email address », sujet « Confirme ta nouvelle adresse courriel » (« Secure email change » gardé activé). Le dépôt ne les pousse pas ;
+    3. **coller les trois gabarits de `develop`** (Authentication → Emails → Templates ; `recovery.html` est celui du M7 depuis le 2026-12-24, étape 24) : `supabase/templates/confirmation.html` dans « Confirm signup », sujet « Ton code de confirmation », et `supabase/templates/recovery.html` dans « Reset password », sujet « Choisis un nouveau mot de passe » ; `supabase/templates/email_change.html` dans « Change email address », sujet « Confirme ta nouvelle adresse courriel » (« Secure email change » gardé activé). Le dépôt ne les pousse pas ;
     4. **fait (2026-12-23)** : lancer `deploy-m6c.sql` dans le SQL Editor, sans sélection. Deux avertissements sont attendus : « This query includes destructive operations » (un `drop function if exists` et les `delete` des corps de fonction ; le M6b ne l'affichait pas) et des tables sans RLS (dans `wm`, fermé aux clients) ; choisir « Run without RLS », **pas** « Run and enable RLS » ; en cas d'erreur rien n'est appliqué : relire l'historique, puis relancer le fichier entier. Prévenir aussitôt : la fusion et le déploiement suivent dans les minutes ;
     5. **essayer** sur la démo : une inscription complète (code, puis premier paquet), « Mot de passe oublié ? », un changement d'adresse (deux liens), la révélation au téléphone, un objectif du jour réclamé, « Masquer ma présence » vu depuis un second compte.
 23. **À décider, sans bloquer la livraison** : les raretés au téléphone (trois par rangée aujourd'hui, une rangée qui défile dans la maquette) ; le fuseau et la réserve pleine des objectifs du jour (Q8) ; les écarts visuels restants (`docs/suivi.md`, « Écarts visuels restants du M6c ») ; une carte reçue par échange ou par l'Entraide n'entre ni dans le compteur Collection ni dans « Nouvelles » (`docs/suivi.md`, « Cartes reçues dans le compteur Collection »).
-24. **À la livraison du M7** (tableau de bord Supabase de la démo) : **après** le déploiement du M7, jamais avant, recoller `supabase/templates/recovery.html` dans « Reset password » (Authentication → Emails → Templates), sujet inchangé. Le lien porte désormais `token_hash` et s'ouvre sur tout appareil ; l'app en ligne avant le M7 ne le connaît pas et répondrait « Lien invalide ou expiré ». Tant que le gabarit n'est pas recollé, l'ancien lien marche encore, dans le navigateur qui l'a demandé seulement. Le nouveau lien part de la « Site URL » du projet (étape 4, point 1). Puis essayer : demander le lien au bureau, l'ouvrir au téléphone.
+24. **Gabarit collé et lien essayé le 2026-12-24** (Safari de bureau, connexion faite) ; sujets des trois courriels passés en français le même jour, dit par l'utilisateur ; **reste** l'essai du lien au téléphone. Rappel (tableau de bord Supabase de la démo) : recoller `supabase/templates/recovery.html` dans « Reset password » (Authentication → Emails → Templates). Le lien porte désormais `token_hash` et s'ouvre sur tout appareil ; l'app en ligne avant le M7 ne le connaît pas et répondrait « Lien invalide ou expiré ». Tant que le gabarit n'est pas recollé, l'ancien lien marche encore, dans le navigateur qui l'a demandé seulement. Le nouveau lien part de la « Site URL » du projet (étape 4, point 1). Puis essayer : demander le lien au bureau, l'ouvrir au téléphone.
 25. **Après la livraison du M7, une fois** (poste de l'utilisateur, copie à jour de `develop`, `npm ci`, Node 22.22 ou plus) : `node --env-file=<fichier> migration/smoke.ts`, seule preuve du lien d'administration sur un GoTrue hébergé avant une vraie bascule. Le fichier, hors du dépôt et effacé ensuite, porte `APP_URL` (la démo), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SMOKE_A` et `SMOKE_B` (les adresses de deux comptes d'essai), et **aucune variable de la porte** : `GATE_COOKIE_SECRET` ne se relit pas dans Vercel. Attendu : « ok santé », « ok connexion de A », « ok connexion de B » (la preuve cherchée), puis « ÉCHEC ouverture : 401 », la porte ; rien n'est écrit au marché. Le tour complet demanderait une valeur neuve de `GATE_COOKIE_SECRET`, donc à chacun de redonner le mot de passe de la porte, et deux comptes amis : A ni Pro ni VIP avec un paquet, B avec un wikibidou.
 
 ## Exploitation du marché
@@ -416,14 +416,14 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 
 ## Exploitation du M7
 
-- **`deploy-m7.sql`** (non versionné) : la seule migration `2540`, une ligne d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `scripts/make-deploy.sh` contre `origin/develop` (une fois le M7 dans `develop` : `bash scripts/make-deploy.sh 20261223 bbec190`), répété par `scripts/rehearse-deploy.sh`.
+- **`deploy-m7.sql`** (non versionné) : la seule migration `2540`, une ligne d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `scripts/make-deploy.sh` contre `origin/develop` (le M7 y est depuis le 2026-12-24 : le régénérer par `bash scripts/make-deploy.sh 20261223 bbec190`), répété par `scripts/rehearse-deploy.sh`.
 - **Base d'abord, application ensuite, gabarit `recovery.html` en dernier** (étape humaine 24).
 - **Bascule** : tout est dans `migration/RUNBOOK.md`. Le kit ne se lance jamais sur la démo.
 
-## Étape suivante : essai du M6c, puis livraison du M7
+## Étape suivante : essais du M6c et du M7
 
 1. Étape humaine 22, points 2, 3 et 5 : gabarits de courriel confirmés, puis essai à la main sur la démo ; consigner le résultat dans `docs/verifications.md` (« M6c — livraison »).
-2. Livraison du M7 (Task 15 du plan) : `deploy-m7.sql` au SQL Editor par l'utilisateur, fusion dans `develop` sur son ordre, puis étape humaine 24 et étape 25.
+2. Étapes humaines 24 (gabarit `recovery.html`, puis lien ouvert au téléphone) et 25 (fumée) ; consigner le résultat dans `docs/verifications.md` (« M7 — livraison »).
 3. La recette du M6b (`docs/recette-m6b.md`) reste à consigner avant de clore la ligne M6 de D:1085.
 
 ### Livraison du M6b (faite ; gardée pour sa recette)

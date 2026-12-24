@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, say, sql, test } from './fixtures'
+import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, say, sql, staffReady, test } from './fixtures'
 
 // Espace admin (Task 16) : joueurs et sanctions, signalements, images, messages privés. Chaque test crée ses joueurs, son staff, ses cartes
 // et ses lignes, supprimés dans un finally (les sanctions, signalements et signalements d'image suivent les profils en cascade ; l'audit, par son staff).
@@ -30,7 +30,7 @@ async function fillReason(scope: Locator, text = REASON) {
 // Ouvre /admin/users?user=… (fiche lue).
 async function openUser(page: Page, uid: string) {
   await page.goto(`/admin/users?user=${uid}`)
-  await page.locator('main [data-ready]').waitFor()
+  await staffReady(page)
 }
 const row = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
 
@@ -168,7 +168,7 @@ test('signalements : lire (auditée) et supprimer un message, marquer traité, s
     const msg = say(a, c, 'premier message du test')
     say(c, a, 'réponse du test')
     await page.goto('/admin/reports')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await expect(h1(page)).toHaveText('Signalements')
     await expect(page).toHaveTitle(/^Signalements — /)
     const tabs = page.getByRole('tablist', { name: 'Files de signalements' })
@@ -245,7 +245,7 @@ test('images : une carte à 2 signalements → « Masquer l\'image » (avatars r
     card = sql(`select tests.image_card(:'t')`, { t: title })
     sql(`insert into wm.card_image_reports (card_id, user_id) values (:'c', :'p'), (:'c', :'q')`, { c: card, p: p.uid, q: q.uid })
     await page.goto('/admin/reports')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await page.getByRole('tab', { name: 'Images' }).click()
     const line = row(page, title)
     await expect(line).toContainText('2 signalements')
@@ -324,7 +324,7 @@ test('360 px : aucun défilement horizontal (message de 2 000 caractères sans e
     await expect(page.getByRole('table')).toBeVisible()
     await noSideScroll(page)
     await page.goto('/admin/reports')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     const line = row(page, `${c.username} a signalé ${a.username}`)
     await noSideScroll(page)
     for (const b of await line.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET)
@@ -373,7 +373,7 @@ select wm.create_auction(:'s', :'c', 10, 60) ->> 'id' as id \\gset
 select from wm.place_bid(:'b', :'id', 10) \\g /dev/null
 \\echo :id`, { s: seller.uid, b: bidder.uid, c: card })
     await page.goto('/admin/cards')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await expect(h1(page)).toHaveText('Cartes')
     await expect(page).toHaveTitle(/^Cartes — /)
     await page.getByRole('button', { name: 'Choisir une carte' }).click()

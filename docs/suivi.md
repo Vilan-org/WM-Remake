@@ -102,7 +102,7 @@ La section M6 est soldée pour la modération, l'audit, le retrait de cartes, l'
 
 ## Réglés au M7
 
-**État : code sur la branche, rien de déployé.** Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md` ; décisions et défauts appliqués : « Décisions du plan M7 » de `docs/decisions-graphify.md`. Les S:n sont les lignes de `git show 9a4d676:docs/suivi.md`.
+**État : publié sur la démo le 2026-12-24** (`deploy-m7.sql`, fusion 5b13720). Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md` ; décisions et défauts appliqués : « Décisions du plan M7 » de `docs/decisions-graphify.md`. Les S:n sont les lignes de `git show 9a4d676:docs/suivi.md`.
 
 - **Base** (`2540`, Task 2) : pastille « Mes enchères n » limitée aux enchères en cours (S:172, S:250) ; débit par joueur sur Checkout et le Portail (S:169, S:256) ; une invitation de guilde répétée dans l'heure par le même membre ne notifie plus (S:169) ; `quest_money` en une jointure, 1,2 à 1,8 s pour 540 000 objectifs au lieu de 3,5 à 4,4 s (S:210, S:550) ; `trade_money` voit une ligne d'un échange non accepté (S:584).
 - **App** (Task 3) : le lien « Mot de passe oublié ? » s'ouvre dans un autre navigateur ; un abonnement push lié à une ancienne clé VAPID se lit « Désactivées », et « Activer » suffit (S:307, S:543) ; focus après « Changer d'adresse » et repère « Nouveau message » (S:560 à S:562).
@@ -118,6 +118,7 @@ La section M6 est soldée pour la modération, l'audit, le retrait de cartes, l'
   - « Mes enchères » : à un multiple exact de 50 enchères, « Charger la suite » peut rendre une page vide ;
   - `components/dms/Thread.tsx` : une lecture partie alors que le fil est déjà caché peut encore faire perdre « Nouveau message » ;
   - `wm.rebuild_draw_pool` (`1200`) sert aussi à la bascule (`migration/backfill.sql`), ce que son commentaire, dans une migration livrée, ne dit pas : ne pas la retirer ;
+  - Safari : la CI ne joue que Chromium. La passe WebKit du 2026-12-24 (`docs/verifications.md`) s'est faite à la main, avec WebKitGTK ; Safari 16.4 à 16.6 garde un défaut mineur : le focus quitte « Suivant » et les filtres au clic (`tabindex` explicite, lu à partir de 17.0) ;
   - ouverts, faute de l'exploitant ou d'un accord : le passage sur les six pages publiques de l'original, la répétition sur le DUMP-S, la durée de la vraie fenêtre.
 - **Écarts permis** : ils sont dans `parity/allowed-diffs.ts` (Task 10 du M7), un par écart observable, avec sa raison et sa source ; tout nouvel écart s'y ajoute. La liste tenue ici jusque-là (59 lignes, S:106 à S:168) se relit, tests compris, par `git show 9a4d676:docs/suivi.md`. Les lignes qui n'y sont pas passées :
   - exceptions axe, DOM fidèle à l'original : S:107 (R21) et S:108 (M4-14), dans `e2e/a11y.spec.ts` (`TAG_OPTION`, `TRADE_OFFER`) ;
@@ -562,6 +563,9 @@ Ajouts des maquettes r5 (V7) : une ligne par ajout, écrite par la tâche qui le
 
 - **Cartes reçues dans le compteur Collection et « Nouvelles »** (revue de la Task 5b du M6c, I1) : une copie reçue par échange ou par l'Entraide garde la date d'obtention de son premier propriétaire (`wm.move_copies`, `2020_wm_guild_help.sql:11-27` ; M5b-13 : le classement « collection » de la semaine compte `obtained_at >= week_start`, `2060`) ; elle n'entre donc ni dans le compteur Collection ni dans « Nouvelles », alors qu'une enchère gagnée y entre (`obtained_at = settled_at`). Choix : accepter la limite (état livré, fixé par `supabase/tests/42_collection.test.sql`), ou ajouter une date de réception posée par `move_copies` (colonne et index neufs sur `user_cards`, redéfinition au corps entier), sans effet sur le classement. Remettre `obtained_at` à l'heure du déplacement est exclu : deux comptes qui se renvoient des cartes gonfleraient leur score de la semaine.
 - **« Voir l'image » pour le staff** (Task 16, décision produit du M6a) : dans la file des images signalées de `/admin/reports`, une image masquée d'office montre l'emblème à la place de l'image, alors que « Garder l'image » la démasque : le staff juge sans voir. Un bouton qui révèle l'image au staff seul serait nécessaire ; à décider par l'utilisateur (`docs/superpowers/HANDOFF.md`, étape humaine 17) (M6a).
+
+- **Session sous Safari** (passe WebKit du 2026-12-24) : Safari efface après 7 jours sans visite un cookie écrit par la page, donc la session ; il faut alors se reconnecter. Reposer le cookie depuis `updateSession` (`lib/supabase/proxy.ts`) à chaque chargement de page le garderait, mais, si un autre onglet rafraîchit la session au même instant, l'ancien jeton peut être reposé : pas appliqué.
+- **Notifications sur iPhone** (même passe) : Safari ne les donne qu'à un site ajouté à l'écran d'accueil ; les Réglages disent seulement « Ton navigateur ne gère pas les notifications push. ». Les ouvrir demande un manifeste (`app/manifest.ts`), une phrase d'aide, et ferait proposer l'installation du jeu par Chromium aussi.
 
 ## En attente d'étapes humaines
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, test, toasts } from './fixtures'
+import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, staffReady, test, toasts } from './fixtures'
 
 // Espace admin (Task 15) : garde serveur, tableau de bord, journal. Chaque test crée son staff et ses lignes, supprimés dans un finally.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
@@ -42,7 +42,7 @@ test('un admin : h1, lien au pied, AdminNav avec « Tableau de bord » courant ;
   const m = makeStaff('moderator')
   try {
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await expect(h1(page)).toHaveText('Administration')
     await expect(page).toHaveTitle(/^Administration — /)
     const nav = page.getByRole('navigation', { name: 'Administration' })
@@ -98,7 +98,7 @@ insert into wm.staff_actions (staff_id, action, target_type, target_id, reason) 
       await r.fulfill({ json: { ...real, auth_pending: pending, health: { settle_lag_s: 3, overdue_s: null, push_lag_s: 1200, quiz: { queued: 4, oldest_s: 70 } } } })
     })
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     const tile = (label: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name: label, exact: true }) })
     const n = (v: number) => new Intl.NumberFormat('fr-FR').format(v)
     for (const [label, key] of [['Signalements à traiter', 'open_reports'], ['Images signalées', 'image_reports'], ['Images masquées d\'office', 'auto_hidden_cards'],
@@ -154,6 +154,7 @@ test('journal : trois actions des fonctions wm.admin_*, la plus récente d\'abor
     logAction(target.uid)
     await page.goto('/admin/audit')
     await expect(h1(page)).toHaveText('Journal des actions')
+    await staffReady(page)
     await page.getByLabel('Identifiant de cible').fill(target.uid)
     await page.getByLabel('Identifiant de cible').press('Enter')
     const rows = page.getByRole('table').getByRole('row')
@@ -194,7 +195,7 @@ test('journal : Entrée sur un champ vide ou inchangé garde l\'écran lu', asyn
   try {
     logAction(u.uid)
     await page.goto('/admin/audit')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await page.getByLabel('Identifiant de cible').press('Enter')
     await expect(page.getByRole('table')).toBeVisible()
     await expect(page.locator('main [data-ready]')).toBeVisible()
@@ -217,6 +218,7 @@ test('journal : 51 actions → Suivant, page 2 d\'une ligne', async ({ page }) =
   try {
     logAction(t, 51)
     await page.goto('/admin/audit')
+    await staffReady(page)
     await page.getByLabel('Identifiant de cible').fill(t)
     await page.getByLabel('Identifiant de cible').press('Enter')
     await expect(page.getByRole('table').getByRole('row')).toHaveCount(51)
@@ -255,7 +257,7 @@ test('360 px : aucun défilement horizontal, liens et champs de 44 px', async ({
     await page.setViewportSize({ width: 360, height: 740 })
     for (const path of ['/admin', '/admin/audit']) {
       await page.goto(path)
-      await page.locator('main [data-ready]').waitFor()
+      await staffReady(page)
       if (path === '/admin/audit') {
         await page.getByLabel('Identifiant de cible').fill(t)
         await page.getByLabel('Identifiant de cible').press('Enter')
@@ -279,7 +281,7 @@ test('pages de l’admin : aucun « unstable value » au journal du serveur', as
   try {
     for (const path of ['/admin', '/admin/reports', '/admin/users', '/admin/cards', '/admin/guilds', '/admin/audit']) {
       await page.goto(path)
-      await page.locator('main [data-ready]').waitFor()
+      await staffReady(page)
     }
     const log = readFileSync(new URL('../.cache/logs/next-plain.log', import.meta.url), 'utf8')
     expect(log.split('\n').filter((l) => l.includes('unstable value'))).toEqual([])
@@ -320,7 +322,7 @@ test('tableau de bord : tuiles et listes Stripe ; « Résilier » échoue chez S
   try {
     tombstone(s)
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     expect(await tileCount(page, 'Litiges Stripe ouverts')).toBeGreaterThanOrEqual(1)
     expect(await tileCount(page, 'Résiliations Stripe en attente')).toBeGreaterThanOrEqual(1)
 
@@ -367,7 +369,7 @@ test('tableau de bord : un modérateur voit les files Stripe mais pas « Résili
   try {
     tombstone(s)
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     // Visible seulement : Next garde des copies cachées des routes (Activity, cacheComponents), comme le h1 de ce fichier.
     await expect(page.getByText('Rôle : modérateur', { exact: true }).filter({ visible: true })).toBeVisible()
     await expect(page.getByRole('listitem').filter({ hasText: s.d.username })).toBeVisible()
@@ -392,7 +394,7 @@ test('tableau de bord : achat sur un compte supprimé → tuile et ligne (articl
 insert into wm.purchases (session_id, user_id, item, amount, currency, wb, created_at) values (:'c', :'u', 'pro_monthly', 999, 'cad', 0, now() + interval '1 minute')`,
     { u: s.d.uid, c: session })
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     expect(await tileCount(page, 'Achats sur comptes supprimés')).toBeGreaterThanOrEqual(1)
     const list = page.getByRole('region', { name: 'Paiements reçus après la suppression du compte' })
     await expect(list.getByText('Ces achats n\'ont crédité personne : à examiner dans Stripe.', { exact: true })).toBeVisible()
@@ -417,7 +419,7 @@ test('tableau de bord : sans litige ni résiliation en attente, ni tuile ni list
         purchases_on_deleted_list: [] } })
     })
     await page.goto('/admin')
-    await page.locator('main [data-ready]').waitFor()
+    await staffReady(page)
     await expect(page.getByRole('link', { name: 'Litiges Stripe ouverts' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Résiliations Stripe en attente' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Litiges Stripe' })).toHaveCount(0)

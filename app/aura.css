@@ -60,7 +60,7 @@
   background: radial-gradient(closest-side, transparent 54%, color-mix(in oklab, var(--h) 42%, transparent) 69%, transparent 84%); }
 
 /* Brume : un nuage de la forme de la carte, qui déborde de 0,4 à 0,7 W selon la rareté, teint du cœur au bord, éteint à 80 %. */
-.aura .brume { --dx: calc(var(--W) * min(var(--db), var(--db-max, 9))); --dy: calc(var(--dx) * 1.12); opacity: var(--brume);
+.aura .brume { overflow: clip; --dx: calc(var(--W) * min(var(--db), var(--db-max, 9))); --dy: calc(var(--dx) * 1.12); opacity: var(--brume);
   mask: radial-gradient(closest-side, #000 45%, rgb(0 0 0 / .55) 60%, rgb(0 0 0 / .2) 70%, transparent 80%); }
 .aura .nappe { position: absolute; inset: -6%; transform: var(--t0);
   background: radial-gradient(closest-side in oklab, color-mix(in oklab, var(--coeur) 30%, var(--b1)), var(--b1) 30%, var(--b2) 70%);

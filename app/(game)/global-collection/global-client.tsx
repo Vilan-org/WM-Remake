@@ -277,8 +277,9 @@ export function GlobalClient() {
                 </button>
               )}
             </div>
-            {/* aria-disabled et une garde (submit) : jamais disabled sous le focus. Au téléphone, l'icône seule (nom gardé). */}
-            <button type="submit" aria-disabled={!text.trim()} className={`${lineSm} shrink-0`}>
+            {/* tabIndex, ici et sur les bascules : Safari les focalise alors au clic (Pagination).
+                aria-disabled et une garde (submit) : jamais disabled sous le focus. Au téléphone, l'icône seule (nom gardé). */}
+            <button type="submit" tabIndex={0} aria-disabled={!text.trim()} className={`${lineSm} shrink-0`}>
               <Search aria-hidden="true" className="size-5 md:hidden" />
               <span className="max-md:sr-only">Rechercher</span>
             </button>
@@ -300,11 +301,11 @@ export function GlobalClient() {
               <RarityChips value={rarity} onChange={(v) => change({ rarity: v })} />
             </div>
             <span aria-hidden="true" className="mx-1 h-[26px] w-px shrink-0 bg-[var(--color-border)] max-md:-order-1" />
-            <button type="button" aria-pressed={wishlist} onClick={() => change({ wishlist: !wishlist })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
+            <button type="button" tabIndex={0} aria-pressed={wishlist} onClick={() => change({ wishlist: !wishlist })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
               <Bookmark className={lineIcon} />
               Liste de souhaits
             </button>
-            <button type="button" aria-pressed={missing} onClick={() => change({ missing: !missing })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
+            <button type="button" tabIndex={0} aria-pressed={missing} onClick={() => change({ missing: !missing })} className={`${line} ${pressed} shrink-0 max-md:-order-2`}>
               <CircleDashed aria-hidden="true" className={lineIcon} />
               Pas encore à moi
             </button>

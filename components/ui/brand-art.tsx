@@ -18,7 +18,8 @@ export function BrandText({ x, y, max, width, prefixFill, fill = 'currentColor' 
       x={x}
       y={y}
       textAnchor="middle"
-      dominantBaseline="central"
+      // Centre de Rubik en clair : Safari n'étend pas dominant-baseline au tspan du préfixe, qui se décale.
+      dy="0.3425em"
       fontSize={Math.min(max, width / brand.name.length)}
       fontWeight="800"
       fill={fill}
