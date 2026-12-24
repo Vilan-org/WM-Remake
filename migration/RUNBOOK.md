@@ -1,6 +1,6 @@
 # RUNBOOK de bascule
 
-Passer le site de l'original sur notre app, avec les commandes que `migration/rehearse.sh` répète. **Aucune donnée réelle n'a encore servi** : ni le DUMP-S, ni un projet hébergé. La répétition tourne en superutilisateur et sans pg_cron. Ce document a été joué à la main, en A et en B, sur deux des quatre couples `FORME` et `RESERVE`, avec un propriétaire ordinaire, le vrai pg_cron et supautils (`docs/verifications.md`, « M7 — Task 9 »). Une ligne « à essayer » se joue sur une copie avant de fixer la date.
+Passer le site de l'original sur notre app, avec les commandes que `migration/rehearse.sh` répète. **Aucune donnée réelle n'a encore servi** : ni le DUMP-S, ni un projet hébergé. La répétition tourne en superutilisateur et sans pg_cron. Ses commandes de base de données ont été jouées à la main, en A et en B, sur deux des quatre couples `FORME` et `RESERVE`, avec un propriétaire ordinaire, le vrai pg_cron et supautils (`docs/verifications.md`, « M7 — Task 9 »). Une ligne « à essayer » se joue sur une copie avant de fixer la date.
 
 Deux choses arrêtent encore une vraie bascule, exprès :
 - **Paiements.** `lib/stripe.ts` refuse toute clé hors mode test et `wm.stripe_apply` ignore un événement réel : aucun abonnement réel ne serait repris. Prérequis : `docs/superpowers/HANDOFF.md`, « Exploitation de Stripe ».
@@ -249,7 +249,7 @@ Procédure de l'hébergeur (« Backup and Restore using the CLI », CLI 3.6 ou p
    La boucle ôte les droits qu'un projet neuf donne au navigateur sur toute table créée ; sans elle ils s'ajouteraient à ceux de la source, et ni l'empreinte ni le verdict ne le verraient. Le dump remet ensuite les réglages de la source.
 
    Trop lent au vrai volume : `pg_dump -Fc` dans un fichier, puis `pg_restore --no-owner -j 8`, non répété avec `-j`.
-4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart. Si `migrations` répond « aucune référence prise sous ce gel » sur la base neuve, `empreinte avant` manquait à la source : l'y prendre, puis refaire le dump.
+4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart. Si elle dit que `avant.json` manque, `empreinte avant` a été oubliée à la source : l'y prendre, jamais ici, puis refaire le dump.
 5. `analyze` : un dump n'emporte pas les statistiques.
 6. `MIRROR_URL="$SOURCE" bash migration/cutover.sh inventaire` : 0 écart, hors les lignes `job|`. Ni l'empreinte ni le verdict ne voient un droit perdu en route.
 7. `bash migration/cutover.sh index` (9 s), puis « Fenêtre ».
