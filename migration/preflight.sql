@@ -9,6 +9,8 @@
 -- Noms toujours qualifiés dans les définitions comparées, quel que soit le search_path du rôle.
 select set_config('search_path', '', false) \gset
 \ir communes.sql
+select case when to_regclass('cron.job') is null then 'null where false'
+  else $q$concat_ws(' ', jobid, jobname) from cron.job where active and username <> current_user$q$ end as jobs_etrangers \gset
 
 with tetes as (:tetes),
 defauts (controle, gravite, detail) as (
@@ -33,10 +35,17 @@ defauts (controle, gravite, detail) as (
       and attname <> all (array['id', 'user_id', 'card_id', 'count', 'starred', 'is_shiny', 'snapshot_title', 'snapshot_rarity', 'snapshot_category',
         'snapshot_atk', 'snapshot_def', 'obtained_at'])
   union all
-  -- Un second créateur de profil ferait échouer toutes les inscriptions.
+  -- D'un autre propriétaire : ni le gel n'en retire les droits, ni « index » n'y pose d'index.
+  select 'objet_etranger', 'avertissement', oid::regclass::text from pg_class
+    where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'm', 'f', 'S') and not pg_has_role(relowner, 'USAGE')
+  union all
+  -- Seul son propriétaire peut le couper : le gel échouerait.
+  select 'job_etranger', 'bloquant', detail from (select :jobs_etrangers) j (detail)
+  union all
+  -- Un second créateur de profil ferait échouer toutes les inscriptions. À retirer sous le gel, pas avant : celles de l'original en dépendent.
   select 'trigger_etranger', 'bloquant', t.tgrelid::regclass || '.' || quote_ident(t.tgname) from pg_trigger t join pg_proc f on f.oid = t.tgfoid
     where t.tgrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and not t.tgisinternal and t.tgenabled <> 'D'
-      and f.pronamespace is distinct from to_regnamespace('wm')
+      and f.pronamespace::regnamespace::text not in ('wm', 'wm_migration')
   union all
   -- Nos fonctions écrivent avec un search_path vide : celle d'un trigger à lui qui n'en fixe pas y échouerait si elle nomme une table sans schéma.
   select 'trigger_sans_chemin', 'avertissement', t.tgrelid::regclass || '.' || quote_ident(t.tgname) from pg_trigger t
@@ -52,6 +61,12 @@ defauts (controle, gravite, detail) as (
       ('get_my_profile', '', 'SETOF public.profiles')) attendue (nom, parametres, rend)
     where not exists (select from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = nom
       and pg_get_function_identity_arguments(p.oid) = parametres and pg_get_function_result(p.oid) = rend)
+  union all
+  -- Au dégel, le navigateur retrouve le droit de l'appeler : après un GO, elle écrirait à côté de wm.
+  select 'fonction_ouverte', 'avertissement', oid::regprocedure::text from pg_proc
+    where pronamespace = 'public'::regnamespace and prosecdef and prorettype <> 'trigger'::regtype
+      and oid::regprocedure::text not in ('public.sync_profile_packs(uuid)', 'public.get_my_profile()')
+      and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))
   union all
   -- Toute bataille ouverte : nos fonctions ne lisent pas son game_state, et deux pour une paire font échouer l'index unique de 1900.
   select 'bataille_ouverte', 'a_corriger', id::text from public.battles where status in ('pending', 'deck_selection', 'generating_quizzes', 'active')

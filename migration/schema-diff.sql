@@ -52,7 +52,7 @@ inventaire (nature, objet, definition) as (
   select 'trigger', t.tgrelid::regclass || '.' || quote_ident(t.tgname),
       pg_get_triggerdef(t.oid) || case t.tgenabled when 'O' then '' when 'D' then ' DÉSACTIVÉ' else concat(' enable ', t.tgenabled) end
     from pg_trigger t
-    where not t.tgisinternal
+    where not t.tgisinternal and t.tgname <> 'wm_gel'
       and (t.tgrelid in (select oid from rel) or t.tgfoid in (select oid from fn) or t.tgrelid = to_regclass('auth.users'))
   union all
   select 'politique', rel.nom || '.' || quote_ident(p.polname), concat_ws(' ', case when p.polpermissive then 'permissive' else 'restrictive' end,

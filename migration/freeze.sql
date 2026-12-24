@@ -1,11 +1,13 @@
 -- Gel (mode=on) et dégel (mode=off) des écritures de public pour anon, authenticated et PUBLIC, donc pour le navigateur et l'API directe.
 -- service_role écrit toujours : l'ancienne app est mise en maintenance de son côté, la nôtre par cutover.sh.
 --   psql "$URL" -XAtq -v mode=on|off -f migration/freeze.sql
--- on   sauve puis retire les droits, une transaction. Imprime ensuite les enchères échues encore actives, que son régleur doit finir ; s'il n'y en
---      a pas, sauve puis coupe ses jobs, pas les nôtres. Se relance pendant le gel sans toucher à la sauvegarde ; après un dégel, ouvre un gel
---      neuf, mais garde le relevé de ses jobs tant que l'étape jobs de cutover.sh ne les lui a pas rendus.
+-- on   sauve puis retire les droits, ferme les comptes (trigger wm_gel) et relève ses triggers sur eux, une transaction. S'il reste des enchères
+--      échues, que son régleur doit finir, les imprime ; sinon sauve puis coupe ses jobs, pas les nôtres, et imprime les sessions de ceux qui
+--      tournent encore. Rien d'imprimé : le gel est complet (gel.complet) ; sinon il est inachevé, relancer. Se relance pendant le gel sans
+--      toucher à la sauvegarde ; après un dégel, ouvre un gel neuf, mais garde le relevé de ses jobs et de ses triggers tant que cutover.sh ne
+--      les lui a pas rendus.
 -- off  une transaction : corrections.sql défait si retour a été joué, fins des enchères repoussées de la durée du gel, droits reposés depuis la
---      sauvegarde. Sans effet sur un gel déjà clos. Seul endroit qui repousse les fins et rend les droits, au GO comme au NO-GO.
+--      sauvegarde, comptes rouverts. Sans effet sur un gel déjà clos. Seul endroit qui repousse les fins et rend les droits, au GO comme au NO-GO.
 \set ON_ERROR_STOP on
 select :'mode'::boolean as gel, to_regclass('cron.job') is not null as cron \gset
 begin;
@@ -13,12 +15,14 @@ begin;
 -- Noms toujours qualifiés dans la sauvegarde. Pas au dégel : ses triggers, qui partent alors, peuvent compter sur le chemin ordinaire.
 set search_path = '';
 create schema if not exists wm_migration;
-create table if not exists wm_migration.gel (debut timestamptz not null, fin timestamptz, retour timestamptz);
+-- reference : le fichier d'« empreinte avant » (cutover.sh), une fois par gel.
+create table if not exists wm_migration.gel (debut timestamptz not null, fin timestamptz, retour timestamptz, complet timestamptz, reference text);
 -- À service_role, un droit donné par le gel et que le dégel retire ; aux autres, un droit retiré et que le dégel rend.
 create table if not exists wm_migration.droits (nature text not null, objet text not null, colonne text, beneficiaire text not null,
   privilege text not null, transmissible boolean not null);
 create table if not exists wm_migration.jobs (jobid bigint primary key, active boolean not null);
 create table if not exists wm_migration.fins (auction_id uuid not null, avant timestamptz not null, apres timestamptz not null);
+create table if not exists wm_migration.declencheurs (objet text, nom text, definition text not null, primary key (objet, nom));
 lock table wm_migration.gel in share row exclusive mode;
 select not exists (select from wm_migration.gel where fin is null) as neuf \gset
 \if :neuf
@@ -27,6 +31,13 @@ insert into wm_migration.gel (debut) values (now());
 -- Celles d'un essai précédent : défaites, ou gardées après un GO. Ce gel n'a pas à y revenir.
 drop table if exists wm_migration.corrections;
 \endif
+
+-- Les triggers que le contrôle (trigger_etranger) fait retirer sous le gel ; rollback-escrow.sql les remet. Déjà retiré : la ligne reste.
+insert into wm_migration.declencheurs (objet, nom, definition)
+select t.tgrelid::regclass::text, t.tgname, pg_get_triggerdef(t.oid) from pg_trigger t join pg_proc f on f.oid = t.tgfoid
+where t.tgrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and not t.tgisinternal and t.tgenabled <> 'D'
+  and f.pronamespace::regnamespace::text not in ('wm', 'wm_migration')
+on conflict (objet, nom) do update set definition = excluded.definition;
 
 -- Droits d'écriture tenus en ce moment. Un droit jamais modifié est nul au catalogue : EXECUTE à PUBLIC, pour une fonction. Celles qu'appelle une
 -- politique restent permises : sans elles, la lecture échouerait. Celles que ces fonctions appellent à leur tour ne se voient pas au catalogue.
@@ -80,20 +91,37 @@ do $$ declare reste text := (select string_agg(concat_ws(' ', privilege, objet, 
     raise exception 'refus : gel incomplet, droits à retirer à la main : %', reste;
   end if;
 end $$;
+-- Le service des comptes écrit avec son propre rôle : une inscription ou un courriel confirmé pendant la fenêtre donnerait NO-GO. Une connexion et
+-- l'ouverture d'un lien de mot de passe oublié n'écrivent aucune de ces colonnes ; choisir le nouveau, si. Refusé, mais le lien a déjà servi : en
+-- demander un autre après le dégel.
+create or replace function wm_migration.comptes_fermes() returns trigger language plpgsql as $$ begin
+  raise exception 'bascule en cours : comptes fermés jusqu''au dégel';
+end $$;
+create or replace trigger wm_gel before insert or delete or update of id, email, encrypted_password, email_confirmed_at, banned_until on auth.users
+  for each statement execute function wm_migration.comptes_fermes();
 \else
+drop trigger if exists wm_gel on auth.users;
 update wm_migration.gel set fin = now() where true;
 \endif
 commit;
 
 \if :gel
--- Relancé une fois ses jobs coupés, ce qui a fini depuis attend le dégel.
-select exists (select from public.auctions where status = 'active' and end_at <= now()) and not exists (select from wm_migration.jobs) as echues \gset
+-- Relancé une fois complet, ou ses jobs coupés, ce qui a fini depuis attend le dégel.
+select complet is null and not exists (select from wm_migration.jobs)
+  and exists (select from public.auctions where status = 'active' and end_at <= now()) as echues from wm_migration.gel \gset
 \if :echues
-select id from public.auctions where status = 'active' and end_at <= now() order by id;
-\elif :cron
+select 'enchère échue encore active : ' || id from public.auctions where status = 'active' and end_at <= now() order by id;
+\else
+\if :cron
 begin;
 insert into wm_migration.jobs (jobid, active) select jobid, active from cron.job where (jobname like 'wm-%') is not true on conflict do nothing;
 select cron.alter_job(jobid, active := false) from cron.job j join wm_migration.jobs using (jobid) where j.active \g /dev/null
 commit;
+\endif
+-- Coupé en route, un job est « failed » au journal de pg_cron, mais sa session finit et valide : le gel n'est complet qu'après elle.
+with sessions as (select pid from pg_stat_activity
+    where datname = current_database() and state = 'active' and 'pg_cron' in (application_name, backend_type)),
+  fini as (update wm_migration.gel set complet = now() where complet is null and not exists (select from sessions))
+select 'job encore en cours : session ' || pid from sessions order by pid;
 \endif
 \endif

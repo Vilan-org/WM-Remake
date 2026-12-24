@@ -4,25 +4,38 @@
 #   bash migration/cutover.sh controle      preflight.sql dans $OUT/controle.txt ; refus si une ligne est bloquante
 #   bash migration/cutover.sh index         avant T0 : extensions, wm_index et nos index non uniques, sans bloquer les écritures ; un index resté
 #                                           invalide est refait. Les uniques attendent « migrations » : ils en refuseraient à l'ancienne app
-#   bash migration/cutover.sh gel           freeze.sql : droits d'écriture du navigateur retirés, enchères échues laissées cinq minutes à son
-#                                           régleur, puis ses jobs coupés. S'il en reste, refus, droits toujours retirés : relancer, ou degel
-#   bash migration/cutover.sh corrections   corrections.sql, journalisé dans la base ; refus hors d'un gel ouvert
+#   bash migration/cutover.sh gel           freeze.sql : droits d'écriture du navigateur retirés, inscriptions, suppressions, confirmations de
+#                                           courriel et nouveaux mots de passe refusés, enchères échues laissées à son régleur, puis ses jobs
+#                                           coupés et ceux en cours attendus, cinq minutes en tout. Fait seulement s'il dit « gel complet ».
+#                                           Refusé ou interrompu, il est absent, rien n'est fermé, ou inachevé : tout reste fermé, et seuls
+#                                           « gel » relancé, « degel » et « retour » passent
+#   bash migration/cutover.sh corrections   corrections.sql, journalisé dans la base ; refus hors d'un gel ouvert, ou après un rattrapage
 #   bash migration/cutover.sh empreinte <nom>   reconcile.sql dans $OUT/<nom>.json. « avant » est la référence : elle fige les colonnes et ne
-#                                           s'écrase pas ; tout autre nom lui est comparé, refus au moindre écart
-#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, ou si « controle »
-#                                           trouve à redire. Après un premier « rattrapage », se rejoue aussi gel clos, sans ce contrôle : ce
-#                                           serait notre activité qu'il jugerait
+#                                           se prend qu'une fois par gel, quel que soit OUT, base restaurée comprise ; refus sur un gel inachevé
+#                                           ou clos, ou entre migrations et rattrapage. Tout autre nom lui est comparé, refus au moindre écart
+#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, si la référence date
+#                                           d'avant ce gel, ou si « controle » trouve à redire. Après un premier « rattrapage », se rejoue aussi
+#                                           gel clos, sans ce contrôle : ce serait notre activité qu'il jugerait
 #   bash migration/cutover.sh rattrapage    backfill.sql, avec le séquestre de escrow/$FORME.sql ; refus si « migrations » n'a pas fini, et hors
 #                                           d'un gel ouvert comme elle
 #   bash migration/cutover.sh verdict       même refus, puis nouvelle empreinte comparée à « avant » et verdict.sql : GO, ou écarts, violations et
 #                                           NO-GO
-#   bash migration/cutover.sh retour        rollback-escrow.sql, avant le GO comme après : notre app en maintenance, la base rendue à sa forme
-#   bash migration/cutover.sh degel         freeze.sql : fins d'enchères repoussées de la durée du gel, droits rendus ; après « retour »,
-#                                           corrections défaites. Sans effet sur un gel déjà clos
-#   bash migration/cutover.sh jobs          supabase/migrations/9*.sql après « rattrapage » ; après « retour », ou si « migrations » n'a pas
-#                                           commencé, ses jobs à lui, tels qu'avant le premier gel ; refus entre les deux, et avant « degel » :
-#                                           un régleur prendrait les enchères dont la fin n'est pas encore repoussée
-# GO : degel, jobs. NO-GO, ou retour après le GO : retour, degel, jobs. Nouvel essai après un retour : schéma wm supprimé, OUT neuf, puis gel.
+#   bash migration/cutover.sh retour        rollback-escrow.sql, avant le GO comme après : notre app en maintenance, la base rendue à sa forme, et
+#                                           ses triggers sur les comptes, retirés à la main sous le gel, remis
+#   bash migration/cutover.sh degel         freeze.sql : fins d'enchères repoussées de la durée du gel, droits rendus, comptes rouverts ; après
+#                                           « retour », corrections défaites. Refus après un rattrapage sans GO : retour d'abord. Sans effet sur
+#                                           un gel déjà clos
+#   bash migration/cutover.sh jobs          supabase/migrations/9*.sql après « rattrapage », refus s'il manque un de nos jobs ; après « retour »,
+#                                           ou si « migrations » n'a pas commencé, ses jobs à lui, tels qu'avant le premier gel ; refus entre les
+#                                           deux, si un de ses triggers retirés n'a pas été remis, et avant « degel » : un régleur prendrait les
+#                                           enchères dont la fin n'est pas encore repoussée
+# Ordre : inventaire, controle, index ; gel, corrections, empreinte avant, migrations, rattrapage, verdict. GO : degel, jobs. NO-GO, ou retour
+# après le GO : retour, degel, jobs. Nouvel essai après un retour : schéma wm supprimé une fois « jobs » joué, jamais avant, OUT neuf, puis gel.
+# Schéma wm supprimé trop tôt, après un rattrapage : toute étape refuse, car les copies en vente et les mises n'étaient plus que là. Les reprendre
+# d'une sauvegarde à la forme de FORME et RESERVE, en marquee avec étiquettes, vitrine et avatar, puis drop table wm_migration.choix, retour,
+# degel, jobs.
+# Ses triggers que « controle » dit étrangers (création de ses profils) se retirent entre gel et migrations, à la main, jamais avant le gel. Le
+# trigger seul : sans sa fonction, retour ne peut pas le remettre.
 # Avant « degel », aucune page de notre app n'ouvre une enchère échue : wm.auction_detail la réglerait, maintenance ou non.
 # De « migrations » à la fin du premier « rattrapage », personne ne touche à l'argent ni aux copies : le gel arrête le navigateur, la maintenance
 # de l'ancienne app arrête son serveur, et wm.config.maintenance, à vrai dès que wm existe, arrête le nôtre.
@@ -52,7 +65,7 @@ lis_table() {  # <table> <requête> : rien tant que cette table n'existe pas
 # <nom> <options de psql> : un verrou tenu ailleurs a trois fois cinq secondes pour partir, et un interblocage avec une lecture se rejoue.
 insiste() {
   local essai=1
-  until sql "$DATABASE_URL" -c "set lock_timeout = '5s'" "${@:2}" >/dev/null; do
+  until sql "$DATABASE_URL" -c "set lock_timeout = '5s'" "${@:2}"; do
     ((essai++ < 3)) || refus "$1 en échec après trois essais"
   done
 }
@@ -62,14 +75,26 @@ controle() {  # <gravités refusées>
   cut -d'|' -f1,2 "$OUT/controle.txt" | uniq -c
   if grep -E "\|($1)\|" "$OUT/controle.txt" >&2; then refus "lignes ci-dessus à traiter ($OUT/controle.txt)"; fi
 }
-tout_gel='ouvert|ouvert après retour|clos|clos après retour'
-# <états admis> : lit celui du gel dans $gel, et refuse les autres. « après retour » : rollback-escrow.sql est passé. $faits : les choix du premier
-# rattrapage, vide s'il n'a pas eu lieu, ou si retour l'a défait.
+tout_gel='inachevé|inachevé après retour|ouvert|ouvert après retour|clos|clos après retour'
+# <états admis> : lit celui du gel dans $gel, et refuse les autres. « après retour » : rollback-escrow.sql est passé. $prise : la référence prise
+# sous ce gel. $faits : les choix du premier rattrapage, vide s'il n'a pas eu lieu, ou si retour l'a défait.
 exige_gel() {
-  gel="$(lis_table wm_migration.gel "select concat(case when fin is null then 'ouvert' else 'clos' end,
+  local sequestre
+  gel="$(lis_table wm_migration.gel "select concat(case when fin is not null then 'clos' when complet is null then 'inachevé' else 'ouvert' end,
     case when retour is not null then ' après retour' end) from wm_migration.gel")"
-  [[ "|$1|" == *"|$gel|"* ]] || refus "gel ${gel:-absent}, attendu : ${1//|/ ou }"
+  : "${gel:=absent}"
+  [[ "|$1|" == *"|$gel|"* ]] || refus "gel $gel, attendu : ${1//|/ ou }"
+  prise="$(lis_table wm_migration.gel "select reference from wm_migration.gel")"
   faits="$(lis_table wm_migration.choix "select concat_ws(' ', forme, reserve, marque) from wm_migration.choix")"
+  sequestre="$(lis_table wm.auction_escrow "select 'oui'")"
+  [[ -z $faits || -n $sequestre ]] || refus "schéma wm supprimé avant le retour : copies en vente et mises à reprendre d'une sauvegarde, puis \
+drop table wm_migration.choix et retour"
+}
+# Nos succès se mêlent aux siens de « migrations » au premier rattrapage.
+non_migree() {
+  local entamees
+  entamees="$(lis_table wm_migration.succes "select 'oui'")"
+  [[ -z $entamees ]] || refus "migrations sans rattrapage : retour d'abord"
 }
 # migrations, rattrapage : sous un gel ouvert, ou en rejeu. Celui-ci mêle nos succès aux siens et fait attendre les paiements : site fermé.
 passage() {
@@ -80,6 +105,8 @@ passage() {
     [[ $maintenance == true ]] || refus "rejeu sur un site ouvert : wm.config.maintenance d'abord à vrai, jusqu'à la fin de rattrapage"
   else
     [[ $gel == ouvert ]] || refus "gel clos avant le premier rattrapage"
+    # Sinon une seconde, prise après une perte, la cacherait au verdict.
+    [[ -n $prise ]] || { non_migree; refus "référence d'avant ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"; }
   fi
 }
 choix_sequestre() {  # RESERVE, FORME et, en marquee, MARQUE, dans $voulus
@@ -89,23 +116,28 @@ choix_sequestre() {  # RESERVE, FORME et, en marquee, MARQUE, dans $voulus
 }
 memes_choix() { [[ -z $faits || $faits == "$voulus" ]] || refus "le premier rattrapage a été fait avec « $faits », pas « $voulus »"; }
 # wm_migration.finies n'existe que si la dernière « migrations » est allée au bout : à moitié migrée, la base garde un vieux wm.check_invariants.
+# Sans le schéma wm, supprimé depuis, tout est à refaire.
 finies() {
   local trace
-  trace="$(lis_table wm_migration.finies "select 'oui'")"
+  trace="$(lis_table wm_migration.finies "select 'oui' where to_regnamespace('wm') is not null")"
   [[ -n $trace ]] || refus "la dernière « migrations » n'est pas allée au bout"
 }
-reference() { [[ -e "$avant" ]] || refus "$avant manque : pas de référence"; }
-# <nom> : $OUT/<nom>.json, sur les colonnes d'« avant » pour toute autre. Nom provisoire : interrompue, elle ne passe pas pour la référence.
+reference() { [[ -e "$avant" ]] || refus "$avant manque : reprendre l'OUT de ce gel, ou empreinte avant s'il n'en a pas"; }
+# <nom> : $OUT/<nom>.json, sur les colonnes d'« avant » pour toute autre. Nom provisoire : interrompue, elle ne passe pas pour la référence. Le gel
+# retient la sienne, que pg_dump emporte avec lui.
 empreinte() {
   local figees=()
   [[ $1 == avant ]] || figees=(-v avant="$avant")
   lecture "$DATABASE_URL" -v forme="$FORME" -v reserve="$RESERVE" "${figees[@]}" -f "$ici/reconcile.sql" >"$OUT/$1.json.partiel"
+  [[ $1 != avant || $gel == absent ]] ||
+    sql "$DATABASE_URL" -v fichier="$avant" -f - <<<"update wm_migration.gel set reference = :'fichier' where true"
   mv "$OUT/$1.json.partiel" "$OUT/$1.json"
 }
 ecarts() { node "$ici/reconcile-diff.ts" "$avant" "$OUT/$1.json"; }
 
 exige DATABASE_URL OUT
-[[ "$(realpath -m "$OUT")/" != "$(dirname "$ici")"/* ]] || usage "OUT doit être hors du dépôt"
+OUT="$(realpath -m "$OUT")"
+[[ "$OUT/" != "$(dirname "$ici")"/* ]] || usage "OUT doit être hors du dépôt"
 mkdir -p "$OUT"
 avant="$OUT/avant.json"
 debut="${EPOCHREALTIME/[.,]/}"
@@ -133,21 +165,27 @@ SQL
     ;;
   gel)
     for ((essai = 1; ; essai++)); do
-      echues="$(sql "$DATABASE_URL" -v mode=on -f "$ici/freeze.sql")"
-      [[ -n $echues ]] || break
-      ((essai < 60)) || refus "enchères échues encore actives après cinq minutes, ses jobs tournent toujours :"$'\n'"$echues"
+      reste="$(insiste freeze.sql -v mode=on -f "$ici/freeze.sql")"
+      [[ -n $reste ]] || break
+      ((essai < 60)) || refus "gel inachevé après cinq minutes, le relancer ou degel :"$'\n'"$reste"
       sleep 5
     done
+    echo "gel complet : navigateur et comptes fermés, ses jobs coupés"
     ;;
   corrections)
     exige_gel ouvert
+    [[ -z $faits ]] || refus "rattrapage déjà fait : les batailles ouvertes sont celles de nos joueurs"
     sql "$DATABASE_URL" -f "$ici/corrections.sql"
     ;;
   empreinte)
     choix RESERVE FORME
     [[ "${2:-}" =~ ^[a-z0-9_]+$ ]] || usage "empreinte <nom>, en minuscules"
     if [[ $2 == avant ]]; then
+      exige_gel 'absent|ouvert'
       [[ ! -e "$avant" ]] || refus "$avant existe déjà : la référence ne se refait pas"
+      [[ -z $prise ]] || refus "ce gel a déjà sa référence, $prise : une autre cacherait ce qui s'est perdu depuis. Fichier perdu : retour, degel, \
+jobs, puis nouvel essai"
+      [[ -n $faits ]] || non_migree
       empreinte avant
     else
       reference
@@ -169,26 +207,28 @@ SQL
       # Dans la transaction qui crée wm.config ; backfill.sql la lève.
       [[ $fichier != */1000_* ]] || fermeture=(-c "update wm.config set value = 'true' where key = 'maintenance'")
       # Un fichier, une transaction : coupé, il ne laisse rien, et l'étape se relance.
-      insiste "${fichier##*/}" -1 -f "$fichier" "${fermeture[@]}"
+      insiste "${fichier##*/}" -1 -f "$fichier" "${fermeture[@]}" >/dev/null
     done
     sql "$DATABASE_URL" -c 'create table wm_migration.finies ()'
     ;;
   rattrapage)
     choix_sequestre
-    finies
     passage
+    finies
     memes_choix
     sql "$DATABASE_URL" -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/backfill.sql" >/dev/null
     ;;
   verdict)
     choix RESERVE FORME
     reference
+    exige_gel "$tout_gel"
     finies
     empreinte verdict
     violations="$(lecture "$DATABASE_URL" -f "$ici/verdict.sql")"
     verdict=GO
     ecarts verdict || verdict=NO-GO
     [[ -z $violations ]] || { echo "$violations"; verdict=NO-GO; }
+    [[ $verdict != GO ]] || sql "$DATABASE_URL" -c 'update wm_migration.choix set go = true where true'
     echo "$verdict"
     [[ $verdict == GO ]] || exit 1
     ;;
@@ -196,23 +236,30 @@ SQL
     choix_sequestre
     exige_gel "$tout_gel"
     memes_choix
-    insiste rollback-escrow.sql -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/rollback-escrow.sql"
+    insiste rollback-escrow.sql -v forme="$FORME" -v reserve="$RESERVE" -v marque="${MARQUE:-}" -f "$ici/rollback-escrow.sql" >/dev/null
     ;;
   degel)
     exige_gel "$tout_gel"
-    sql "$DATABASE_URL" -v mode=off -f "$ici/freeze.sql" >/dev/null
+    go="$(lis_table wm_migration.choix 'select go from wm_migration.choix')"
+    [[ $go != f ]] || refus "rattrapage sans GO : retour d'abord, ou verdict s'il n'a pas été joué"
+    insiste freeze.sql -v mode=off -f "$ici/freeze.sql" >/dev/null
     ;;
   jobs)
     exige_gel 'clos|clos après retour'
     if [[ -z $faits ]]; then
-      entamees="$(lis_table wm_migration.succes "select 'oui'")"
-      [[ -z $entamees ]] || refus "migrations sans rattrapage : retour d'abord"
-      # Un job qu'il a supprimé depuis est passé. Rendus, un gel à venir les relèvera à neuf.
+      non_migree
+      retires="$(lis_table wm_migration.declencheurs "select string_agg(objet || '.' || nom, ', ' order by objet, nom) from wm_migration.declencheurs
+        where not exists (select from pg_trigger where tgrelid = objet::regclass and tgname = nom and tgenabled <> 'D')")"
+      [[ -z $retires ]] || refus "ses triggers retirés n'ont pas été remis ($retires) : retour d'abord"
+      # Un job qu'il a supprimé depuis est passé, un job déjà coupé n'est pas touché. Rendus, un gel à venir les relèvera à neuf.
       sql "$DATABASE_URL" -1 -f - >/dev/null <<'SQL'
-select format('select cron.alter_job(jobid, active := %L) from cron.job where jobid = %s', active, jobid) from wm_migration.jobs \gexec
-truncate wm_migration.jobs;
+select format('select cron.alter_job(jobid, active := true) from cron.job where jobid = %s', jobid) from wm_migration.jobs where active \gexec
+truncate wm_migration.jobs, wm_migration.declencheurs;
 SQL
     else
+      # Chez l'hébergeur, « create extension » (9000) reprend à chaque fois les droits de ce rôle sur cron.job, et échoue s'il s'en est donné lui-même,
+      # ce que font son guide d'installation et 9000. Celui-ci rend le droit ensuite.
+      sql "$DATABASE_URL" -f - <<<"select 'revoke select on cron.job from current_user' where to_regclass('cron.job') is not null \gexec"
       for fichier in "$ici"/../supabase/migrations/9*.sql; do sql "$DATABASE_URL" -f "$fichier" >/dev/null; done
       charge="$(lecture "$DATABASE_URL" -c "select current_setting('shared_preload_libraries') ~ 'pg_cron'")"
       if [[ $charge == f ]]; then
