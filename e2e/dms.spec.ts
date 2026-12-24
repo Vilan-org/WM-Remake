@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Page, Request } from '@playwright/test'
 import { formatInt } from '../lib/format.ts'
 import {
-  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, seenAgo, sql, test,
-  toasts,
+  befriend, expect, expectTargets, FAILS, giveCopies, hydrated, makePlayer, noSideScroll, proposeTrade, routeOnce, say, seenAgo, settle, sql,
+  test, toasts,
 } from './fixtures'
 
 // Les workers partagent la base du banc : chaque test a ses joueurs, supprimés à la fin (amitiés, messages et notifications suivent).
@@ -22,9 +22,6 @@ const viewer = async (login: () => Promise<User>): Promise<User> => {
   return u
 }
 
-// Message de `from` à `to`, posé par SQL ; renvoie son id.
-const say = (from: User, to: User, content: string) =>
-  sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'t', :'c') returning id`, { f: from.uid, t: to.uid, c: content })
 const sent = (from: User, content: string) =>
   sql(`select count(*) from public.chat_messages where sender_id = :'f' and content = :'c'`, { f: from.uid, c: content })
 const unfriend = (id: string) => sql(`delete from public.friendships where id = :'id'`, { id })
@@ -626,8 +623,7 @@ test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le
   const me = await viewer(login)
   const a = player()
   befriend(me, a)
-  const say = (text: string) => sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'me', :'t')`, { a: a.uid, me: me.uid, t: text })
-  say('Premier')
+  say(a, me, 'Premier')
   await open(page, a)
   const l = log(page, a)
   await expect.poll(() => l.innerText()).toMatch(/nouveau message[\s\S]*Premier/i)
@@ -636,11 +632,39 @@ test('fil quitté puis repris (Activity) : « Nouveau message » passe devant le
   await hydrated(away)
   await away.click()
   await expect(page).toHaveURL(/\/collection/)
-  say('Second')
+  say(a, me, 'Second')
   await page.goBack()
   await expect(bubble(page, a, 'Second')).toBeVisible()
   // Texte du fil dans l'ordre : le repère entre les deux messages.
   await expect.poll(() => l.innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
+})
+
+test('fil quitté pendant sa lecture : réponse arrivée fil caché, « Nouveau message » passe devant le message arrivé ensuite', async ({ page, login }) => {
+  const me = await viewer(login)
+  const friend = player()
+  befriend(me, friend)
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content, read) values (:'f', :'me', 'Premier', true)`, { f: friend.uid, me: me.uid })
+  const { release, held } = hold()
+  await routeOnce(page, '**/api/chat/*', async (r) => {
+    await held
+    await r.fallback()
+  }, (r) => r.request().method() === 'GET')
+  const asked = page.waitForRequest((r) => isThread(r, friend))
+  await page.goto(`/dms?with=${friend.uid}`)
+  await asked
+  const away = page.locator('nav a[href="/collection"]').first()
+  await hydrated(away)
+  await away.click()
+  await expect(page).toHaveURL(/\/collection/)
+  await expect(page.locator('main h1').filter({ visible: true })).toHaveText('Collection')
+  const answered = threadRead(page, friend)
+  release()
+  await answered
+  await settle(page)
+  say(friend, me, 'Second')
+  await page.goBack()
+  await expect(bubble(page, friend, 'Second')).toBeVisible()
+  await expect.poll(() => log(page, friend).innerText()).toMatch(/Premier[\s\S]*nouveau message[\s\S]*Second/i)
 })
 
 test('en-tête d\'un ami : « Échanger » vers la composition, « Défier » → l\'arène, le toast et la bataille en base', async ({ page, login }) => {

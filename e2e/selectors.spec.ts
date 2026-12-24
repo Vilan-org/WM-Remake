@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  balance, befriend, expect, giveCopies, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, sellCopy, sql, test,
-  tradeAction,
+  balance, befriend, expect, giveCopies, hydrated, imageCopy, makeCard, makePlayer, MIN_TARGET, noSideScroll, proposeTrade, searchAuctions,
+  sellCopy, sql, test, tradeAction,
 } from './fixtures'
 
 // Filet du contrat DOM (M6c, Task 1) : ce que lisent les extensions tierces des joueurs (R§6.3, R§6.4, R§6.5, R§6.8, D§8.5), vert sur
@@ -214,8 +214,7 @@ test.describe('R§6.8', () => {
     await page.goto('/marketplace')
     // Onglet actif du marché (e2e/marketplace.spec.ts:11).
     await expect(page.locator('main [role=tab][aria-selected="true"]')).toContainClass('border-b-2 border-amber-500 text-amber-600')
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await searchAuctions(page, t)
     // e2e/marketplace.spec.ts:137-139, components/market/AuctionTile.tsx:33 ; grille sans enveloppe (market-client.tsx:250).
     const tile = page.locator(`${GRID} > div[id="marketplace-auction-${id}"]`).filter({ visible: true })
     await expect(tile).toHaveCount(1)
@@ -224,6 +223,35 @@ test.describe('R§6.8', () => {
     await expect(tile.locator('a p.truncate')).toHaveText(`Vendu par ${seller.username}`)
     // Texte rendu, tel que le lit une extension (innerText, sans normalisation des espaces ni des sauts de ligne).
     expect(await tile.locator('a p.truncate').innerText()).toBe(`Vendu par ${seller.username}`)
+  })
+
+  test('id #marketplace-auction-<id> unique dans tout le document, page gardée par Activity comprise : Parcourir, « Mes ventes », /collection, retour', async ({ page, login }) => {
+    const me = kept(await login({ humanVerified: true }))
+    const t = `Zz filet e2e ${randomUUID().slice(-12)}`
+    const card = makeCard(t, 'SR')
+    trash.cards.push(card)
+    // Sans filtre de visibilité : une extension lit aussi les tuiles d'une page cachée.
+    const tile = page.locator(`[id="marketplace-auction-${sellCopy(me, card, 100)}"]`)
+    const shown = tile.filter({ visible: true })
+    await page.goto('/marketplace')
+    await searchAuctions(page, t)
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
+    await page.getByRole('tab', { name: /^Mes ventes/ }).click()
+    await expect(page.getByRole('tab', { name: /^Mes ventes/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
+    const nav = page.locator('nav.hidden a[href="/collection"]')
+    await hydrated(nav)
+    await nav.click()
+    await expect(page).toHaveURL('/collection')
+    // Cachée mais présente : la page du marché est bien gardée, pas rechargée.
+    await expect(shown).toHaveCount(0)
+    await expect(tile).toHaveCount(1)
+    await page.locator('nav.hidden a[href="/marketplace"]').click()
+    await expect(page).toHaveURL('/marketplace')
+    await expect(shown).toHaveCount(1)
+    await expect(tile).toHaveCount(1)
   })
 
   test('offres d\'échange : bouton nommé avec time[datetime], flèche, puces de rareté, couleur de chaque statut ; onglet actif', async ({ page, login }) => {

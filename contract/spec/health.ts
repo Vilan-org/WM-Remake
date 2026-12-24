@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { z } from 'zod'
 import type { RouteSpec } from '../../lib/contract.ts'
 
-const Health = z.object({ ok: z.literal(true), db: z.literal('ok') }) // clés en plus permises (now…)
+export const Health = z.object({ ok: z.literal(true), db: z.literal('ok') }) // clés en plus permises (now…)
 
 export const health: RouteSpec = {
   method: 'GET',

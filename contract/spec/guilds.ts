@@ -277,6 +277,17 @@ export const guilds: RouteSpec[] = [
       },
     },
     {
+      name: '?limit=1&offset=1 → le deuxième membre seul ; les pages mises bout à bout rendent toute la guilde (member_count de GET /), hasMore faux à la dernière',
+      run: async (env) => {
+        const { leader, rest: [a, b] } = guildOf(env, 2)
+        for (const [offset, uid, more] of [[0, leader.uid, true], [1, a.uid, true], [2, b.uid, false]] as const) {
+          const page = await ok(await get(env, `/members?limit=1&offset=${offset}`, a.uid), Members)
+          assert.deepEqual([page.members.map((m) => m.user_id), page.hasMore], [[uid], more], `offset=${offset}`)
+        }
+        assert.equal((await ok(await get(env, '', a.uid), State)).member_count, 3)
+      },
+    },
+    {
       name: 'présence (2500, O8) : chaque membre, soi compris (relevé par sa lecture) ; qui la masque, un membre privé non ami → aucune clé ; '
         + 'GET / → online_count = membres en ligne dont la présence est montrée ; ami, le membre privé → présence et compté (V9)',
       run: async (env) => {
@@ -328,6 +339,17 @@ export const guilds: RouteSpec[] = [
         await ok(await post(env, '/invite', leader.uid, { user_id: friend.uid }), Ok)
         assert.equal(sql(env, `select count(*) from wm.guild_invites where guild_id = :'g' and user_id = :'u'`, { g: guild, u: friend.uid }), '1')
         await refused(await post(env, '/invite', leader.uid, { user_id: stranger.uid }), 403, 'Vous devez être amis pour inviter ce joueur', 'FORBIDDEN')
+      },
+    },
+    {
+      name: 'invitation répétée dans l\'heure → 200 Ok, une seule notification',
+      run: async (env) => {
+        const { leader } = guildOf(env, 0)
+        const friend = player(env)
+        befriend(env, leader.uid, friend.uid)
+        await ok(await post(env, '/invite', leader.uid, { user_id: friend.uid }), Ok)
+        await ok(await post(env, '/invite', leader.uid, { user_id: friend.uid }), Ok)
+        assert.equal(sql(env, `select count(*) from public.notifications where user_id = :'u' and type = 'guild_invite'`, { u: friend.uid }), '1')
       },
     },
   ]),

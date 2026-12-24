@@ -16,6 +16,7 @@
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 
 create function pg_temp.inv(p_label text) returns void language plpgsql as $$ begin
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;

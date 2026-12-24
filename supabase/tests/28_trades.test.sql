@@ -205,8 +205,8 @@ do $$ declare a uuid := pg_temp.player('Notif1'); b uuid := pg_temp.player('Noti
   assert not exists (select from public.notifications where user_id = a), 'auteur notifié';
 end $$;
 
--- Invariant trade_money (P8) : Σ delta d'une référence trade:<id> nulle.
-do $$ declare a uuid := pg_temp.player('Argent1'); b uuid := pg_temp.player('Argent2', 10); t uuid := pg_temp.trade(a, b, '{}'); begin
+-- Invariant trade_money (P8) : Σ delta d'une référence trade:<id> nulle (échange accepté ; les autres : 54_m7_fixes).
+do $$ declare a uuid := pg_temp.player('Argent1'); b uuid := pg_temp.player('Argent2', 10); t uuid := pg_temp.trade(a, b, '{}', 'accepted'); begin
   perform wm.wallet_apply(a, 5, 'trade', 'trade:' || t);
   assert wm.check_invariants() = jsonb_build_array(jsonb_build_object('check', 'trade_money', 'ref', 'trade:' || t, 'sum', 5)),
     wm.check_invariants()::text;

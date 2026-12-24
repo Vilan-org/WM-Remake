@@ -137,7 +137,7 @@ components:
 
 # Design System: WikiCartes
 
-> Source de vérité des jetons : le bloc `@theme` de `app/globals.css` (vérifié par `lib/contrast.test.ts`). Ce document l'explique. Références : recap §6.1 à §6.6 et §6.8 (« R§ »), design §8.5 et §8.6 (« D§ »). L'interface « jeu » décrite ici est celle du M6c ; ses écarts avec l'original (E1 à E19) et ses ajouts, écran par écran, sont consignés dans `docs/suivi.md` (« Écarts permis », « Ajouts du M6c »). Le nom affiché vient de `NEXT_PUBLIC_BRAND_NAME` (`lib/brand.ts`) : « WikiCartes » n'est que la valeur par défaut.
+> Source de vérité des jetons : le bloc `@theme` de `app/globals.css` (vérifié par `lib/contrast.test.ts`). Ce document l'explique. Références : recap §6.1 à §6.6 et §6.8 (« R§ »), design §8.5 et §8.6 (« D§ »). L'interface « jeu » décrite ici est celle du M6c ; ses écarts avec l'original (E1 à E19) sont dans `parity/allowed-diffs.ts`, ses ajouts, écran par écran, dans `docs/suivi.md` (« Ajouts du M6c »). Le nom affiché vient de `NEXT_PUBLIC_BRAND_NAME` (`lib/brand.ts`) : « WikiCartes » n'est que la valeur par défaut.
 
 ## Overview
 
@@ -220,7 +220,7 @@ Chaque rareté a une **teinte foncée** (`--color-rarity-{x}-dark`, celle de L e
 ### Named Rules
 **La règle des chiffres français.** Les nombres suivent fr-FR avec une espace fine insécable comme séparateur (« 6 974 », « 1 234 wikibidous »), via `formatInt` (`lib/format.ts`), jamais un nombre écrit en dur. Ni Rubik ni Inter n'ont ce glyphe (U+202F) : le navigateur le prend dans la police de repli, et comme c'est une espace, seule sa largeur change.
 
-**La règle de la ponctuation française (V11).** Dans tout texte visible, U+202F avant `;`, `!` et `?`, U+00A0 avant `:`, écrits en échappement (`\u202f`, `\u00a0`), jamais collés. Un texte venu du serveur passe par `frenchSpaces` à l'affichage, son JSON ne change pas ; un texte libre de joueur et un titre de carte affiché seul, jamais. Seule exception : les chaînes lues par les sélecteurs des extensions, dont la liste blanche est dans `docs/suivi.md` (« V11 »).
+**La règle de la ponctuation française (V11).** Dans tout texte visible, U+202F avant `;`, `!` et `?`, U+00A0 avant `:`, écrits en échappement (`\u202f`, `\u00a0`), jamais collés. Un texte venu du serveur passe par `frenchSpaces` à l'affichage, son JSON ne change pas ; un texte libre de joueur et un titre de carte affiché seul, jamais. Seule exception : les chaînes lues par les sélecteurs des extensions, dont la liste blanche est dans `parity/allowed-diffs.ts` (V11).
 
 ## Layout
 

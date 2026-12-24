@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { type BrowserContext, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Backend } from '../contract/harness.ts'
+import { latestLink } from '../contract/mail.ts'
 import { authCookie, giveCards, hidePresence as hide, makePrivate as privateOf, makeUser, psql, seenAgo as seen } from '../contract/users.ts'
 
 type User = ReturnType<typeof makeUser>
@@ -62,12 +63,23 @@ export async function press(target: Locator): Promise<void> {
   await target.press('Enter')
 }
 
+// Recherche du marché, envoyée par Entrée.
+export async function searchAuctions(page: Page, text: string): Promise<void> {
+  const field = page.getByRole('searchbox', { name: 'Rechercher une enchère' })
+  await field.fill(text)
+  await field.press('Enter')
+}
+
 // Retour de l'onglet au premier plan : les relectures (boutique, cloche, lib/poll.ts) partent tout de suite.
 export const comeBack = (page: Page): Promise<boolean> => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
 // Amis par SQL (P20) : une ligne accepted, `a` demandeur ; renvoie son id.
 export const befriend = (a: User, b: User): string =>
   sql(`insert into public.friendships (requester_id, addressee_id, status) values (:'a', :'b', 'accepted') returning id`, { a: a.uid, b: b.uid })
+
+// Message de `from` à `to`, posé par SQL ; renvoie son id.
+export const say = (from: Pick<User, 'uid'>, to: Pick<User, 'uid'>, content: string): string =>
+  sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'t', :'c') returning id`, { f: from.uid, t: to.uid, c: content })
 
 // Guilde par les fonctions (P20) : chaque membre est ami du chef, invité puis inscrit ; renvoie l'id de la guilde.
 // L'appelant la supprime avant les auth.users (Global Constraints, E2E).
@@ -142,7 +154,7 @@ export async function routeOnce(page: Page, url: Parameters<Page['route']>[0], h
 }
 
 // Réponse réelle d'une lecture JSON, réécrite par `edit` : aucune donnée partagée modifiée (paquet d'une carte, règles, maintenance).
-export async function rewriteJson<T>(page: Page, url: string, edit: (body: T) => void): Promise<void> {
+export async function rewriteJson<T>(page: Page | BrowserContext, url: string, edit: (body: T) => void): Promise<void> {
   await page.route(url, async (route) => {
     const res = await route.fetch()
     const body = await res.json()
@@ -243,6 +255,16 @@ export async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Adresse courriel').fill(email)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
+}
+
+// Lien « Mot de passe oublié ? » demandé dans cette page pour un joueur de makePlayer, tel que le courriel le porte.
+export async function askLink(page: Page, u: { uid: string }): Promise<string> {
+  const email = `${u.uid}@test.local`
+  await page.goto('/forgot-password')
+  await page.getByLabel('Adresse courriel').fill(email)
+  await page.getByRole('button', { name: 'Envoyer le lien' }).click()
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lien envoyé')
+  return latestLink(email)
 }
 
 export { expect }

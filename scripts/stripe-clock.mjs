@@ -24,6 +24,9 @@ export function assertTestKey(key) {
   return key
 }
 
+// Un message du SDK peut citer la clé ou l'e-mail : seuls type, code et statut sont rendus.
+export const errorLine = (e) => (e?.type ? `Erreur Stripe : ${e.type} ${e.code ?? ''} (HTTP ${e.statusCode ?? '?'})` : e.message)
+
 // Écarts (messages sans identifiant) entre les deux Prices Stripe et SHOP.
 export function checkPrices(pro, wb) {
   const bad = []
@@ -153,8 +156,7 @@ async function main(argv) {
     const stripe = new Stripe(key, { apiVersion: STRIPE_API_VERSION })
     await commands[cmd](stripe, args)
   } catch (e) {
-    // Un message du SDK peut citer la clé ou l'e-mail : seuls type, code et statut sont imprimés.
-    console.error(e?.type ? `Erreur Stripe : ${e.type} ${e.code ?? ''} (HTTP ${e.statusCode ?? '?'})` : e.message)
+    console.error(errorLine(e))
     if (e?.usage || e?.code?.startsWith?.('ERR_PARSE_ARGS')) console.error(USAGE)
     process.exitCode = 1
   }

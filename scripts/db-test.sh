@@ -2,14 +2,17 @@
 # Banc de tests SQL : base wm_test neuve (cluster PG jetable dans .cache/pg, ou serveur de $DATABASE_URL),
 # stub Supabase, schéma auth de GoTrue, migrations, helpers, puis supabase/tests/*.test.{sql,sh}.
 # --setup-only : applique aussi supabase/seed.sql s'il existe, imprime une seule ligne DATABASE_URL=… et laisse la base en place.
-# --stop : arrête et supprime le cluster local laissé par --setup-only, même quand $DATABASE_URL est exporté (la ligne de --setup-only l'est).
-# PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut.
+# --mirror-only : bootstrap, GoTrue et le miroir (0*.sql) seulement, ni wm, ni helpers, ni catalogue d'essai ; même ligne, même base laissée.
+# MIRROR_SQL=<fichier> : ce schéma public (pg_dump --schema-only -n public) remplace 0*.sql, dans tous les modes (porte de fidélité, D:252).
+# --stop : arrête et supprime le cluster local laissé par --setup-only ou --mirror-only, même quand $DATABASE_URL est exporté (leur ligne l'est).
+# PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut. PG_PORT : son port, 54329 par défaut.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tests="$root/supabase/tests"
-setup_only=false
+setup_only=false mirror_only=false
 [[ "${1:-}" == --setup-only ]] && setup_only=true
+[[ "${1:-}" == --mirror-only ]] && mirror_only=true
 # pg-safeupdate de la base hébergée : pas de DELETE/UPDATE sans WHERE, vérifié avant de monter le cluster (rien sur stdout).
 [[ "${1:-}" == --stop ]] || node "$root/scripts/check-dml.ts"
 
@@ -32,8 +35,8 @@ if [[ "${1:-}" == --stop || -z "${DATABASE_URL:-}" ]]; then
   as_pg "$pgbin/initdb" -D "$dir" -U postgres --pwfile="$dir.pw" --auth=scram-sha-256 -E UTF8 --locale=C.UTF-8 -N >/dev/null
   rm "$dir.pw"
   as_pg "$pgbin/pg_ctl" -D "$dir" -l "$dir/log" -w \
-    -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off}" start >/dev/null
-  DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
+    -o "-p ${PG_PORT:-54329} -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off}" start >/dev/null
+  DATABASE_URL=postgres://postgres:postgres@127.0.0.1:${PG_PORT:-54329}/postgres
 fi
 
 # shortcut: URL postgres://… uniquement (pas la forme clé=valeur), remplacer par un parse libpq si besoin.
@@ -51,15 +54,19 @@ run -f "$tests/bootstrap_local.sql" >/dev/null
   GOTRUE_SITE_URL=http://127.0.0.1:3100 GOTRUE_LOG_LEVEL=warn ./auth migrate >/dev/null)
 # pg_cron n'est utilisable que préchargé (M3-1) : sinon les migrations 9xxx (cron) sont sautées, comme sur le banc et la CI (P12).
 cron="$(run -Atc "select current_setting('shared_preload_libraries') ~ 'pg_cron'")"
+# pg_dump -n public écrit la création de public, qui existe déjà ici, et les droits par défaut d'un rôle de l'hébergeur, absent ici.
+[[ -n "${MIRROR_SQL:-}" ]] && sed -e '/^CREATE SCHEMA public;$/d' -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin /d' "$MIRROR_SQL" | run -f - >/dev/null
 for f in "$root"/supabase/migrations/*.sql; do
+  [[ -n "${MIRROR_SQL:-}" && ${f##*/} == 0* ]] && continue
+  [[ $mirror_only == true && ${f##*/} != 0* ]] && break
   [[ $cron == f && ${f##*/} == 9[0-9][0-9][0-9]_* ]] && continue
   run -f "$f" >/dev/null
 done
-run -f "$tests/helpers.sql" >/dev/null
+$mirror_only || run -f "$tests/helpers.sql" >/dev/null
 
-if $setup_only; then
+if $setup_only || $mirror_only; then
   # Catalogue d'essai du banc de contrat et des E2E (Task 5), absent des tests SQL.
-  [[ -f "$root/supabase/seed.sql" ]] && run -f "$root/supabase/seed.sql" >/dev/null
+  [[ $setup_only == true && -f "$root/supabase/seed.sql" ]] && run -f "$root/supabase/seed.sql" >/dev/null
   trap - EXIT
   echo "DATABASE_URL=$url"
   exit 0

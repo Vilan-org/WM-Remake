@@ -13,7 +13,7 @@ import { generateKeys, signJwt } from './jwt.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const cache = `${root}.cache`
-const SUPABASE_URL = 'http://127.0.0.1:54321' // figée dans le build par `npm run build:test`
+export const SUPABASE_URL = 'http://127.0.0.1:54321' // figée dans le build par `npm run build:test`
 const POSTGREST_PORT = 54322
 const GOTRUE_PORT = 54323
 export const MAILPIT_URL = 'http://127.0.0.1:54324'

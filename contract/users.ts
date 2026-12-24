@@ -72,18 +72,14 @@ export const hidePresence = (databaseUrl: string, uid: string): string => psql(d
 export const makePrivate = (databaseUrl: string, uid: string): string =>
   psql(databaseUrl, `update public.profiles set is_public = false where id = :'uid'`, { uid })
 
+type Init = { method?: string; body?: unknown; headers?: Record<string, string> }
+export const request = (app: string, path: string, { method = 'GET', body, headers }: Init = {}): Promise<Response> =>
+  fetch(app + path, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) })
+
 // Route du serveur sans porte, en session de `uid` s'il est donné (cookie, comme le navigateur et les extensions).
-export function api(
-  env: ContractEnv,
-  path: string,
-  init: { method?: string; uid?: string; body?: unknown; headers?: Record<string, string> } = {},
-): Promise<Response> {
-  const cookie = init.uid && authCookie(env.backend, init.uid)
-  return fetch(env.plain + path, {
-    method: init.method ?? 'GET',
-    headers: { ...(cookie && { cookie: `${cookie.name}=${cookie.value}` }), 'content-type': 'application/json', ...init.headers },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  })
+export function api(env: ContractEnv, path: string, { uid, headers, ...init }: Init & { uid?: string } = {}): Promise<Response> {
+  const cookie = uid && authCookie(env.backend, uid)
+  return request(env.plain, path, { ...init, headers: { ...(cookie && { cookie: `${cookie.name}=${cookie.value}` }), ...headers } })
 }
 
 // api() en arguments positionnels ; idem() : une Idempotency-Key neuve à passer en `headers`.

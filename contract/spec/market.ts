@@ -24,8 +24,8 @@ const Auction = z.object({
 }).loose()
 // Réponses par joueur, /settle compris (M3-19, P11).
 const AuctionOwned = Auction.extend({ owned: z.boolean() })
-const Created = z.object({ auction_id: z.uuid(), id: z.uuid(), end_at: Iso }).loose()
-const Bid = z.object({ current_bid: z.int(), bidder_balance: z.int(), balance: z.int(), end_at: Iso, min_next_bid: z.int() })
+export const Created = z.object({ auction_id: z.uuid(), id: z.uuid(), end_at: Iso }).loose()
+export const Bid = z.object({ current_bid: z.int(), bidder_balance: z.int(), balance: z.int(), end_at: Iso, min_next_bid: z.int() })
 const Settled = z.object({ auction: AuctionOwned })
 const Copies = z.object({ collection: z.array(z.object({ id: z.uuid(), card_id: z.uuid() })) })
 const HUMAN = 'Vérification anti-bot requise pour continuer.'
@@ -485,13 +485,13 @@ select count(wm.create_auction(user_id, id, 100, 60)) from public.user_cards whe
         const mine = async () => ok(await api(env, '/api/marketplace?mine=1', { uid: me.uid }), Mine)
         const m = await mine()
         assert.deepEqual([ids(m.selling), ids(m.won), ids(m.history), m.counts, m.wonHasMore, m.historyHasMore, m.sellingCount, m.maxConcurrentAuctions],
-          [[selling], [y], [cancelled], { selling: 1, bidding: 2, won: 1, history: 1 }, false, false, 1, 5])
+          [[selling], [y], [cancelled], { selling: 1, bidding: 1, won: 1, history: 1 }, false, false, 1, 5])
         assert.deepEqual(m.bidding.map((a) => [a.id, a.my_state, a.my_last_bid]), [[y, 'won', 100], [x, 'leading', 100]])
-        // Réservé : ma mise en tête sur x ; celle de y, gagnée, est réglée.
+        // counts.bidding : les en cours seulement (y, gagnée, reste dans la liste). Réservé : ma mise en tête sur x ; celle de y est réglée.
         assert.equal(m.reserved, 100)
         await bid(env, bidder(env), x, 110)
         const after = await mine()
-        assert.deepEqual([after.bidding.map((a) => a.my_state), after.reserved], [['won', 'outbid'], 0])
+        assert.deepEqual([after.bidding.map((a) => a.my_state), after.counts.bidding, after.reserved], [['won', 'outbid'], 1, 0])
       },
     },
     {

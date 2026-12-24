@@ -172,8 +172,10 @@ export function Thread({ channel, me, onSent, onSettled, onGone }: {
     live.current = true
     return () => {
       live.current = false
-      // Fil quitté : au retour (Activity le garde), le repère va devant ce qui est arrivé entre-temps.
+      // Fil quitté : au retour (Activity le garde), le repère va devant ce qui est arrivé entre-temps ; une lecture encore en vol, jetée,
+      // ne le consomme pas.
       firstRead.current = true
+      gen.current += 1
     }
   }, [])
   // Le lien et le contexte du pair avec le fil, à chaque affichage ; pas dans le poll.

@@ -896,7 +896,7 @@ Règles de conduite inchangées (voir « Décisions du plan M4a »). Format : d�
 
 - **M5b-1. Verrous des guildes** : toute écriture de guilde qui touche des profils les prend d'abord, puis la ligne `guilds` en `for no key update` ; seule la suppression d'une guilde prend `for update` ; `leave` et `kick` ne verrouillent aucun profil (D-C9) — ferme le cycle avec `battle_finish` que D-C9 laissait ouvert pour `create`, `join`, `invite`, `transfer` — un scénario de concurrence par opération (Task 10).
 - **M5b-2. Crochet de score** : `wm.guild_score_add(p_user_id uuid, p_kind text, p_amount int, p_at timestamptz)` trouve la guilde par `guild_members` ; sans guilde, ou guilde disparue, no-op, jamais une erreur ; appelé en dernier (après `wallet_apply` et les notifications) ; `p_at` = `now()` partout ; les tests passent des instants explicites autour du lundi 00:00 UTC : c'est le test de la borne de D:1084, sans horloge truquée — un paramètre de plus.
-- **M5b-3. +500 points** au gagnant de toute bataille finie avec un gagnant (victoire, abandon, inactivité : les trois passent par `battle_finish`), même contre un membre de sa guilde, sans plafond ; collusion chiffrée au suivi (M7) ; `rules.guild_points_win` (500) dans `GET /api/battles` et sur l'écran de fin ; `BattleRules` gagne la ligne — D ne pose aucune garde — un abus visible au classement.
+- **M5b-3. +500 points** au gagnant de toute bataille finie avec un gagnant (victoire, abandon, inactivité : les trois passent par `battle_finish`), même contre un membre de sa guilde, sans plafond ; collusion chiffrée : deux amis gratuits d'une même guilde, 12 batailles par 24 h au plus (M5a-17), soit 6 000 points, 40 en Pro, soit 20 000 ; `rules.guild_points_win` (500) dans `GET /api/battles` et sur l'écran de fin ; `BattleRules` gagne la ligne — D ne pose aucune garde — un abus visible au classement.
 - **M5b-4. Souhait** : un ouvert au plus par membre ; `PUT` remplace l'ouvert ; un don le clôt (`fulfilled_at`), la ligne reste ; le donneur choisit sa copie (`{wishlist_id, user_card_id}`), le serveur vérifie qu'elle est du `card_id` demandé et libre ; pas de `donor_user_card_id` ; un départ supprime le souhait ouvert du membre — une colonne.
 - **M5b-5. `check`** : instant du dernier `check` réussi dans `wm.user_state.achievements_checked_at` ; fenêtre fixe de 5 min ; un `check` sans déblocage compte ; refus 429 au corps M4b-29 ; `check` crée les lignes `user_achievements`, jamais `claim` ; `claim` d'un succès non débloqué → 409, rejeu sans clé → 409 « Ce succès a déjà été réclamé », même clé → la réponse stockée — une colonne.
 - **M5b-6. Listes** : `members` en `limit` + `offset` avec `hasMore` ; chat = les 100 derniers (`list_caps.guild_messages`), du plus ancien au plus récent, relus en entier toutes les 5 s, page visible ; classements top 100 ; égalités au rang partagé (`rank()`), départage d'affichage par nom ; `week_end` exclusif (`week_start + 7 jours`).
@@ -1316,7 +1316,7 @@ Format : ce qui a été tranché — pourquoi — coût si c'est faux. Les rulin
 
 ### M6c — interface « jeu » (2026-12-06 au 2026-12-23)
 
-Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajouts, un par ligne avec leurs tests : `docs/suivi.md`, « Écarts permis » (E1 à E19, V11) et « Ajouts du M6c ».
+Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajouts, un par ligne avec leurs tests : `parity/allowed-diffs.ts` (E1 à E19, V11) et `docs/suivi.md`, « Ajouts du M6c ».
 
 **Décisions de l'utilisateur, validées le 2026-12-06 avec les maquettes**
 
@@ -1328,7 +1328,7 @@ Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajou
 - **V8. Économie : pas maintenant.** Ni recharge de paquets, ni « meilleures chances » (E18) ; G1 et G7 du M6b tiennent.
 - **V9. Présence en ligne** : montrée aux amis et à la guilde seulement, jamais à un inconnu ni sur un profil privé, « Masquer ma présence » dans `/settings`.
 - **V10.** Là où la maquette change le fonctionnement : profil de soi en vue et édition dans `/settings` (E11), ouverture de paquet menée comme la maquette (E19) ; quiz et guilde gardés.
-- **V11. Typographie française de tous les textes visibles.** Règle du contrôleur, seule exception : les chaînes lues par les sélecteurs des extensions gardent leur forme exacte (liste blanche dans `docs/suivi.md`) — pourquoi : casser une extension retirerait une fonction aux joueurs — coût si faux : quelques chaînes à convertir.
+- **V11. Typographie française de tous les textes visibles.** Règle du contrôleur, seule exception : les chaînes lues par les sélecteurs des extensions gardent leur forme exacte (liste blanche dans `parity/allowed-diffs.ts`, V11) — pourquoi : casser une extension retirerait une fonction aux joueurs — coût si faux : quelques chaînes à convertir.
 
 **Choix par défaut du plan, que l'utilisateur peut rouvrir** (« pourquoi » et détail dans le plan)
 
@@ -1350,6 +1350,37 @@ Plan : `docs/superpowers/plans/2026-12-06-m6c-interface-jeu.md`. Écarts et ajou
 **Restent à l'utilisateur** : avant la livraison, le sort des comptes déjà confirmés avant `2520`, que la migration ne touche pas (étape humaine 22 de `HANDOFF.md`) ; sans la bloquer, trois raretés par rangée au téléphone ou une rangée qui défile (catalogue et Collection) ; Q8 (fuseau et réserve pleine des objectifs du jour) et Q22 (course sur le pseudo), construites avec le défaut du plan.
 
 - **G16 du M5b revu (V7, Task 23, O7).** Les barres de progression des succès et la notification de déblocage, sautées au M5b (« aucune donnée lisible par le client », D-C16), sont construites : les maquettes validées les montrent et V7 accepte tout ajout des maquettes. Progression : `wm.achievements_progress` (2470), valeur de la métrique bornée au seuil, comme `wm.collection_progress` (2410), lue par `GET /api/achievements/progress`. Déblocage : `wm.achievements_check` (2470) écrit une notification `achievement_unlocked` par succès débloqué ; cloche seulement à la Task 23, puis en push sur demande depuis la Task 25 (`push_types` de 2490, famille « Succès ») — coût si faux : une notification de plus par succès dans la cloche, rien d'autre (aucune règle du jeu ne change).
+
+## Décisions du plan M7
+
+### M7 — kit de migration et parité (2026-12-23)
+
+Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`. Procédure : `migration/RUNBOOK.md`. Écarts admis : `parity/allowed-diffs.ts`.
+
+**Défauts appliqués, sans réponse de l'utilisateur à ce jour : il peut rouvrir chacun**
+
+- **1. Trois colonnes du M6c ajoutées à `public`** (`profiles.collection_seen_at`, `profiles.collection_seen_prev_at`, `battles.end_reason`) : gardées, seule exception à C1 — pourquoi : elles sont livrées, et l'empreinte ne lit que les colonnes d'origine — coût si faux : une migration, et deux fonctions à relire (suppression de compte, batailles).
+- **2. Victoires héritées** comptées dans « depuis toujours » et pour les succès, sans verser de wikibidous — pourquoi : sinon les défaites seules compteraient — coût si faux : `wm.user_stats.battles_won` à remettre à zéro, et les succès débloqués à retirer.
+- **3. Inscriptions fermées pendant la fenêtre** — pourquoi : un compte créé pendant le gel n'aurait pas de profil — coût si faux : quelques minutes sans inscription.
+- **4. Outils tiers** : on ne promet plus que rien ne change — pourquoi : l'hébergeur retire les anciennes clés, bascule ou non — coût si faux : une annonce de trop.
+- **5. Paiements en mode test** : les deux gardes du code restent (clé hors test refusée, événement réel ignoré) — pourquoi : le passage en réel a ses propres prérequis — coût si faux : aucun abonnement réel repris tant qu'elles restent.
+- **6. Passage unique sur les six pages publiques de l'original** : non fait — pourquoi : il part de l'ordinateur de l'utilisateur, avec son oui — coût si faux : le critère reste ouvert, la matrice affiche 0 route comparée.
+- **7. Exploitant non contacté** (accord, comptes de test, dump) — pourquoi : c'est à l'utilisateur de le faire — coût si faux : pages connectées et DUMP-S attendent.
+- **8. « Voir l'image » pour le staff et auteur de l'image d'avatar** : pas au M7 — pourquoi : aucun des deux ne bloque la bascule — coût si faux : l'auteur est une exigence de licence, à trancher avant toute ouverture publique.
+- **9. Titres des 39 succès déduits** : gardés, « inféré » dans la matrice — pourquoi : l'original n'en montre que douze — coût si faux : une mise à jour de données.
+
+**Choix du plan et rulings du contrôleur**
+
+- **Un seul exécuteur** : `migration/cutover.sh` sert à la répétition et au jour J — pourquoi : ce qui est répété est ce qui sera lancé — coût si faux : nul.
+- **Empreinte sans liste blanche** : `reconcile.sql` recompose la forme de l'original avant de hacher, et la comparaison exige l'égalité — pourquoi : une exception admise cacherait un vrai écart — coût si faux : un NO-GO à expliquer.
+- **`RESERVE` choisi sur preuve écrite** : aucun contrôle ne voit une erreur — coût si faux : de l'argent créé ou débité deux fois après un GO.
+- **Ordre de la bascule** : fumée, GO, dégel, jobs, puis domaine ; `wm` exposé à l'API après les migrations — pourquoi : personne n'arrive sur une base gelée, et un schéma exposé mais absent met l'API en erreur — coût si faux : une ligne du RUNBOOK à déplacer.
+- **Événements Stripe rejoués** : seulement ceux que l'ancienne app n'a pas reçus — pourquoi : `wm.stripe_events` ne connaît que les nôtres, un achat déjà crédité le serait deux fois — coût si faux : un achat à créditer à la main.
+- **Répétition dans son propre job de CI** (`migration`), et non un workflow de plus — pourquoi : `integration` approche de sa limite de temps — coût si faux : un démarrage de machine de plus.
+- **Une migration livrée ne se retouche pas** : la note sur `wm.rebuild_draw_pool` (`1200`) est dans `migration/backfill.sql` et `docs/suivi.md` — coût si faux : nul.
+- **Gabarit « mot de passe oublié »** à recoller après le déploiement (étape humaine 24 de `HANDOFF.md`) — pourquoi : l'app en ligne ne connaît pas encore `token_hash` — coût si faux : des liens morts entre les deux.
+- **Invitations de guilde** : délai d'une heure par inviteur et par joueur — pourquoi : c'est la règle demandée — coût si faux : une condition à changer.
+- **Clés JSON ajoutées par le M6c** déclarées dans `parity/allowed-diffs.ts` — pourquoi : chaque écart observable doit y être (D:696) — coût si faux : des entrées à retirer.
 
 ## Résultats des vérifications du M0
 

@@ -68,6 +68,7 @@ update wm.config set value = value || '{"max_members": 5}' where key = 'guild';
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert pg_temp.progress_config() = jsonb_set((select v from progress_config), '{guild,max_members}', '5'), pg_temp.progress_config()::text;
 end $$;
@@ -282,7 +283,7 @@ do $$ declare a uuid := pg_temp.player('GuiCreA'); b uuid := pg_temp.player('Gui
     'refus sans écriture';
 end $$;
 
--- Invitations (M5b-8, M5b-11) : entre amis, réécrites, notifiées à chaque fois ; refus exacts.
+-- Invitations (M5b-8, M5b-11) : entre amis, réécrites et notifiées quand l'inviteur change (répétition : 54_m7_fixes) ; refus exacts.
 do $$ declare a uuid := pg_temp.player('GuiInvA'); b uuid := pg_temp.player('GuiInvB'); c uuid := pg_temp.player('GuiInvC');
   m uuid := pg_temp.player('GuiInvM'); dd uuid := pg_temp.player('GuiInvD'); x uuid := pg_temp.player('GuiInvX');
   y uuid := pg_temp.player('GuiInvY'); g uuid; t timestamptz; r jsonb; d jsonb; begin

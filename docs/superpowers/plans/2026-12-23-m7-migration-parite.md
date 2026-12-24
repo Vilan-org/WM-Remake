@@ -615,8 +615,8 @@ L'ordre change celui de D:1002-1006 : la fumée passe avant le dégel et le doma
 
 - [ ] **Step 1: Contrôles complets** : `typecheck`, `lint`, `npm test`, `coverage:recap`, `parity/matrix.ts --check`, `test:db`, `test:migration`, `build:test`, contrat, E2E ; puis `ci.yml` sur la branche → les deux jobs verts sur PostgreSQL 17. C'est « suite complète sur la nouvelle app » de D:1086.
 - [ ] **Step 2: Prérequis** : M6c livré et fusionné (H, étape 22). Régénérer `deploy-m7.sql` contre `origin/develop` : il ne contient que `2540`. Le répéter.
-- [ ] **Step 3: Relevé de la démo** en lecture seule, puis **étape humaine** : `deploy-m7.sql` au SQL Editor, gabarit `recovery.html` recollé dans « Reset password ». Avant ce collage, le lien reste celui d'avant, rien ne casse.
-- [ ] **Step 4: Fusion** après le SQL, puis essai : lien de mot de passe ouvert sur un second appareil ; pastille « Mes enchères » ; par l'utilisateur, `smoke.ts` une fois contre la démo avec deux comptes d'essai : c'est la seule preuve de `generate_link` sur un GoTrue hébergé avant la fenêtre.
+- [ ] **Step 3: Relevé de la démo** en lecture seule, puis **étape humaine** : `deploy-m7.sql` au SQL Editor.
+- [ ] **Step 4: Fusion** après le SQL ; une fois déployé, jamais avant, **étape humaine** : gabarit `recovery.html` recollé dans « Reset password » (d'ici là, le lien reste celui d'avant, rien ne casse). Puis essai : lien de mot de passe ouvert sur un second appareil ; pastille « Mes enchères » ; par l'utilisateur, `smoke.ts` une fois contre la démo avec deux comptes d'essai : c'est la seule preuve de `generate_link` sur un GoTrue hébergé avant la fenêtre.
 - [ ] **Step 5: HANDOFF** : état du M7 critère par critère, **les deux cases ouvertes nommées comme telles** (pages publiques de l'original, DUMP-S), chemins du kit. Commit — `docs: M7 livré, deux critères en attente de l'exploitant`
 
 ---

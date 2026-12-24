@@ -106,6 +106,7 @@ select pg_temp.inv('début de 44');
 \ir ../migrations/2490_wm_profile_extras.sql
 \ir ../migrations/2500_wm_presence.sql
 \ir ../migrations/2530_wm_recent_day.sql
+\ir ../migrations/2540_wm_m7_fixes.sql
 do $$ begin
   assert (select string_agg(format('%s.%s %s %s %s', table_schema, column_name, udt_name, is_nullable, coalesce(column_default, '-')), ', '
       order by table_schema)

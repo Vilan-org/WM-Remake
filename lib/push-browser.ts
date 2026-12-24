@@ -6,14 +6,19 @@ export function fromBase64Url(s: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
 }
 
+// Après un changement de clés VAPID, l'abonnement reste lié à l'ancienne : le service de push refuse alors chaque envoi.
+const boundTo = (sub: PushSubscription, vapidPublic: string): boolean =>
+  new Uint8Array(sub.options.applicationServerKey ?? []).join() === fromBase64Url(vapidPublic).join()
+
 const registration = () => navigator.serviceWorker.getRegistration()
 
-// État de l'appareil ; `sub` (son abonnement local) n'est pas nul si et seulement si l'état vaut 'on'.
-export async function pushState(): Promise<{ state: 'unsupported' | 'denied' | 'off' | 'on'; sub: PushSubscriptionJSON | null }> {
+// État de l'appareil ; `sub` (son abonnement local) n'est pas nul si et seulement si l'état vaut 'on'. Avec la clé du serveur, un
+// abonnement lié à une autre vaut 'off' ; sans elle, il est rendu (se déconnecter et supprimer le compte le retirent).
+export async function pushState(vapidPublic?: string): Promise<{ state: 'unsupported' | 'denied' | 'off' | 'on'; sub: PushSubscriptionJSON | null }> {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { state: 'unsupported', sub: null }
   if (Notification.permission === 'denied') return { state: 'denied', sub: null }
   const sub = await (await registration())?.pushManager.getSubscription()
-  return sub ? { state: 'on', sub: sub.toJSON() } : { state: 'off', sub: null }
+  return sub && (vapidPublic === undefined || boundTo(sub, vapidPublic)) ? { state: 'on', sub: sub.toJSON() } : { state: 'off', sub: null }
 }
 
 // null : « Bloquer » à l'invite (permission refusée), l'appelant montre l'état bloqué ; subscribe lèverait.
@@ -24,6 +29,9 @@ export async function subscribePush(vapidPublic: string): Promise<PushSubscripti
   // Jamais la registration de register() : au premier enregistrement, son worker est encore « installing », et Chromium refuse
   // subscribe (« no active Service Worker »).
   const reg = await navigator.serviceWorker.ready
+  // subscribe lèverait InvalidStateError sur un abonnement lié à une autre clé.
+  const old = await reg.pushManager.getSubscription()
+  if (old && !boundTo(old, vapidPublic)) await old.unsubscribe()
   return (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64Url(vapidPublic) })).toJSON()
 }
 

@@ -128,7 +128,8 @@ export const auth: RouteSpec = {
         // Le courriel du lien arrive après celui du code : on attend le lien.
         let link = ''
         for (const end = Date.now() + 10_000; !link && Date.now() < end;) link = await latestLink(body.email).catch(() => '')
-        assert.equal((await fetch(link, { redirect: 'manual' })).status, 303)
+        const opened = await fetch(link, { redirect: 'manual' })
+        assert.deepEqual([opened.status, opened.headers.get('location')], [307, '/reset-password'])
         assert.equal(psql(databaseUrl, `select email_confirmed_at is not null from auth.users where email = :'e'`, { e: body.email }), 't')
         assert.equal(await logIn(supabaseUrl, body.email, body.password), 'invalid_credentials')
       },

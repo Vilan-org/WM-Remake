@@ -1,15 +1,19 @@
 import type { Page } from '@playwright/test'
 import { GATE } from '../contract/harness.ts'
 import { GATE_COOKIE, gateToken } from '../lib/gate.ts'
-import { expect, test } from './fixtures'
+import { askLink, expect, hydrated, makePlayer, test } from './fixtures'
 
 // Pile avec porte de contract/serve.ts.
 const GATED = 'http://127.0.0.1:3101'
 
-async function submit(page: Page, next: string, password: string) {
-  await page.goto(`${GATED}/gate?next=${encodeURIComponent(next)}`)
+async function enter(page: Page, password: string) {
   await page.getByLabel('Mot de passe de la démo').fill(password)
   await page.getByRole('button', { name: 'Entrer' }).click()
+}
+
+async function submit(page: Page, next: string, password: string) {
+  await page.goto(`${GATED}/gate?next=${encodeURIComponent(next)}`)
+  await enter(page, password)
 }
 
 test('porte : mauvais mot de passe → alerte, aucun cookie', async ({ page, context }) => {
@@ -58,4 +62,22 @@ test('porte : next=//evil.example → /pulls (où le proxy sert /login faute de 
   await page.reload()
   await expect(page).toHaveURL(`${GATED}/login?next=%2Fpulls`)
   expect([...hosts]).toEqual(['127.0.0.1:3101'])
+})
+
+// La lecture interne de Next (test précédent) ne doit pas consommer le jeton du lien : la session partirait avec elle.
+test('porte : lien « Mot de passe oublié ? » ouvert sur un appareil neuf → « Nouveau mot de passe »', async ({ page, browser }) => {
+  const u = makePlayer()
+  const link = new URL(await askLink(page, u)) // demandé sur 3100, la Site URL du banc
+  const other = await browser.newContext()
+  try {
+    const elsewhere = await other.newPage()
+    await elsewhere.goto(GATED + link.pathname + link.search)
+    await hydrated(elsewhere.getByRole('button', { name: 'Entrer' })) // avant, l'envoi natif suit la redirection sans lecture interne
+    await enter(elsewhere, GATE.password)
+    await expect(elsewhere.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Nouveau mot de passe')
+    await expect(elsewhere).toHaveURL(`${GATED}/reset-password`)
+    await expect(elsewhere.getByRole('main')).toContainText(`Ton pseudo est ${u.username}`)
+  } finally {
+    await other.close()
+  }
 })

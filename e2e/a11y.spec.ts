@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
   balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
-  makePrivate, makeStaff, noSideScroll, signUp, sql, test,
+  makePrivate, makeStaff, noSideScroll, say, searchAuctions, signUp, sql, test,
 } from './fixtures'
 import { stubPush } from './push-stub'
 
@@ -28,7 +28,7 @@ async function expectNoSeriousViolations(page: Page, known?: Known) {
   expect(serious).toEqual([])
 }
 
-// R21 : écart de contrat connu, consigné pour le M7 (parity/allowed-diffs) — le DOM de R§6.5 `[role=listbox] li[role=option] button`
+// R21 : exception axe, DOM gardé fidèle (donc hors de parity/allowed-diffs.ts) — le DOM de R§6.5 `[role=listbox] li[role=option] button`
 // fait lever nested-interactive à axe tant que la liste est ouverte (boutons hors tabulation, clavier par aria-activedescendant).
 const TAG_OPTION: Known = { rule: 'nested-interactive', selector: '[role=listbox] li[role=option]' }
 
@@ -164,7 +164,7 @@ test('axe /admin/reports (staff) : files Joueurs et Images, DmThreadModal ouvert
   try {
     card = sql(`select tests.image_card(:'t')`, { t: title })
     sql(`select wm.report_upsert(:'c', :'a', 'spam', 'détails')`, { c: c.uid, a: a.uid })
-    sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'a', :'c', 'bonjour')`, { a: a.uid, c: c.uid })
+    say(a, c, 'bonjour')
     sql(`insert into wm.card_image_reports (card_id, user_id) values (:'k', :'c')`, { k: card, c: c.uid })
     await context.addCookies([{ ...cookieFor(u), url: baseURL! }])
     await page.goto('/admin/reports')
@@ -492,8 +492,7 @@ values (:'t', 'https://fr.wikipedia.org/wiki/' || replace(:'t', ' ', '_'), 'SR',
     const id = sql(`select from wm.grant_copy(:'s', :'card', true) \\g /dev/null
 select wm.create_auction(:'s', :'card', 100, 60) ->> 'id'`, { s: seller.uid, card })
     await page.goto('/marketplace')
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).fill(t)
-    await page.getByRole('searchbox', { name: 'Rechercher une enchère' }).press('Enter')
+    await searchAuctions(page, t)
     await page.locator(`[id="marketplace-auction-${id}"]`).filter({ visible: true }).waitFor()
     await expectNoSeriousViolations(page)
   } finally {
@@ -751,7 +750,7 @@ test('axe /battle/<id> : choix des cartes, une carte cochée ; quiz ; fin', asyn
   }
 })
 
-// Écart de contrat connu, comme R21 (à consigner pour le M7) : l'offre de R§6.8 garde le nom figé « Voir le détail de l'échange » sur un
+// Exception axe, comme R21 (DOM gardé fidèle) : l'offre de R§6.8 garde le nom figé « Voir le détail de l'échange » sur un
 // bouton qui contient « De <pseudo> », le statut, la date et les colonnes ; axe y lève label-content-name-mismatch (WCAG 2.5.3). Les
 // offres se distinguent par aria-describedby (M4-15).
 const TRADE_OFFER: Known = { rule: 'label-content-name-mismatch', selector: 'div.card-frame.p-4 > button[aria-label="Voir le détail de l\'échange"]' }

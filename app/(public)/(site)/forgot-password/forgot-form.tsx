@@ -28,8 +28,8 @@ export function ForgotForm() {
   const [error, setError] = useState<string | null>(null)
   // Adresse du dernier envoi réussi et nombre d'envois : la vue « Lien envoyé » (M mot-de-passe--envoye) remplace le formulaire.
   const [sent, setSent] = useState<{ email: string; n: number } | null>(null)
-  // Adresse rendue au formulaire par « Changer d'adresse ».
-  const [changed, setChanged] = useState<string | null>(null)
+  // Adresse rendue au formulaire par « Changer d'adresse » : un objet neuf à chaque appui, pour que l'effet du focus reparte.
+  const [changed, setChanged] = useState<{ email: string } | null>(null)
   const [pending, setPending] = useState(false)
   const h1 = useRef<HTMLHeadingElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -39,14 +39,14 @@ export function ForgotForm() {
   const first = sent?.n === 1
   useEffect(() => {
     if (first) h1.current?.focus()
-    else if (changed !== null) field.current?.focus()
+    else if (changed) field.current?.focus()
   }, [first, changed])
 
   async function send(email: string) {
     if (off) return
     setPending(true)
     setError(null)
-    // Lien PKCE : le vérificateur reste en cookie dans ce navigateur, /callback l'échange contre la session.
+    // redirectTo ne sert qu'à un gabarit gardé en ConfirmationURL (lien PKCE, D:954) : recovery.html mène à /callback sans lui.
     const { error } = await createBrowserSupabase().auth.resetPasswordForEmail(email, {
       redirectTo: `${location.origin}/callback?next=/reset-password`,
       captchaToken: captcha.take(),
@@ -59,7 +59,7 @@ export function ForgotForm() {
   // Une adresse fautive se corrige : la vue « Lien envoyé » est gardée par Activity, quitter la page ne la rouvrirait pas.
   function change() {
     if (pending || !sent) return
-    setChanged(sent.email)
+    setChanged({ email: sent.email })
     setSent(null)
     setError(null)
   }
@@ -101,7 +101,7 @@ export function ForgotForm() {
         </>
       ) : (
         <form method="post" onSubmit={submit} className="grid gap-3.5">
-          <Field id="email" ref={field} label="Adresse courriel" type="email" autoComplete="email" defaultValue={changed ?? undefined} />
+          <Field id="email" ref={field} label="Adresse courriel" type="email" autoComplete="email" defaultValue={changed?.email} />
           {captcha.widget}
           {error && <FormError>{error}</FormError>}
           <Submit off={off} busy={pending}>Envoyer le lien</Submit>

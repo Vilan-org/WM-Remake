@@ -19,7 +19,7 @@ export function ResetForm() {
   const [pending, setPending] = useState(false)
   const [name, setName] = useState<string>()
 
-  // Session posée par /callback ou par la confirmation ; ?error vient d'un échange de code refusé. Lus après l'hydratation : la page reste
+  // Session posée par /callback ou par la confirmation ; ?error vient d'un lien refusé par /callback. Lus après l'hydratation : la page reste
   // statique.
   useEffect(() => {
     const params = new URLSearchParams(location.search)

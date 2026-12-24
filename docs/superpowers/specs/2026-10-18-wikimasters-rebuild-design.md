@@ -48,7 +48,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 ### 2.3 Anti-objectifs (échec, même si l'app « marche »)
 - **A1. Usurpation publique.** La marque WikiMasters visible hors de la porte démo, une page indexée par un moteur, ou un asset original copié.
 - **A2. Perte ou corruption de données.** Une colonne sacrée recalculée, un UUID changé, un `count` éclaté ou fusionné, des WB crédités deux fois, une copie dupliquée ou perdue en séquestre, des étiquettes perdues hors des cas prévus (§4.2 : retour de vente, échange).
-- **A3. Régression du contrat.** Chemin, forme JSON, base de pagination, chaîne d'erreur française, en-tête ou sélecteur DOM du §6.8 modifié sans être listé dans `parity/allowed-diffs.yaml`.
+- **A3. Régression du contrat.** Chemin, forme JSON, base de pagination, chaîne d'erreur française, en-tête ou sélecteur DOM du §6.8 modifié sans être listé dans `parity/allowed-diffs.ts` (un module TypeScript, donc typé et testé comme le reste).
 - **A4. Reproduire un incident du §1.4** : statement timeouts, 504, saturation du pool, collection à 20 s, gros échange en échec ou à moitié commité, paquets ouverts pour autrui, historique tronqué, images sans licence.
 - **A5. Démo trompeuse** : faux totaux, cotes faussées par un sous-catalogue, chiffres estimés présentés comme mesurés.
 - **A6. Jouer ou aspirer l'original sans consentement** (/rules §3, RGPD).
@@ -75,7 +75,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 | @marsidev/react-turnstile | 1.6.2 |
 | vitest / @playwright/test (+ @axe-core/playwright) | 5.0.5 / 1.64.1 |
 | omniroute | 3.8.51, image `diegosouzapw/omniroute:3.8.51` (tag à vérifier au M0) |
-| rea-agents | 6.7.0 |
+| rea-agents | 7.2.0 (corrigé au M7 : la 6.7.0 laissait de côté les corps JSON) |
 | PostgREST (tests du bac à sable) | v12.2.3, binaire statique |
 | Postgres | 17.11 en prod ; 16 dans le bac à sable (SQL compatible 16 et 17, sans `MERGE … RETURNING`) |
 | Node | 24 en CI et sur Vercel ; le code doit aussi tourner sur 22.22 (bac à sable) |
@@ -97,7 +97,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 ### 3.4 Légal et éthique (non négociable)
 - **Marque** : une seule valeur de configuration. La marque d'origine n'apparaît que derrière la porte démo, et le démarrage échoue si cette marque est configurée sans porte. Toutes les pages sont en noindex.
 - **Aucun asset original copié** : les fonds de rareté, le pack, les sons et le logo sont recréés.
-- **Aucune automatisation ni aspiration de wiki-masters.com sans consentement.** Sans accord, on se limite aux pages publiques à faible volume et à l'observation passive (REA) de sessions jouées à la main. Les données de joueurs ne viennent que du dump fourni par l'exploitant (§8.0 du recap).
+- **Aucune automatisation ni aspiration du site d'origine sans consentement.** Sans accord, on se limite aux pages publiques à faible volume ; observer une session connectée, même jouée à la main, demande aussi l'accord (corrigé au M7 : C34 prime). Les données de joueurs ne viennent que du dump fourni par l'exploitant (§8.0 du recap).
 - **Licences** : la ligne CC BY-SA 4.0 du texte, plus l'auteur et la licence Commons de chaque image (§7.3 du recap).
 - **Âge et jeux d'argent** : case 18+ obligatoire. Le Checkout contient la renonciation au droit de rétractation pour le contenu numérique. Pour les loot boxes (ANJ, PEGI 16), on n'affiche jamais de cotes inventées et on ne promet pas de « meilleures cotes » Pro tant qu'elles n'existent pas (§7.11).
 - **RGPD** : export et suppression du compte dans les Paramètres. À la migration, les joueurs sont informés avant le changement de responsable de traitement.
@@ -123,7 +123,7 @@ Chaque ligne ci-dessous est une **décision de Claude**. Elle s'applique tant qu
 
 | # | Décision (de Claude) | Pourquoi |
 |---|---|---|
-| C1 | **Schéma miroir + schéma `wm`.** `public` reprend les noms, types et UUID du §4. Tout ce qui est nouveau va dans `wm`. En option A, les seuls ajouts permis sur `public` sont des triggers, des index créés `CONCURRENTLY` et des policies RLS de **lecture** manquantes. | On se branche sur son projet sans changer la forme d'aucune table, et aucune table nouvelle ne peut entrer en collision avec une table inconnue (§9.1, §10.2). |
+| C1 | **Schéma miroir + schéma `wm`.** `public` reprend les noms, types et UUID du §4. Tout ce qui est nouveau va dans `wm`. En option A, les seuls ajouts permis sur `public` sont des triggers, des index créés `CONCURRENTLY` et des policies RLS de **lecture** manquantes. Seule exception : trois colonnes ajoutées, `profiles.collection_seen_at`, `profiles.collection_seen_prev_at` et `battles.end_reason` (consigné au M7 : elles ne contiennent rien de lui, et les déplacer dans `wm` toucherait à la suppression de compte et aux batailles ; le rapprochement ne lit que les colonnes d'origine). | On se branche sur son projet sans changer la forme d'aucune table, et aucune table nouvelle ne peut entrer en collision avec une table inconnue (§9.1, §10.2). |
 | C2 | **Une fonction PL/pgSQL `SECURITY DEFINER` par opération** dans `wm`, avec `EXECUTE` réservé à `service_role`. Elle construit le JSON exact de la réponse. Les route handlers restent minces : un seul helper `route()`. | Une transaction et un aller-retour par requête. La forme de chaque réponse est définie à un seul endroit. Personne ne peut agir pour autrui en appelant la base directement (§1.4). |
 | C3 | **Transport unique : supabase-js vers PostgREST**, en prod, en CI et dans le bac à sable (binaire PostgREST local). Vercel n'ouvre jamais de connexion Postgres. **(corrige** la proposition gagnante : l'adaptateur `pg` est supprimé, car le binaire se télécharge.**)** | Le pool fixe de PostgREST supprime la saturation de connexions de l'original. Les tests du bac à sable passent par le même chemin que la prod. |
 | C4 | **Un seul ordre de verrouillage** : ligne métier (enchère, échange, souhait de guilde), puis `profiles` triés par id, puis `wm.user_state` dans le même ordre, puis `user_cards`. `wm.actor()` vérifie l'acteur **sans verrouiller**. **(corrige** la défausse de la proposition gagnante, qui verrouillait la copie avant le profil, et le `actor(lock)` de « simplicité », qui provoquait un interblocage entre deux surenchères croisées.**)** | Aucun interblocage possible. Un test de concurrence le prouve (§12). |
@@ -213,13 +213,15 @@ supabase/     config.toml · templates/*.html (e-mails FR)
 catalog/      src/{sqldump,pageviews,cirrus,extracts,wikidata,commons,compute,emit,load}.ts · fixtures/
 scripts/quiz/ generate.ts · prompt.ts · schema.ts
 contract/     spec/*.ts (une RouteSpec par route) · run.test.ts · recap-coverage.ts
-parity/       scenarios/*.json · run-rea.mjs · har-shape-diff.ts · allowed-diffs.yaml · matrix.ts
-migration/    preflight.sql · schema-diff.sql · freeze.sql · backfill.sql · reconcile.sql · reconcile-diff.ts
-              rollback-escrow.sql · synth.sql · smoke.ts · stripe-backfill.ts · RUNBOOK.md
+parity/       allowed-diffs.ts · har-shape-diff.ts · compare.ts · proofs.ts · matrix.ts
+migration/    RUNBOOK.md · cutover.sh · rehearse.sh · preflight.sql · schema-diff.sql · freeze.sql · corrections.sql · communes.sql
+              backfill.sql · succes.sql · escrow/{supprimee,marquee}.sql · reconcile.sql · reconcile-diff.ts · verdict.sql
+              rollback-escrow.sql · synth.sql · synth-traps.sql · smoke.ts · stripe-backfill.ts
 load/         bench/*.sql (pgbench, tables journalisées) · k6/*.js · seed.sql
 e2e/          *.spec.ts (Playwright + axe) · selectors.spec.ts (§6.8)
 docs/         parity.md (matrice générée) · DESIGN.md (Impeccable)
-.github/workflows/ ci · db · catalog · quiz-bank · parity · migration-rehearsal · load · health
+.github/workflows/ ci (dont la répétition de bascule) · catalog · quiz-bank · health   (corrigé au M7 : ni parity ni
+              migration-rehearsal, qui n'auraient rien à lancer de plus ; ni db ni load, jamais écrits à ce jour)
 ```
 
 ### 5.3 Où vit la logique
@@ -247,7 +249,7 @@ docs/         parity.md (matrice générée) · DESIGN.md (Impeccable)
 | **ADDITIVE** | Le schéma `wm`, des triggers sur les tables de `public`, des index et les policies de lecture manquantes. Tout est idempotent (`if not exists`, et `create or replace` seulement à l'intérieur de `wm`). | Toutes les cibles, y compris l'option A | — |
 
 **Porte de fidélité du miroir.** Dès réception du DUMP-S (§10, codes de preuve) :
-1. `migration/schema-diff.sql` charge le dump dans PG16 à côté du miroir et liste les écarts (tables, colonnes, types, contraintes, policies, triggers, fonctions, `cron.job`, `storage`).
+1. `migration/schema-diff.sql` liste les écarts entre le miroir et le dump, chargés dans deux bases d'un serveur de la version du dump : tables, colonnes, types, contraintes, policies, triggers, fonctions, `cron.job`, `storage` (corrigé au M7 : un dump de PostgreSQL 17 ne se charge pas sur un 16).
 2. On corrige le miroir jusqu'à zéro écart.
 3. Les suites SQL et de contrat doivent passer **sur le miroir et sur le schéma du DUMP-S** chargé avec `migration/synth.sql`. PL/pgSQL ne résout les colonnes qu'à l'exécution : faire tourner les suites est la seule vraie preuve que nos fonctions marchent sur ses tables.
 
@@ -693,7 +695,7 @@ Les messages du domaine social, des guildes et des batailles ne sont pas connus 
 
 ### 8.4 Versionnage et écarts admis
 - **Pas de préfixe de version.** Le contrat est celui du recap §3, plus des champs ajoutés. Il est interdit de supprimer, renommer ou retyper un champ ou un paramètre. Les nouvelles routes sont permises.
-- **Chaque écart observable** est déclaré dans `parity/allowed-diffs.yaml` (route, écart, raison, source). Liste initiale :
+- **Chaque écart observable** est déclaré dans `parity/allowed-diffs.ts` (route, écart, raison, source). Liste initiale :
   - règlement en ≤ 15 s au lieu d'1 à 2 min ;
   - filtre `card_id` du marché strict ;
   - `role="dialog"`, `aria-modal` et piège de focus sur les modales ;
@@ -943,33 +945,33 @@ Dès réception du DUMP-S, appliquer la porte de fidélité du §6.1 et corriger
 ### 11.2 Option A : se brancher sur son projet (préférée, aucun déplacement de données)
 1. **Répéter d'abord** sur une copie restaurée de son dump (projet Pro temporaire, ou PG16 local).
 2. **Inventaire** avec `migration/schema-diff.sql` : tables, colonnes, fonctions, triggers, `cron.job`, RLS, `storage`. Pour chacun de ses jobs et triggers, décider de le garder ou de le remplacer. Son job de règlement et son job de rareté sont **déprogrammés** quand les nôtres démarrent, car deux régleurs ne doivent jamais tourner ensemble.
-3. **Index** `CONCURRENTLY` lancés à la main depuis le runbook, puis migrations ADDITIVE. Aucun fichier MIRROR, aucune colonne de `public` ajoutée ni modifiée. On n'ajoute que des policies de lecture absentes, après revue.
-4. **Rattrapages** (`migration/backfill.sql`, par lots, reprenables) :
-   - une écriture d'ouverture par joueur dans le grand livre, égale au solde courant ;
-   - `user_rarity_counts` et `user_stats` (au mieux, à partir de l'historique) ;
-   - `draw_pool`, `catalog_stats` et `card_source` (correspondance par titre) ;
+3. **Index** `CONCURRENTLY` lancés à la main depuis le runbook, puis migrations ADDITIVE. Aucun fichier MIRROR, aucune colonne de `public` ajoutée ni modifiée, sauf les trois de C1. On n'ajoute que des policies de lecture absentes, après revue.
+4. **Rattrapages** (`migration/backfill.sql`, en une transaction, rejouable ; corrigé au M7 : par lots, un échec au milieu laisserait un état que rien ne sait lire) :
+   - une écriture d'ouverture par joueur dans le grand livre, égale au solde courant plus les mises réservées, qui ont chacune leur ligne `bid:<id>` (corrigé au M7 : sans elles, le remboursement d'une mise d'avant la bascule créerait de l'argent) ;
+   - `user_rarity_counts` et `user_stats` (victoires comptées depuis l'historique, sans verser de wikibidous) ;
+   - `draw_pool` et `catalog_stats` ;
    - `auction_escrow` pour les enchères actives, construit à partir de **sa** représentation du séquestre ;
-   - `subscriptions`, via `stripe-backfill.ts` ;
-   - `catalog_stats_frozen = true`.
+   - `subscriptions`, via `stripe-backfill.ts`, après le dégel (corrigé au M7 : `wm.stripe_apply` refuse tout en maintenance) ;
+   - `catalog_frozen` et `catalog_stats_frozen` à vrai (corrigé au M7 : ses cartes n'ont pas encore de source, et un chargement les sortirait du tirage ; `card_source` se remplit par titre au premier chargement complet, le catalogue dégelé).
 5. **`wm.apply_regen`** aligné sur sa fonction `sync_profile_packs`. Celle-ci n'est pas remplacée, et **la configuration Auth de son projet n'est pas modifiée**.
-6. **Clé de signature JWT asymétrique** ajoutée pendant le gel (T0), **sans révoquer le secret hérité** : la clé anon et les jetons existants restent valides (à vérifier en répétition). `getClaims()` vérifie ensuite en local.
-7. **Bascule** : le domaine Vercel pointe vers la nouvelle app ; le webhook Stripe vers le nouveau point d'entrée ; ses clés Turnstile et VAPID passent dans l'environnement. **Personne n'est déconnecté** (même cookie, même clé anon), et les outils tiers continuent de marcher.
+6. **Clé de signature JWT asymétrique** ajoutée **avant T0**, **sans révoquer le secret hérité** : la clé anon et les jetons existants restent valides (à vérifier en répétition). Corrigé au M7 : les caches de clés mettent une vingtaine de minutes à se renouveler, plus que la fenêtre. `getClaims()` vérifie ensuite en local.
+7. **Bascule** : le domaine Vercel pointe vers la nouvelle app ; le webhook Stripe vers le nouveau point d'entrée ; ses clés Turnstile et VAPID passent dans l'environnement. **Personne n'est déconnecté** (même cookie, même clé anon). Les outils tiers, eux, dépendent de l'échéance des anciennes clés, que l'hébergeur retire bascule ou non : la relever avant J-7 (corrigé au M7 : on ne promet plus qu'ils continuent de marcher).
 8. Interruption visée : **moins de 15 min**.
 
 ### 11.3 Option B : restaurer son `pg_dump` dans notre projet
-1. Projet **Pro** (ses données dépassent largement 500 Mo). Restauration selon la procédure Supabase « migrer depuis un autre projet » : rôles, puis schéma (`public` et `auth`), puis données avec `session_replication_role = replica` et `--no-owner`, puis `pg_restore -j 8`. Les index sont construits après les données. `cron.job` n'est gardé que pour référence.
+1. Projet **Pro** (ses données dépassent largement 500 Mo). Restauration selon la procédure Supabase « migrer depuis un autre projet » : rôles, puis schéma (`public` et `auth`), puis données avec `session_replication_role = replica` et `--no-owner`, puis, si `psql` est trop lent, `pg_restore -j 8`. Les index sont construits après les données. `cron.job` n'est gardé que pour référence.
 2. Étapes 2 à 5 de l'option A. Les rattrapages sont **obligatoires**, puisque nos triggers ne se sont pas déclenchés pendant le chargement.
 3. **Sessions** : on restaure `auth.users` (empreintes bcrypt), `identities`, `sessions` et `refresh_tokens`, on importe le **secret JWT hérité** (à vérifier en répétition, §9.1 n° 2) et on fixe `NEXT_PUBLIC_AUTH_COOKIE_NAME`. Si l'import du secret est impossible :
    - tout le monde se reconnecte, avec un mot de passe toujours valable ;
-   - une bannière « Reconnecte-toi » s'affiche ;
+   - une bannière « Reconnecte-toi » serait à écrire (non construite au M7 : elle ne sert que si l'import du secret échoue en répétition ; l'annonce de J-7 prévient les joueurs) ;
    - les intégrations `rest/v1` directes cassent (nouvelle URL, nouvelle clé), tandis que `/api/*` reste identique.
 4. **Auth** : SMTP, modèles français, longueur de l'OTP, captcha, et limites relevées pour environ 1 700 inscriptions par heure.
 
 ### 11.4 Rapprochement et invariants (tolérance zéro)
 `migration/reconcile.sql` tourne sur la source et sur la cible et produit un document JSON. `reconcile-diff.ts` compare les deux : le résultat décide du go ou no-go. **En option A**, la source et la cible sont la même base, avant et après nos migrations : le rapprochement prouve qu'elles n'ont rien changé.
 
-- **Nombre de lignes** de chaque table de `public` et `auth`.
-- **Empreintes des colonnes sacrées** : `md5(string_agg(… order by id))` réparti en **256 seaux** (premier octet de l'uuid), pour savoir où se trouve un écart :
+- **Nombre de lignes** de chaque table de `public` et des comptes d'`auth`. Sessions, jetons et journaux d'`auth` n'y sont pas (corrigé au M7 : ils bougent encore pendant le gel).
+- **Empreintes des colonnes sacrées** : `md5(string_agg(… order by id))` réparti en **256 seaux** (deux premiers caractères du md5 de la première colonne ; corrigé au M7 : toutes les tables n'ont pas un uuid pour clé), pour savoir où se trouve un écart :
   - `user_cards(id, user_id, card_id, count, starred, is_shiny, snapshot_*, obtained_at)` ;
   - `tags`, `user_card_tags`, `wishlist_items` ;
   - `auctions(id, snapshot_rarity, listing_base_amount, base_amount, base_repriced_at, end_at, current_bid, current_bidder_id, status)`, `auction_bids` ;
@@ -979,11 +981,11 @@ Dès réception du DUMP-S, appliquer la porte de fidélité du §6.1 et corriger
   - `auth.users(id, email, encrypted_password, email_confirmed_at, banned_until)`.
 - **Masse monétaire.** `M = Σ profiles.wikibidous_balance + Σ current_bid des enchères actives qui ont un meneur`. Les mises sont réservées par débit immédiat : elles ne sont donc plus dans les soldes et il faut les ajouter. On n'ajoute **aucun terme** pour les WB des échanges en attente : non séquestrés, ils sont **déjà** dans les soldes, et les ajouter les compterait deux fois. **(corrige** l'invariant du §8.2 du recap, signalé au §10.1 n° 1.**)** La formule exacte de la source se fixe sur le DUMP-S :
   - si l'original réserve par débit (observé, prob.), `M_source` suit la même formule ;
-  - s'il réserve par blocage sans débit, `M_source = Σ solde`, et la migration convertit chaque blocage en débit, avec une écriture `migr-hold:<auction_id>`.
+  - s'il réserve par blocage sans débit, `M_source = Σ solde`, et la migration convertit chaque blocage en débit, avec une écriture `bid:<id de la mise>` (corrigé au M7 : c'est la référence que nos fonctions de remboursement cherchent).
 
   Dans les deux cas, `M_source = M_cible` à l'unité près.
 - **Autres agrégats** : Σ `count` par (`snapshot_rarity`, `is_shiny`), nombre d'enchères actives, d'échanges en attente et de succès réclamés, Σ `packs_remaining`.
-- **Échantillons exacts** : 100 joueurs tirés au hasard et les 10 plus grosses collections, comparés ligne à ligne.
+- **Pas d'échantillon** (supprimé au M7 : les empreintes couvrent déjà toutes les lignes).
 - **Après les migrations et rattrapages**, `wm.check_invariants()` renvoie 0 violation sur les règles suivantes :
   - pour chaque joueur, solde = ouverture + Σ grand livre + `discard_wb` depuis l'ouverture ;
   - globalement, `M(t) = M(ouverture) + Σ créations`, où les créations sont les défausses, les succès, les batailles, Stripe et les ajustements du staff. Aucune destruction n'est documentée, et une vente est un transfert ;
@@ -991,39 +993,40 @@ Dès réception du DUMP-S, appliquer la porte de fidélité du §6.1 et corriger
   - aucun solde n'est négatif ;
   - chaque enchère active qui a un meneur a exactement une réservation non remboursée, égale à `current_bid` ;
   - Σ `count` par joueur = `user_rarity_counts`.
-- **Seul écart permis** : `end_at += durée du gel` sur les enchères actives, journalisé enchère par enchère.
+- **Aucun écart permis** au verdict. `end_at += durée du gel` sur les enchères actives vient après, au dégel, et se journalise enchère par enchère (corrigé au M7 : une empreinte sans exception se lit sans liste blanche).
 
 ### 11.5 Runbook de bascule (`migration/RUNBOOK.md`, répété au moins deux fois et chronométré)
-1. **J-7** : annonce sur Discord et par bannière. Fenêtre fixée au **lundi 00:05 UTC**, juste après la remise à zéro hebdomadaire des guildes.
+Ces lignes donnent le principe ; en cas d'écart, l'ordre du RUNBOOK fait foi : c'est celui que la répétition joue.
+1. **J-7** : annonce par l'exploitant (Discord, ancienne app) ; clé asymétrique et construction de l'app. Fenêtre fixée au **lundi 00:05 UTC**, juste après la remise à zéro hebdomadaire des guildes.
 2. **J-1** : dernière répétition sur le dump le plus récent. On nomme les responsables du go/no-go et on lit le plan de retour arrière à voix haute.
-3. **T0 : gel des écritures**. L'ancienne app passe en maintenance, `wm.config.maintenance` est activé, le job de rareté est arrêté, et Stripe met ses webhooks en file (il réessaie tout seul).
-4. **T+2** : on laisse l'ancien régleur vider les enchères échues, jusqu'à ce qu'aucune enchère ne soit `active` avec `end_at <= now()`.
+3. **T0 : gel des écritures**. L'ancienne app passe en maintenance, inscriptions fermées, ses jobs sont coupés, et Stripe met ses webhooks en file (il réessaie tout seul). `wm.config.maintenance` n'est posé que par les migrations (corrigé au M7 : `wm` n'existe pas avant elles).
+4. **T+2** : les droits retirés, le gel attend que l'ancien régleur ait vidé les enchères échues, cinq minutes au plus, jusqu'à ce qu'aucune ne soit `active` avec `end_at <= now()`.
 5. **Option B seulement** : dump final et restauration.
-6. **Migrations et rattrapages** : migrations ADDITIVE, rattrapages, déprogrammation de ses jobs, clé asymétrique (option A).
-7. **Rapprochement**, puis go ou no-go.
-8. **Bascule** : DNS et domaine Vercel, URL du webhook Stripe, rejeu des événements manqués (Stripe garde 30 jours d'historique).
-9. **Fumée** : `migration/smoke.ts` avec un compte staff de test (connexion, sync des paquets, ouverture, mise en vente, mise, retrait, échange créé puis accepté, défausse, route Pro, push de test, `/api/health?deep=1`).
-10. **Dégel**, avec `end_at += durée du gel`. Surveillance renforcée pendant 48 h : erreurs, p95, invariants toutes les heures.
+6. **Migrations et rattrapages** : migrations ADDITIVE, puis rattrapages. Les jobs, eux, attendent le GO.
+7. **Rapprochement**, puis **fumée** joueurs encore dehors : `migration/smoke.ts` avec deux comptes dédiés (connexion, ouverture, mise en vente, mise, retrait, échange créé puis accepté, défausse, route Pro, clé des notifications, `/api/health`), puis go ou no-go. Corrigé au M7 : sans synchronisation des paquets, dont le gel retire le droit et qui se vérifie à la main après le dégel ; sans compte staff, `?deep=1` ni push, que `migration/verdict.sql` et les tests couvrent.
+8. **Dégel**, avec `end_at += durée du gel`, puis nos jobs à la place des siens (corrigé au M7 : après le go, et avant le domaine, pour qu'aucun joueur n'arrive sur une base gelée).
+9. **Bascule** : DNS et domaine Vercel, URL du webhook Stripe, rejeu des événements que l'ancienne app n'a pas reçus (Stripe garde 30 jours d'historique).
+10. Surveillance renforcée pendant 48 h : erreurs, p95, invariants toutes les heures.
 
 ### 11.6 Retour arrière
 L'ancienne pile reste intacte jusqu'à J+14.
 - **Pendant les 2 premières heures** : retour du DNS.
-  - **Option A** : on déprogramme nos crons, on reprogramme les siens et on lance `migration/rollback-escrow.sql`. Ce script reconvertit nos séquestres `wm.auction_escrow` dans **sa** représentation, pour qu'aucune copie en vente ne se perde. Le schéma `wm` reste en place, inerte.
+  - **Option A** : les étapes `retour`, `degel` puis `jobs` de `migration/cutover.sh` lancent `migration/rollback-escrow.sql`, déprogramment nos crons et reprogramment les siens. Ce script reconvertit nos séquestres `wm.auction_escrow` dans **sa** représentation, pour qu'aucune copie en vente ne se perde. Le schéma `wm` reste en place ; `retour` le rend inerte et met notre app en maintenance (corrigé au M7 : laissés tels quels, nos triggers agiraient encore sur les tables de `public`).
   - **Option B** : les écritures faites après la bascule sont exportées depuis le grand livre et les logs RPC, puis rejouées à la main.
 - **Au-delà de 2 h** : on corrige uniquement vers l'avant.
 
 ### 11.7 Preuve de parité
 1. **Tests de contrat.**
    - `contract/spec/*.ts` contient une `RouteSpec` par route du recap (environ 70) et par route ajoutée (environ 15) : schéma zod partagé avec `lib/contract.ts`, statuts, chaînes d'erreur exactes, base de pagination, en-têtes, citation de la source (`§3.5 · S 2926-2940`) et confiance (`conf.`, `prob.` ou `inc.`).
-   - `contract/recap-coverage.ts` lit les tableaux du recap (lignes `| GET | /api/…` et `rest/v1/*`). Il fait échouer la CI s'il manque une spec, si une spec n'a pas de handler, ou si une route `rest/v1` n'a pas de test RLS. C'est un rapport jusqu'au M6, puis une barrière bloquante à partir du M7.
+   - `contract/recap-coverage.ts` lit les tableaux du recap (lignes `| GET | /api/…` et `rest/v1/*`). Il fait échouer la CI s'il manque une spec, ou si elle n'a aucun cas. Corrigé au M7 : cette barrière est déjà bloquante ; le script ne vérifie ni le handler, que les cas de contrat appellent pour de vrai, ni le test RLS de chaque route `rest/v1` (les 22 relues à la main).
    - Modes d'exécution : HTTP dans le bac à sable (PostgREST local) ; HTTP en CI (`supabase start` + `next start`) ; lecture seule contre wiki-masters.com **uniquement avec le consentement de Naïm et ses comptes de test**.
 2. **Sélecteurs DOM** : `e2e/selectors.spec.ts` couvre tous les sélecteurs du §6.8.
-3. **REA ancien contre nouveau** (`parity.yml`, déclenché à la main ; entrées `old_base`, `new_base`, `scenarios`).
-   - Environ 20 parcours dans `parity/scenarios/*.json` : connexion, paquet, collection (filtres, tris, pages, étiquettes), liste de souhaits, mise en vente, mise, retrait, échange, défausse, bataille, guilde, notifications.
-   - `npx rea-agents@6.7.0` lance `capture_browser_scenario` sur chaque base, puis `compare_web_captures` (requêtes, statuts, DOM et a11y, avec des règles de normalisation pour les uuid, dates, soldes, pseudos et compteurs), puis `capture_web_screenshot` et `compare_web_screenshots` sur les états clés.
-   - Les captures REA n'incluent pas les corps JSON. Le même parcours tourne donc aussi sous Playwright avec `recordHar: {content: 'embed'}`. Les HAR passent par `inspect_web_network_capture` et par `parity/har-shape-diff.ts`, qui compare, pour chaque couple (méthode, chemin normalisé), le statut, la forme récursive des clés et des types, les champs de pagination et les chaînes françaises.
-   - **Côté original** : sans consentement, uniquement les pages publiques (/, /login, /signup, /rules, /terms, /privacy), à faible volume (C34 : aucune capture de session connectée sans accord). Avec consentement, la suite complète tourne depuis un portable en Chrome visible, parce que Turnstile bloque les IP de la CI.
-4. **Matrice `docs/parity.md`** : une ligne par élément de spec (pages du §2, routes du §3, règles du §5, sélecteurs du §6.8), reliée à un id de test et à un statut : `ok`, `inféré` (notre valeur, à confirmer par Naïm) ou `à fournir par Naïm`. `parity/matrix.ts` la remplit à partir des rapports JSON de Vitest et de Playwright. Au pitch, elle affiche « N/M routes identiques en forme, K écarts admis, U non vérifiées ». Proposition faite à Naïm : « donnez-nous un compte gratuit et un compte Pro de test, on lance la suite devant vous ».
+3. **Ancien contre nouveau** : `npm run parity -- <original> <notre app>` (`parity/compare.ts`), lancé à la main (corrigé au M7 : ni `parity.yml` ni comptes de parité dans GitHub, car une session connectée demande l'accord de l'exploitant et Turnstile bloque les IP de la CI).
+   - Il ouvre les pages, sans parcours enregistré ni écriture : les actions sont tenues par les tests de contrat (corrigé au M7 : un parcours écrirait dans un vrai compte).
+   - Chaque page est jouée sous Playwright avec `recordHar: {content: 'embed'}`, puis `parity/har-shape-diff.ts` compare, pour chaque couple (méthode, chemin normalisé), le statut, la forme récursive des clés et des types, les champs de pagination et les chaînes françaises.
+   - REA (`rea-agents@7.2.0`, `capture-browser-scenario`) reste une seconde lecture, à la main, d'une page précise (corrigé au M7 : cette version lit les corps JSON, que la 6.7.0 laissait de côté).
+   - **Côté original** : sans consentement, uniquement les pages publiques (/, /login, /signup, /rules, /terms, /privacy), à faible volume (C34 : aucune capture de session connectée sans accord). Avec consentement, les pages connectées aussi, depuis un portable en Chrome visible.
+4. **Matrice `docs/parity.md`** : une ligne par élément de spec (pages du §2, routes du §3, règles du §5, sélecteurs du §6.8), reliée à un test et à un statut : `ok`, `inféré` (notre valeur, à confirmer par l'exploitant), `à fournir par l'exploitant`, `non repris` ou `comparé à l'original`. `parity/matrix.ts` la tire des specs de contrat, de `parity/proofs.ts` et de `docs/verifications.md`, et la CI refuse une matrice périmée (corrigé au M7 : sans rapports JSON de Vitest ni de Playwright, car c'est la CI verte qui dit que les tests cités passent). En tête, elle compte les routes conformes, inférées et comparées, et les écarts admis. Proposition faite à l'exploitant : « donnez-nous un compte gratuit et un compte Pro de test, on lance la suite devant vous ».
 
 ---
 
@@ -1039,7 +1042,7 @@ L'ancienne pile reste intacte jusqu'à J+14.
 | Stripe | Événements de fixture signés | Clés de test + `stripe trigger` |
 | Quiz | Faux serveur compatible OpenAI | `quiz-bank.yml --max 5 --dry-run` quand `scripts/quiz/**` change |
 | E2E et a11y | — | Playwright + axe sur toutes les routes, `selectors.spec.ts`, parcours inscription → OTP (Mailpit) → `/pulls` |
-| Migration | `migration-rehearsal` sur `synth.sql` | idem, puis sur DUMP-S dès réception |
+| Migration | `npm run test:migration` sur `synth.sql` | idem (job `migration` de `ci.yml`), puis sur DUMP-S dès réception |
 | Charge | `load/bench/*.sql` (pgbench) | `load.yml` à la demande |
 
 Règles : toute fonction `wm.*` est écrite en TDD (Superpowers), et toute fonction monétaire a son test d'invariant. Un test vérifie qu'**aucune** réponse client ne contient de bonne réponse de quiz, et un autre qu'aucune colonne hors liste blanche n'est touchée par le catalogue.
@@ -1052,7 +1055,7 @@ Règles : toute fonction `wm.*` est écrite en TDD (Superpowers), et toute fonct
   - Supabase : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (service role), `NEXT_PUBLIC_AUTH_COOKIE_NAME` (option B ; le client navigateur le lit aussi) ;
   - services : `NEXT_PUBLIC_TURNSTILE_SITE_KEY` et `TURNSTILE_SECRET_KEY`, `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` (test), `VAPID_PUBLIC` et `VAPID_PRIVATE`, `CRON_SECRET` (aussi dans Supabase Vault) ;
   - app : `NEXT_PUBLIC_BRAND_NAME`, `DEMO_GATE_PASSWORD`, `GATE_COOKIE_SECRET`, `DEMO_MODE`.
-- **Secrets GitHub** : jeton d'accès Supabase, URL du pooler en mode session (catalogue), clés des fournisseurs OmniRoute, clés de test Stripe, comptes de parité.
+- **Secrets GitHub** : jeton d'accès Supabase, URL du pooler en mode session (catalogue), clés des fournisseurs OmniRoute, clés de test Stripe. Pas de comptes de parité (retirés au M7 : aucun workflow ne se connecte à l'original).
 
 ### 12.3 Observabilité
 - Une ligne de log JSON par requête d'API : `{route, status, ms, rpc, pg_code, uid_hash, vercel_id}`.
@@ -1083,7 +1086,7 @@ Après chaque jalon, l'app tourne de bout en bout sur la preview protégée, et 
 | M4 | Échanges et social | Échanges (création, contre-offre, acceptation, refus, annulation, expiration) ; amis, profil, vitrine, messages privés, notifications et cloche, signalements ; Web Push | Acceptation 100 ↔ 100 en moins de 500 ms, atomique (une erreur injectée annule tout) ; rejeu d'`Idempotency-Key` qui renvoie le résultat stocké ; push reçu sur un point d'entrée de test en CI ; contrat §3.6 et §3.7 vert. |
 | M5 | Batailles, guildes, progression | Machine à états avec les modèles d'abord, puis `quiz-bank.yml` et OmniRoute ; guildes (chat, entraide, karma, scores hebdomadaires, classement) ; succès ; classement des joueurs | Une bataille complète sans aucun LLM (modèles), puis une avec des banques générées par le workflow ; aucune bonne réponse dans une réponse client ; test de la borne hebdomadaire ; réclamation rejouée qui ne crédite qu'une fois ; contrat §3.8 à §3.10 vert. |
 | M6 | Pro, modération, paramètres | Stripe (Checkout, Portal, webhook, test clocks) et avantages Pro ; modale boutique ; espace admin, sanctions, signalements d'image, retrait de cartes ; export et suppression RGPD ; pages légales de notre marque | Avec une carte de test, le compte devient Pro et a tous ses avantages ; webhook rejoué sans effet ; bannissement effectif malgré un JWT valide ; chaque action staff auditée ; export téléchargé ; suppression de compte de bout en bout. |
-| M7 | Kit de migration et parité | Toutes les specs (couverture bloquante à 100 %) ; `selectors.spec.ts` ; `parity.yml` (REA et diff HAR) ; `allowed-diffs.yaml` ; matrice ; `schema-diff`, `reconcile` et diff, répétition sur `synth.sql`, `smoke.ts`, `stripe-backfill.ts`, `rollback-escrow.sql`, `RUNBOOK.md` | Couverture du recap à 100 % ; rapport de parité (pages publiques ancien contre nouveau, suite complète sur la nouvelle app) ; répétitions A et B sur données synthétiques avec rapprochement identique, 0 violation et durée mesurée ; répétition sur DUMP-S dès réception. |
+| M7 | Kit de migration et parité | Toutes les specs (couverture bloquante à 100 %) ; `selectors.spec.ts` ; comparateur `npm run parity` (diff HAR, REA à la main) ; `allowed-diffs.ts` ; matrice ; `schema-diff`, `reconcile` et diff, répétition sur `synth.sql`, `smoke.ts`, `stripe-backfill.ts`, `rollback-escrow.sql`, `RUNBOOK.md` | Couverture du recap à 100 % ; rapport de parité (pages publiques ancien contre nouveau, suite complète sur la nouvelle app) ; répétitions A et B sur données synthétiques avec rapprochement identique, 0 violation et durée mesurée ; répétition sur DUMP-S dès réception. |
 | M8 | Charge et démo du pitch | Passage de l'organisation Supabase en Pro pour environ un mois (décision du 2026-10-19) ; catalogue complet ; k6 S1 à S7 sur ce projet Pro et corrections ; jeu de démo ; démo privée avec la marque choisie ; script du pitch (rapport de charge, matrice de parité, rapport de répétition, renouvellement Pro en test clock, offre de lancer la suite en direct) | Critères S1 à S7 atteints en tables journalisées ; porte et noindex vérifiés depuis l'extérieur ; clic dans chaque page du §2 et appel de chaque route du §3 sans erreur sur la démo ; `health.yml` vert 7 jours de suite. |
 
 ---
@@ -1100,7 +1103,7 @@ Après chaque jalon, l'app tourne de bout en bout sur la preview protégée, et 
 - Le stub JWKS et le mode de test de Turnstile dans le bac à sable.
 - **Limites de cette latitude.**
   - Ne jamais toucher aux décisions du §4.1, ni affaiblir les §2.3 et §3.4.
-  - Une décision du §4.2 peut être changée si les faits l'exigent : l'écart est alors consigné avec Graphify `remember`, ajouté à `allowed-diffs.yaml` s'il est observable, et expliqué dans la PR.
+  - Une décision du §4.2 peut être changée si les faits l'exigent : l'écart est alors consigné avec Graphify `remember`, ajouté à `allowed-diffs.ts` s'il est observable, et expliqué dans la PR.
   - Un défaut du §7 se remplace par la valeur réelle dès que DUMP-S, DUMP-D ou Naïm la donnent, par un `update` de `wm.config`.
 
 ---

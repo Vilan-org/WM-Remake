@@ -4,7 +4,7 @@ import type { Locator, Page, Request, Route } from '@playwright/test'
 import { brand } from '../lib/brand.ts'
 import {
   befriend, cookieFor, expect, expectTargets, FAILS, giveCopies, hex, hydrated, imageCopy, logIn, makePlayer, MIN_TARGET, noSideScroll, routeOnce,
-  settle, sql, test, titleOf, toasts, UNSURE,
+  say, settle, sql, test, titleOf, toasts, UNSURE,
 } from './fixtures'
 import { latestLink } from '../contract/mail.ts'
 import { stubPush } from './push-stub'
@@ -464,6 +464,23 @@ test.describe('Review Focus, navigateur partagé', () => {
     expect(subs.map((r) => r.headers()['idempotency-key'])).toEqual(Array(2).fill(subs[0].headers()['idempotency-key']))
   })
 
+  test('abonnement lié à une ancienne clé VAPID : rien n\'est renvoyé, « Désactivées » ; « Activer » en fait un neuf, « activées »', async ({ page, login }) => {
+    const { uid } = await login()
+    trash.push(uid)
+    const endpoint = shared()
+    await stubPush(page, { endpoint, key: 'BAEC' })
+    const subs = record(page, 'POST', SUBSCRIBE)
+    await openPush(page)
+    await expect(push(page)).toContainText('Désactivées')
+    await expect(push(page).getByRole('status')).toHaveText('')
+    await toggle(page, 'Messages', true)
+    expect(subs).toHaveLength(0)
+    await activate(page).click()
+    await expect(push(page).getByRole('status')).toHaveText(ACTIVE)
+    expect(subs.map((r) => r.postDataJSON().endpoint)).toEqual([endpoint])
+    expect(rows(endpoint)).toBe(uid)
+  })
+
   test('« Se déconnecter » désabonne l\'appareil : DELETE de E avant /login, plus de ligne pour E', async ({ page, login }) => {
     trash.push((await login()).uid)
     const endpoint = shared()
@@ -587,7 +604,7 @@ select wm.create_auction(:'s', :'card', 100, 60) ->> 'id' as id \\gset
 select wm.place_bid(:'b', :'id', 150) \\g /dev/null
 select :'id'`, { s: me.uid, card, b: bidder.uid })
     befriend(me, friend)
-    sql(`insert into public.chat_messages (sender_id, recipient_id, content) values (:'f', :'m', 'bonjour')`, { f: friend.uid, m: me.uid })
+    say(friend, me, 'bonjour')
     await page.goto('/settings')
     await expect(pseudo(page)).toHaveValue(me.username)
     await deleteButton(page).click()

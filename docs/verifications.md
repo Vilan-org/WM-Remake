@@ -479,7 +479,7 @@ CI et répétition le 2026-10-31 ; SQL Editor, premier staff, variables légales
 
 ## M6c — livraison
 
-CI, relevé de la démo et répétition le 2026-12-23. **Rien n'est encore livré** : la suite est l'étape humaine 22 de `docs/superpowers/HANDOFF.md`. Seuls des comptes, des ids et des compteurs sont consignés (dépôt public).
+CI, relevé de la démo, répétition, puis livraison le 2026-12-23. L'essai à la main reste à faire : étape humaine 22 de `docs/superpowers/HANDOFF.md`. Seuls des comptes, des ids et des compteurs sont consignés (dépôt public).
 
 | Élément | Méthode | Résultat | Date |
 |---|---|---|---|
@@ -489,4 +489,71 @@ CI, relevé de la démo et répétition le 2026-12-23. **Rien n'est encore livr�
 | Répétition de `deploy-m6c.sql` | `rehearse-m6c.sh` (non versionné) : deux clusters PostgreSQL 16 privés, l'un monté depuis `origin/develop` (0896352), l'autre depuis ce9a40e, sans le catalogue d'essai | Deux passes finies par `COMMIT`, 14 lignes d'historique après chacune. Base déployée et base neuve identiques : 260 fonctions, 444 colonnes, 172 index, 15 triggers, 210 contraintes, 332 droits, 42 clés de `wm.config`. `check_invariants()` `[]`. Les 38 tests SQL de la branche verts sur la base déployée. Cette répétition tourne en superutilisateur, d'où la ligne suivante | 2026-12-23 |
 | Répétition aux droits de l'hébergé (relecture) | cluster PostgreSQL 17.11 privé, rôle `postgres` non superutilisateur, `auth.users` à `supabase_auth_admin` avec l'ACL relevée sur la démo ; fichier envoyé en un seul message, comme depuis le SQL Editor | Deux `COMMIT`, mêmes empreintes, invariants `[]`. Durée 0,22 à 0,34 s, 0,24 s avec 117 703 cartes et 20 000 profils ; aucune table réécrite, aucun verrou fort sur `cards` ni `user_cards`. Verrou tenu par une autre session : `55P03`, rien d'appliqué, relance réussie | 2026-12-23 |
 | Ancienne application sur la base neuve | application de `develop` (Next 16.4.6) lancée sur la base déployée | Contrat 398 sur 447 : 49 échecs, des clés en plus refusées par les tests stricts et la connexion après inscription. E2E 556 sur 560 : inscription, compte de « Liste de souhaits », clés en plus, et un test instable aussi sur `develop`. L'intervalle entre le SQL et le déploiement est donc sans casse hors inscription | 2026-12-23 |
+| `deploy-m6c.sql` sur la démo | SQL Editor, par l'utilisateur, puis MCP `execute_sql` en lecture seule à 12 h 52 UTC | 14 lignes d'historique (`20261206010001` à `20261206010014`) ; 260 fonctions `wm`, `md5` de la liste `c0eaacf6864740f09a32a2cd84b90aa5`, égal à celui d'une base neuve montée depuis la branche ; 46 tables `wm`, 42 clés de `wm.config` ; triggers `wm_on_auth_user_created` et `wm_on_auth_email_confirmed` ; `check_invariants()` `[]` ; quatre comptes | 2026-12-23 |
+| Fusion et déploiement | `git merge --no-ff` dans `develop` (bbec190, arbre identique à la branche), statut de commit de Vercel | Déploiement réussi 1 min 40 s après la poussée. Détail du déploiement et erreurs d'exécution de Vercel non lus : le connecteur n'a plus accès à l'équipe | 2026-12-23 |
+| Démo après déploiement | `curl`, sans mot de passe | `/api/health` 200, `db` `ok`, retard de règlement 8 s ; `/gate` 200 ; dix pages renvoyées vers `/gate` (307) ; `X-Robots-Tag` `noindex` présent ; `health.yml` vert (run 51337409688) | 2026-12-23 |
+| CI de `develop` après la fusion | `ci.yml` sur bbec190 (run 51337030121) | Vert. `checks` 1 min 31 s ; `integration` 24 min 48 s : 55 fichiers SQL, 883 E2E en 18 min 6 s | 2026-12-23 |
+| Droits, tâches et conseillers | MCP `execute_sql`, `get_advisors`, `query_logs` | Schéma `wm` fermé à `anon` et `authenticated`, aucun droit sur ses tables ni ses fonctions ; 26 tables publiques ; sept jobs actifs, dernier passage réussi pour chacun ; conseillers de sécurité : aucune fonction ni table du M6c ; journaux de la base et de l'API sans erreur de l'application depuis 12 h 20 UTC | 2026-12-23 |
 | Non vérifiable avant la livraison | — | Le SQL Editor en ligne avec un fichier de cette taille (277 Ko ; limite lue dans le code de l'éditeur : 0,98 Mo) ; les modules préchargés de l'hébergé ; gabarits de courriel et réglages Auth de l'hébergé (étape humaine 22, points 2 et 3) | 2026-12-23 |
+
+## M7 — Task 9 : répétitions de la bascule
+
+Bac à sable, 2026-12-23 : 4 vCPU Xeon à 2,3 GHz, 15 Go, PostgreSQL 16.16 d'Ubuntu, `fsync=on`, réglages par défaut. Durées en secondes, deux passages, chacun sur un cluster neuf. Base simulée de 40 000 joueurs, 554 000 cartes et 1,2 M de copies (577 Mo), copie en vente marquée, mise en tête bloquée. **Mesuré sur synthétique, au cinquième du volume de D:851, hors hébergement ; ne vaut pas pour la fenêtre réelle.**
+
+```bash
+PG_FSYNC=on bash migration/rehearse.sh --joueurs 40000 --cartes 554000 --copies 1200000
+```
+
+A se joue sur place. B gèle la source, la sauve (`pg_dump -Fc`), la restaure dans une base neuve (`pg_restore`, un seul processus) et finit sur celle-ci.
+
+| Étape | A | B |
+|---|---|---|
+| `inventaire` | 0,1 et 0,1 | — |
+| `controle` | 0,2 et 0,2 | — |
+| `index` | 8,9 et 8,4 (avant la fenêtre) | 8,8 et 9,0 |
+| `gel` | 0,1 et 0,1 | 0,1 et 0,1 |
+| `corrections` | 0,1 et 0,1 | 0,1 et 0,1 |
+| `empreinte avant` | 15,2 et 20,5 | 16,2 et 16,1 |
+| `pg_dump` | — | 10,7 et 10,6 |
+| `pg_restore` | — | 13,8 et 12,7 |
+| `empreinte restauree` | — | 15,8 et 16,5 |
+| `migrations` | 4,8 et 3,9 | 3,6 et 4,2 |
+| `rattrapage` | 12,8 et 13,9 | 12,8 et 16,4 |
+| `empreinte apres` | 15,0 et 15,5 | 16,3 et 16,9 |
+| `verdict` | 17,6 et 17,3 | 16,2 et 17,3 |
+| `degel` | 0,6 et 0,6 | 0,4 et 0,6 |
+| `jobs` (après la fenêtre ; `pg_cron` absent ici, aucun job posé) | 0,2 et 0,2 | 0,2 et 0,3 |
+| **De `gel` à `degel`** | **66 et 72** | **115 et 120** |
+
+| Élément | Méthode | Résultat | Date |
+|---|---|---|---|
+| Fenêtre contre 10 min | somme ci-dessus, commandes seules : ni attente d'une enchère échue, ni décision, ni bascule du domaine | Bien en dessous. Le plus long est l'empreinte, prise trois fois en A et quatre en B, verdict compris : 48 à 53 s, puis 65 à 67 s. C'est elle qu'il faudrait réduire si la vraie fenêtre débordait | 2026-12-23 |
+| Rapprochement | mêmes passages : `verdict` sur A et sur B, `reconcile-diff.ts` entre leurs empreintes finales | `GO` partout, aucun écart, aucune violation ; schéma et droits finaux identiques ; sessions et empreintes de mot de passe présentes après la restauration | 2026-12-23 |
+| Compilation à la volée de l'empreinte | même base, trois passages alternés avec `jit` à `on` et à `off` | 17,3 à 20,6 s avec, 15,1 à 15,8 s sans, six fichiers identiques : `reconcile.sql` la coupe | 2026-12-23 |
+| Répétition complète, petit volume | `npm run test:migration`, 474 vérifications | Verte sur PostgreSQL 16.16 (2 min 27 s et 3 min 40 s) et 17.12 (2 min 57 s), sur une machine partagée (`pg_dump` et `pg_restore` 17.12, `psql` 16.16 comme sur le runner) | 2026-12-23 |
+| Hébergeur imité, **hors répétition** | à la main, non versionné, petit volume : cluster privé PostgreSQL 17.12, `postgres` propriétaire mais pas superutilisateur, vrai pg_cron 1.6.8, supautils 4.0.1 et les scripts publiés par l'hébergeur ; pg_net est un bouchon | La revue finale y a joué la chaîne entière sur un seul couple (`marquee`, `blocage`) : ses constats sont corrigés. Kit corrigé (a99bbc9 et cb54416) rejoué sur ce couple et sur `supprimee`, `debit`, avec le vrai GoTrue 2.197.0 : GO, NO-GO, retour après le GO, comptes fermés de `gel` à `degel`. Les corrections suivantes (11a6c66, 3e8c556, 42cb7a4) n'y ont été rejouées qu'après la fusion, le 24, avec les commandes de base de données du RUNBOOK (19b0567, puis 7c22252) : options A et B et retours sur les deux couples ; nouvel essai sur `marquee`, `blocage` ; quatre défauts trouvés et corrigés. Non joués : fumée et reprise Stripe contre une app construite, CLI de l'hébergeur, domaine. `npm run test:migration` tourne, elle, en superutilisateur et avec un pg_cron simulé. **Rien de tel n'a tourné sur un vrai projet hébergé.** | 2026-12-23 |
+| Durée du job `migration` en CI | `ci.yml`, service `postgres:17` | 2 min 26 s (run 51424272281), 2 min 59 s (run 51442872773), 3 min 56 s (run 51468908141, 474 vérifications) | 2026-12-24 |
+
+## M7 — Task 12 : comparaison avec l'original, répétée sur le banc
+
+Rien n'a été demandé au site d'origine. Le comparateur (`npm run parity`) et REA ont tourné sur le banc de contrat seulement.
+
+| Élément | Méthode | Résultat | Date |
+|---|---|---|---|
+| Comparateur, pages publiques | `npm run parity -- http://127.0.0.1:3100 http://127.0.0.1:3100` | 0 écart, code 0, 10 s ; aucun HAR dans le dossier temporaire | 2026-12-23 |
+| Comparateur, pages connectées | la même avec `--connecte --session-a session.json --session-b session.json` (fichier `storageState` de Playwright) | 0 écart, code 0, 28 s, 63 formes non observées (joueur sans échange, guilde ni enchère), dont les deux écritures que les pages envoient d'elles-mêmes, coupées avant le serveur ; interrompu par Ctrl-C au milieu d'une page, il ne laisse aucun HAR | 2026-12-23 |
+| REA, le paquet | `npm view rea-agents@7.2.0`, puis `npm install --package-lock-only` dans un dossier vide | Dépôt `github.com/morluto/rea`, celui de la spécification, avec attestation de provenance ; Node `^22.23.4` ou `^24.22.1` ; aucun script d'installation, sauf celui de `frida`, facultatif : installer avec `--ignore-scripts`. 210 Mo décompressés | 2026-12-23 |
+| REA, une page publique et une page connectée | `npm install --ignore-scripts rea-agents@7.2.0` dans un dossier vide hors du dépôt, puis `node_modules/.bin/rea capture-browser-scenario scenario.json --detail complete --json` sur `/rules` et `/collection` | Les deux sortent en 0 en moins de 2 s, 94 et 116 Ko de JSON. Scénario : `browser` `{ mode: launch, executable_path }`, `start_url` `{ url }`, une action `wait_for` sur `h1`, `capture` avec `at_end` `[url, dom]` et `events` `[network, page-errors]` ; `rea validate-browser-scenario scenario.json` le vérifie sans navigateur. Session : cookie dans `storage.cookies`, valeur lue d'une variable d'environnement par `secrets`, absente de la sortie. Le JSON contient le DOM, donc des pseudos : il reste hors du dépôt | 2026-12-23 |
+| REA, limite | la même en `root` | Chromium refuse de démarrer : son bac à sable exige un utilisateur ordinaire. Ici, un script d'une ligne donné en `executable_path` le garde actif par le lanceur de l'environnement (`CHROMIUM_CONFINE=all`, que REA ne transmet pas). REA bloque les service workers et n'attend pas la fin des requêtes : attendre un élément de la page chargée | 2026-12-23 |
+
+## M7 — livraison
+
+| Élément | Méthode | Résultat | Date |
+|---|---|---|---|
+| CI sur postgres:17, lot 1 | `ci.yml` en `workflow_dispatch` sur 1170b54 (run 51357686762) | Vert. `checks` 1 min 17 s ; `integration` 33 min 29 s : 56 fichiers SQL, 891 E2E | 2026-12-23 |
+| CI, lot 2 | la même sur 9159b32 (run 51383157110) | Vert. `checks` 1 min 30 s ; `integration` 24 min 9 s : 892 E2E en 16,5 min | 2026-12-23 |
+| CI, lot 3 | la même sur c110edd (run 51424272281) | Vert. `checks` 1 min 51 s ; `migration` 2 min 26 s ; `integration` 25 min 22 s : 506 cas de contrat, 896 E2E en 18,2 min | 2026-12-23 |
+| CI, revue finale (site et reprise Stripe) | la même sur d749017 (run 51442872773) | Vert. `checks` 1 min 33 s ; `migration` 2 min 59 s ; `integration` 37 min 20 s : 518 cas de contrat, 898 E2E en 25,6 min. Toutes les étapes ont été plus lentes de 30 à 50 % qu'au lot 3, `npm ci` et `build:test` compris : le runner, pas la suite | 2026-12-23 |
+| CI, kit corrigé fusionné | la même sur 19b0567 (run 51468908141) | Vert. `checks` 2 min 15 s, 1 352 tests ; `migration` 3 min 56 s ; `integration` 27 min 9 s : 518 cas de contrat, 898 E2E en 19,5 min | 2026-12-24 |
+| CI, version à livrer | la même sur 7c22252 (run 51474785065) ; seuls deux textes changent ensuite (ffccf44) | Vert. `checks` 1 min 48 s ; `migration` 2 min 56 s ; `integration` 29 min 36 s : 518 cas de contrat, 898 E2E en 20,7 min | 2026-12-24 |
+| Répétition de `deploy-m7.sql` | `scripts/rehearse-deploy.sh` depuis `origin/develop` (bbec190), fichier généré depuis 7c22252 | Deux passes, aucun écart avec une base neuve, `check_invariants` : `[]`, 39 fichiers SQL verts, 32 s | 2026-12-24 |

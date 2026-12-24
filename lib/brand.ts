@@ -1,7 +1,7 @@
 // Nom neutre provisoire : la marque d'origine n'est permise que derrière la porte démo.
 export const BRAND_DEFAULT = 'WikiCartes'
 
-const ORIGINAL = 'wikimasters'
+export const ORIGINAL = 'wikimasters'
 
 export function normalizeBrand(name: string): string {
   return name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '')

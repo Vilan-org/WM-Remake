@@ -8,7 +8,7 @@ import { befriend } from './friends.ts'
 // Objet Trade de wm.trade_json (P7) : les 13 colonnes de public.trades, ses deux joueurs (avatar compris, 2450), ses éléments (carte
 // complète, 2450) et sa contre-offre ; le détail ajoute à mes éléments mes exemplaires de leur carte (my_count, my_on_sale, 2450).
 const Who = z.object({ id: z.uuid(), username: z.string(), avatar_url: z.string().nullable() }).loose()
-const Trade = z.object({
+export const Trade = z.object({
   id: z.uuid(), status: z.enum(['pending', 'accepted', 'declined', 'cancelled', 'expired', 'countered']),
   initiator_id: z.uuid(), recipient_id: z.uuid(), initiator_wikibidous: z.int(), recipient_wikibidous: z.int(),
   parent_trade_id: z.uuid().nullable(), created_at: Iso, updated_at: Iso, accepted_at: Iso.nullable(), completed_at: Iso.nullable(),
@@ -25,7 +25,7 @@ const Trade = z.object({
 // Enveloppes strictes : une clé en plus au premier niveau ferait échouer le cas au lieu de disparaître avant le deepEqual.
 const List = z.strictObject({ trades: z.array(Trade) })
 const One = z.strictObject({ trade: Trade })
-const Acted = z.strictObject({ status: Trade.shape.status, trade: Trade })
+export const Acted = z.strictObject({ status: Trade.shape.status, trade: Trade })
 const INTERNAL = 'Erreur interne, réessaie dans un instant.'
 const DONE = 'Cet échange n\'est plus en attente (déjà traité)'
 const TZ = { 'x-wiki-calendar-tz': 'Europe/Paris' }
@@ -274,7 +274,7 @@ update public.profiles set avatar_user_card_id = :'pc' where id = :'b'`, { a: a.
           sql(env, `create trigger :"t" after insert on public.notifications for each row when (new.data ->> 'trade_id' = :'id')
 execute function tests.boom()`, { t, id })
           await refused(await act(env, b.uid, id, 'accept', key), 500, INTERNAL)
-          // check_invariants y est global : égalité sûre parce que le contrat tourne en séquence (un seul fichier, contract/run.test.ts).
+          // check_invariants y est global : égalité sûre parce que le contrat tourne en séquence (fileParallelism, vitest.contract.config.ts).
           assert.deepEqual(snap(env, id), s0)
         } finally {
           sql(env, `drop trigger if exists :"t" on public.notifications`, { t })
