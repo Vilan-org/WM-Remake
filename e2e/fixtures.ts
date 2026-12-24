@@ -171,6 +171,13 @@ export const rewriteShop = (page: Page, edit: (body: { rules: Record<string, unk
 // Laisse la page traiter une réponse déjà reçue (promesse, rendu React, image suivante) avant de vérifier qu'elle n'a rien changé.
 export const settle = (page: Page): Promise<unknown> => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))))
 
+// Page de l'espace admin lue. Derrière la garde du staff, la copie envoyée par le serveur attend, cachée hors de <main>, jusqu'à 300 ms (React) :
+// getByLabel et getByText la compteraient en double.
+export async function staffReady(page: Page): Promise<void> {
+  await page.locator('main [data-ready]').filter({ visible: true }).waitFor()
+  await expect(page.locator('body > div[hidden][id^="S:"]')).toHaveCount(0)
+}
+
 // login() crée un joueur neuf (makeUser) et pose son cookie de session : aucun état partagé entre tests ni workers.
 export const test = base.extend<{ login: (opts?: Parameters<typeof makeUser>[1]) => Promise<User> }>({
   // Un sondage peut laisser un gestionnaire page.route en vol à la fin du test : sa lecture d'une réponse déjà jetée échouerait à sa place.
