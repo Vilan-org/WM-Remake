@@ -72,6 +72,7 @@ const what = (n: number, w: number) => [n ? cartes(n) : '', w ? formatW(w) : '']
 // Exemplaires d'une pile, tapés : la saisie reste telle quelle jusqu'à la sortie du champ (vidé : 1), le choix est déjà borné à [1, max].
 function Quantity({ n, max, off, onSet }: { n: number; max: number; off: boolean; onSet: (n: number) => void }) {
   const [text, setText] = useState<string | null>(null)
+  const fresh = useRef(false)
   const clamp = (t: string) => Math.min(Math.max(Number(t), 1), max)
   return (
     <input
@@ -82,10 +83,8 @@ function Quantity({ n, max, off, onSet }: { n: number; max: number; off: boolean
       readOnly={off}
       onFocus={(e) => e.target.select()}
       // Safari efface au relâchement la sélection posée au focus, sauf relâchement empêché ; les clics suivants placent le curseur.
-      onMouseDown={(e) => {
-        const el = e.currentTarget
-        if (document.activeElement !== el) el.addEventListener('mouseup', (up) => up.preventDefault(), { once: true })
-      }}
+      onMouseDown={(e) => { fresh.current = document.activeElement !== e.currentTarget }}
+      onMouseUp={(e) => { if (fresh.current) e.preventDefault() }}
       onChange={(e) => {
         const digits = e.target.value.replace(/\D/g, '')
         // « 0 » n'est pas gardé : le champ montre l'exemplaire resté choisi (la case de la carte le retire).
