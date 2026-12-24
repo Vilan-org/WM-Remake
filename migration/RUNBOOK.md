@@ -1,6 +1,6 @@
 # RUNBOOK de bascule
 
-Passer le site de l'original sur notre app, avec les commandes que `migration/rehearse.sh` répète. **Aucune donnée réelle n'a encore servi** : ni le DUMP-S, ni un projet hébergé. La répétition tourne en superutilisateur et sans pg_cron ; la chaîne entière n'a été jouée qu'une fois, à la main, avec un propriétaire ordinaire, le vrai pg_cron et supautils (PostgreSQL 17.12, `marquee` et `blocage`). Une ligne « à essayer » se joue sur une copie avant de fixer la date.
+Passer le site de l'original sur notre app, avec les commandes que `migration/rehearse.sh` répète. **Aucune donnée réelle n'a encore servi** : ni le DUMP-S, ni un projet hébergé. La répétition tourne en superutilisateur et sans pg_cron. Ce document a été joué à la main, en A et en B, sur deux des quatre couples `FORME` et `RESERVE`, avec un propriétaire ordinaire, le vrai pg_cron et supautils (`docs/verifications.md`, « M7 — Task 9 »). Une ligne « à essayer » se joue sur une copie avant de fixer la date.
 
 Deux choses arrêtent encore une vraie bascule, exprès :
 - **Paiements.** `lib/stripe.ts` refuse toute clé hors mode test et `wm.stripe_apply` ignore un événement réel : aucun abonnement réel ne serait repris. Prérequis : `docs/superpowers/HANDOFF.md`, « Exploitation de Stripe ».
@@ -20,7 +20,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 - **Qui** : l'**exploitant** tient l'ancienne app et ses réglages ; l'**opérateur** lance les commandes ; le **décideur** dit GO ou NO-GO. Les noms s'écrivent dans `$OUT`, jamais ici.
 - **Connexion** : directe, ou par le pooler en mode session (port 5432). Jamais le mode transaction (6543) : le délai levé et la lecture seule n'y tiennent pas.
 - **Une étape est faite quand elle sort en 0.** 1 est un refus ou une erreur, 2 une faute d'usage. Ne jamais passer à la suivante sinon : le message dit pourquoi, et l'étape se relance. Seule exception : `controle` à J-1, quand `trigger_etranger` est sa seule ligne bloquante et que ce trigger crée ses profils. Un gel refusé ou coupé (Ctrl-C) est inachevé : seuls `gel` relancé, `degel` et `retour` passent alors.
-- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et un rejeu de `migrations` la redemande. Une empreinte prise avant le gel en cours est refusée : un nouvel essai prend un dossier neuf. Dossier perdu avant le GO : `retour`, `degel`, `jobs`, puis nouvel essai ; `degel` puis `gel` seuls perdraient ce que `corrections` a noté pour le retour. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
+- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et `migrations` comme `verdict` la redemandent jusqu'au GO. Une empreinte prise avant le gel en cours est refusée : un nouvel essai prend un dossier neuf. Dossier perdu avant le GO : `retour`, `degel`, `jobs`, puis nouvel essai ; `degel` puis `gel` seuls perdraient ce que `corrections` a noté pour le retour. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
 - **Option A** (préférée) : tout se joue sur sa base. **Option B** : sur une base neuve, restaurée de la sienne.
 - **Durées** : deux passages sur des données simulées, un cinquième du volume visé, hors hébergement (`docs/verifications.md`, « M7 — Task 9 »). Elles ne valent pas pour la vraie fenêtre ; la répétition sur sa copie en donnera d'autres, dans `$OUT/durees.tsv`. « — » : non relevée.
 
@@ -32,7 +32,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 |---|---|---|---|
 | Fournir le schéma complet, `auth` et `storage` compris (`pg_dump --schema-only`, client 17), et à part le contenu de `cron.job`, que ce dump ne porte pas | exploitant | — | `pg_dump` refuse un serveur plus récent que lui |
 | Sur un serveur PostgreSQL 17 vide : `DATABASE_URL=<serveur> bash scripts/db-test.sh --mirror-only` monte le miroir ; créer les rôles que le dump nomme et qui manquent (dont `supabase_admin`) ; charger le dump dans une autre base, vide | opérateur | — | Un dump 17 ne se charge pas sur un serveur 16. Une extension absente se note ; toute autre erreur s'explique d'abord |
-| `DATABASE_URL=<base du dump> MIRROR_URL=<miroir> bash migration/cutover.sh inventaire`, puis corriger le miroir jusqu'à 0 écart | opérateur | 0,1 s | Voir « Lire l'inventaire » |
+| `DATABASE_URL=<base du dump> MIRROR_URL=<miroir> bash migration/cutover.sh inventaire`, puis corriger le miroir jusqu'à n'avoir que des écarts expliqués | opérateur | 0,1 s | Voir « Lire l'inventaire » |
 | `pg_dump --schema-only -n public` de cette base dans un fichier, plus ses triggers d'`auth.users` gardés ; puis `npm run build:test`, `env -u DATABASE_URL PGBIN=<binaires 17> MIRROR_SQL=<fichier> npm run test:db` et `env -u DATABASE_URL PGBIN=<binaires 17> MIRROR_SQL=<fichier> npm run test:contract` | opérateur | — | Nos fonctions ne marchent pas sur ses tables : corriger par une migration, avant tout le reste. Sans `env -u`, ces suites supprimeraient puis recréeraient une base `wm_test` sur le serveur de `$DATABASE_URL` |
 | Trancher `RESERVE`, `FORME` et `MARQUE` sur preuve, puis les trois lignes « À décider » | décideur | — | Sans preuve écrite, la date n'est pas fixée |
 | Répéter les deux chaînes sur son schéma, données simulées : `env -u DATABASE_URL PGBIN=<binaires 17> PATH="<binaires 17>:$PATH" MIRROR_SQL=<fichier> bash migration/rehearse.sh --joueurs 200 --cartes 1000 --copies 4000` | opérateur | 15 s sur le dump du miroir, en 16 | Sans `env -u`, la répétition viserait la base de `$DATABASE_URL` |
@@ -58,7 +58,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 |---|---|---|---|
 | `bash migration/cutover.sh controle`, puis garder une copie de `$OUT/controle.txt` : `migrations` le réécrit, et le gel en fait sortir `fonction_ouverte` | opérateur | 0,2 s | Voir « Lignes du contrôle » |
 | `bash migration/cutover.sh index` : sans bloquer le site ; pose aussi `pg_trgm`, `unaccent` et `wm_index` | opérateur | 9 s | Relancer : un index resté invalide est refait |
-| Relire `clients.csv` (`client,uid`), abonnements terminés compris, puis `node migration/stripe-backfill.ts clients.csv --blanc`, avec les variables que nomme l'en-tête du script ; garder la sortie dans `$OUT` | opérateur | 15 s pour 250 abonnements au banc | Corriger le fichier **avant** la reprise : une ligne corrigée ensuite ne déplace plus l'abonnement |
+| Relire `clients.csv` (`client,uid`), abonnements terminés compris, puis `node migration/stripe-backfill.ts clients.csv --blanc`, avec les variables que nomme l'en-tête du script ; garder la sortie dans `$OUT`. En B, ces variables désignent ici la source, au GO la base neuve | opérateur | 15 s pour 250 abonnements au banc | Corriger le fichier **avant** la reprise : une ligne corrigée ensuite ne déplace plus l'abonnement |
 | Dernière répétition sur la copie la plus récente | opérateur | — | Reporter |
 | Lire à voix haute « NO-GO » et « Retour après le GO » ; nommer le décideur | tous | — | — |
 
@@ -72,6 +72,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 | Retirer le trigger qui crée ses profils, si `controle` l'a nommé : `drop trigger <nom> on auth.users`, et lui seul : sans sa fonction, `retour` ne pourrait pas le remettre. Après `gel`, jamais avant : retiré plus tôt, il casserait les inscriptions du site en service. `gel` en garde la définition, `retour` le remet | opérateur | — | `migrations` refuse tant qu'il est là |
 | `bash migration/cutover.sh corrections`, avant tout rattrapage : elle refuse ensuite | opérateur | 0,1 s | Un nombre illisible annule tout : le corriger à la main |
 | `bash migration/cutover.sh empreinte avant` | opérateur | 15 à 21 s | — |
+| `pg_dump -Fc -n public -f "$OUT/avant.dump" "$DATABASE_URL"` (client 17) : la sauvegarde que demande « Schéma `wm` supprimé avant `retour` ». Inutile en B, `$OUT/data.sql` en tient lieu | opérateur | — | Ne pas continuer sans elle |
 
 Pendant le gel, la base refuse toute inscription, suppression de compte et confirmation d'adresse ; un lien refusé remarche après `degel`. Se connecter passe. Demander un nouveau mot de passe aussi, mais pas le choisir : le lien est alors usé, en redemander un après `degel`.
 
@@ -105,7 +106,7 @@ De `gel` à `degel`, commandes seules : 66 et 72 s en A, 115 et 120 s en B. Avan
 | `node migration/stripe-backfill.ts clients.csv`, sortie gardée dans `$OUT`. **Avant le domaine** : un abonné pas encore repris se verrait proposer un second abonnement, et ne pourrait pas résilier le premier | opérateur | comme à J-1 | Sortie 1, abonnement nommé : dans une transaction, corriger `user_id` de `wm.subscriptions` et de `wm.stripe_customers`, puis `is_pro` des deux joueurs, et relancer. Un des « Clients sans joueur » a un abonnement en cours : compléter `clients.csv` et relancer avant de continuer |
 | Pointer le domaine ; activer notre webhook, couper l'ancien | exploitant | — | Retour après le GO |
 | Rouvrir les inscriptions | exploitant | — | — |
-| Une minute après `jobs`, chaque job a un run dans `cron.job_run_details` | opérateur | — | `select cron.alter_job(jobid, active := true) from cron.job where jobname = '<job>'` |
+| Une minute après `jobs`, `wm-settle`, `wm-wishlist-alerts` et `wm-push-wake` ont un run dans `cron.job_run_details` ; les autres dans l'heure | opérateur | — | `select cron.alter_job(jobid, active := true) from cron.job where jobname = '<job>'` |
 
 ### 7. NO-GO
 
@@ -119,9 +120,9 @@ En B, d'abord `export DATABASE_URL="$SOURCE"` : tout se joue sur la **source**, 
 | `bash migration/cutover.sh jobs` : les siens, tels qu'avant le gel | opérateur | — | — |
 | Rouvrir l'ancienne app et les inscriptions ; rallumer son régleur s'il n'est pas dans pg_cron | exploitant | — | — |
 
-**Schéma `wm` supprimé avant `retour`**, par erreur, après un rattrapage : les étapes refusent, car les copies en vente et les mises n'étaient plus que là. Les remettre depuis une sauvegarde, en `marquee` avec leurs étiquettes, vitrine et avatar, puis `drop table wm_migration.choix`, `retour`, `degel`, `jobs`.
+**Schéma `wm` supprimé avant `retour`**, par erreur, après un rattrapage : les étapes refusent, car les copies en vente et les mises n'étaient plus que là. Les remettre depuis `$OUT/avant.dump`, en `marquee` avec leurs étiquettes, vitrine et avatar, puis `drop table wm_migration.choix`, `retour`, `degel`, `jobs`.
 
-**Nouvel essai** : après `jobs`, jamais avant, supprimer le schéma `wm` et le retirer des schémas exposés **dans la même transaction** (`drop schema wm cascade` puis `alter role authenticator set pgrst.db_schemas = …`, puis `notify pgrst, 'reload config'`) : un schéma exposé qui n'existe plus met l'API en erreur. Dossier `$OUT` neuf, puis `gel`.
+**Nouvel essai** : après `jobs`, jamais avant, supprimer le schéma `wm` et le retirer des schémas exposés **dans la même transaction** (`drop schema if exists wm cascade` puis `alter role authenticator set pgrst.db_schemas = …`, puis `notify pgrst, 'reload config'`) : un schéma exposé qui n'existe plus met l'API en erreur. Dossier `$OUT` neuf, puis `gel`.
 
 ### 8. Retour après le GO, deux heures au plus
 
@@ -189,7 +190,7 @@ Un joueur qui revient peut recevoir d'un coup une notification « Succès attein
 | `compte_sans_profil` | Après le GO, requête ci-dessous |
 | les autres `bloquant` | Un schéma, de l'argent ou des copies que notre app ne sait pas reprendre tels quels : à trancher avec l'exploitant |
 
-**Lire un écart.** `<table>/<seau>` se retrouve par `where left(md5(concat(<première colonne>)), 2) = '<seau>'`, `TimeZone` à `UTC` si c'est une date. Un écart qu'on n'explique pas est un NO-GO. Une empreinte refusée juste après le gel : une page avait déjà une transaction ouverte ; attendre et relancer.
+**Lire un écart.** `<table>/<seau>` se retrouve par `where left(md5(concat(<première colonne>)), 2) = '<seau>'`, `TimeZone` à `UTC` si c'est une date. Un écart qu'on n'explique pas est un NO-GO ; toute correction à la main après `empreinte avant` y mène aussi : la faire au nouvel essai, avant elle. Une empreinte refusée juste après le gel : une page avait déjà une transaction ouverte ; attendre et relancer.
 
 **Compte sans profil.** Rien ne crée un profil manquant ; nous n'inventons pas de pseudo. Pour ceux qui en ont choisi un valable :
 
@@ -238,19 +239,24 @@ Procédure de l'hébergeur (« Backup and Restore using the CLI », CLI 3.6 ou p
    supabase db dump --remote="$SOURCE" -f "$OUT/schema.sql"
    supabase db dump --remote="$SOURCE" -f "$OUT/data.sql" --use-copy --data-only -x storage.buckets_vectors -x storage.vector_indexes
    export DATABASE_URL=…   # la base neuve
+   for t in tables sequences functions; do
+     psql "$DATABASE_URL" -c "alter default privileges for role postgres in schema public revoke all on $t from anon, authenticated, service_role"
+   done
    psql "$DATABASE_URL" --single-transaction --variable ON_ERROR_STOP=1 --file "$OUT/roles.sql" --file "$OUT/schema.sql" \
      --command 'set session_replication_role = replica' --file "$OUT/data.sql"
    ```
 
+   La boucle ôte les droits qu'un projet neuf donne au navigateur sur toute table créée ; sans elle ils s'ajouteraient à ceux de la source, et ni l'empreinte ni le verdict ne le verraient. Le dump remet ensuite les réglages de la source.
+
    Trop lent au vrai volume : `pg_dump -Fc` dans un fichier, puis `pg_restore --no-owner -j 8`, non répété avec `-j`.
-4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart. Si `migrations` répond « référence d'avant ce gel » sur la base neuve, `empreinte avant` manquait à la source : l'y prendre, puis refaire le dump.
+4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart. Si `migrations` répond « aucune référence prise sous ce gel » sur la base neuve, `empreinte avant` manquait à la source : l'y prendre, puis refaire le dump.
 5. `analyze` : un dump n'emporte pas les statistiques.
-6. `MIRROR_URL="$SOURCE" bash migration/cutover.sh inventaire` : 0 écart. Ni l'empreinte ni le verdict ne voient un droit perdu en route.
+6. `MIRROR_URL="$SOURCE" bash migration/cutover.sh inventaire` : 0 écart, hors les lignes `job|`. Ni l'empreinte ni le verdict ne voient un droit perdu en route.
 7. `bash migration/cutover.sh index` (9 s), puis « Fenêtre ».
 
 ## Après la bascule
 
-- **Rejouer les migrations** : toujours l'étape entière, puis `rattrapage`, d'un trait et en maintenance. Entre les deux, nos succès se mêlent aux siens. Même `$OUT`, mêmes `RESERVE`, `FORME` et `MARQUE` :
+- **Rejouer les migrations** : toujours l'étape entière, puis `rattrapage`, d'un trait et en maintenance. Entre les deux, nos succès se mêlent aux siens. `$OUT` peut être neuf ; mêmes `RESERVE`, `FORME` et `MARQUE` :
 
   ```bash
   psql "$DATABASE_URL" -c "update wm.config set value = 'true' where key = 'maintenance'" &&

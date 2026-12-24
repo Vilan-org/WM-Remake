@@ -144,8 +144,10 @@ if ((volume)); then
   exit
 fi
 
-# Schéma public d'un dump à la place de 0*.sql : un index ôté du dump est le seul écart de la base complète.
+# Schéma public d'un dump à la place de 0*.sql : un index ôté du dump est le seul écart de la base complète. Chez l'hébergeur, le dump porte
+# aussi les droits par défaut d'un rôle que le banc n'a pas.
 $PG_DUMP --schema-only -n public "$(url wm_miroir)" | sed '/user_cards_user_id_idx/d' >"$tmp/miroir.sql"
+echo 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON TABLES TO postgres;' >>"$tmp/miroir.sql"
 banc --setup-only >/dev/null
 schema wm_test >"$tmp/ordinaire.txt"
 MIRROR_SQL="$tmp/miroir.sql" banc --setup-only >/dev/null
@@ -295,7 +297,7 @@ echue="$(q "$gele" -c "update public.auctions set end_at = now() - interval '1 m
   where status = 'active' and current_bidder_id is null order by id limit 1) returning id")"
 PATH="$tmp/bin:$PATH" bascule 1 wm_gele gel
 egal "gel : refus tant qu'une enchère échue est active" \
-  "cutover : refus, gel inachevé après cinq minutes, le relancer ou degel :"$'\n'"enchère échue encore active : $echue" cat "$trace/sortie"
+  "cutover : refus, gel inachevé après cinq minutes, le relancer, ou retour, degel, jobs :"$'\n'"enchère échue encore active : $echue" cat "$trace/sortie"
 egal "gel : cinq minutes au plus" 295 awk '{ s += $1 } END { print s }' "$PAUSES"
 egal "gel refusé : ses jobs tournent toujours" "$siens" etat_jobs wm_gele
 for cas in "corrections:ouvert" "empreinte avant:absent ou ouvert" "migrations:ouvert ou clos" "jobs:clos ou clos après retour"; do
@@ -710,9 +712,11 @@ couple() {  # FORME et RESERVE du couple ; ses brouillons dans son dossier
   partie "$joue"
   q "$base" -c "$ferme"
   etat "$joue" >"$trace/etat.txt"
+  mv "$tmp/$joue/avant.json" "$trace/ecartee.json"  # comme un OUT effacé à J+14
   bascule 0 "$joue" migrations
   bascule 0 "$joue" rattrapage
-  egal "$joue : rejeu après une mise, deux ventes, une bataille ouverte et un succès réclamé, rien ne change" "" \
+  mv "$trace/ecartee.json" "$tmp/$joue/avant.json"
+  egal "$joue : rejeu sans avant.json, après une mise, deux ventes, une bataille ouverte et un succès réclamé, rien ne change" "" \
     change "$joue" "$trace/etat.txt"
 
   # Retour après le GO, pendant une vente et un règlement encore ouverts, et une page chargée entre-temps : il les attend, puis plus rien de nous
@@ -847,7 +851,7 @@ PGAPPNAME=pg_cron retiens wm_tache 1 "" "update public.profiles set bio = 'job' 
 session="$(q "$(url wm_tache)" -c "select pid from pg_stat_activity where datname = current_database() and application_name = 'pg_cron'")"
 PATH="$tmp/bin:$PATH" bascule 1 wm_tache gel
 egal "gel : refus tant qu'un de ses jobs, coupé, tourne encore" \
-  "cutover : refus, gel inachevé après cinq minutes, le relancer ou degel :"$'\n'"job encore en cours : session $session" cat "$trace/sortie"
+  "cutover : refus, gel inachevé après cinq minutes, le relancer, ou retour, degel, jobs :"$'\n'"job encore en cours : session $session" cat "$trace/sortie"
 bascule 1 wm_tache corrections
 egal "corrections : refus tant qu'un de ses jobs tourne" "cutover : refus, gel inachevé, attendu : ouvert" cat "$trace/sortie"
 q "$(url wm_tache)" -1 -c "lock table public.profiles in exclusive mode"  # le job attendait ce verrou pour finir
@@ -901,7 +905,7 @@ recule retour_wm_supprime wm_altere suite_marquee_blocage
 
 # Un dégel avant le premier rattrapage, ou après un retour : le navigateur écrit de nouveau, plus rien ne passe sans un gel, ni sans une référence
 # prise sous ce gel : après un NO-GO, une nouvelle cacherait la perte.
-perimee="cutover : refus, référence d'avant ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"
+perimee="cutover : refus, aucune référence prise sous ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"
 entamee="cutover : refus, migrations sans rattrapage : retour d'abord"
 for cas in "migrations prete" "migrations joue" "rattrapage migree"; do
   etape="${cas% *}"

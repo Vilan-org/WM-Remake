@@ -13,9 +13,9 @@
 #   bash migration/cutover.sh empreinte <nom>   reconcile.sql dans $OUT/<nom>.json. « avant » est la référence : elle fige les colonnes et ne
 #                                           se prend qu'une fois par gel, quel que soit OUT, base restaurée comprise ; refus sur un gel inachevé
 #                                           ou clos, ou entre migrations et rattrapage. Tout autre nom lui est comparé, refus au moindre écart
-#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, si la référence date
-#                                           d'avant ce gel, ou si « controle » trouve à redire. Après un premier « rattrapage », se rejoue aussi
-#                                           gel clos, sans ce contrôle : ce serait notre activité qu'il jugerait
+#   bash migration/cutover.sh migrations    supabase/migrations/[12]*.sql ; refus sans $OUT/avant.json, hors d'un gel ouvert, sans référence prise
+#                                           sous ce gel, ou si « controle » trouve à redire. Après un premier « rattrapage », se rejoue sans ce
+#                                           fichier, et gel clos aussi, alors sans ce contrôle : ce serait notre activité qu'il jugerait
 #   bash migration/cutover.sh rattrapage    backfill.sql, avec le séquestre de escrow/$FORME.sql ; refus si « migrations » n'a pas fini, et hors
 #                                           d'un gel ouvert comme elle
 #   bash migration/cutover.sh verdict       même refus, puis nouvelle empreinte comparée à « avant » et verdict.sql : GO, ou écarts, violations et
@@ -106,7 +106,7 @@ passage() {
   else
     [[ $gel == ouvert ]] || refus "gel clos avant le premier rattrapage"
     # Sinon une seconde, prise après une perte, la cacherait au verdict.
-    [[ -n $prise ]] || { non_migree; refus "référence d'avant ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"; }
+    [[ -n $prise ]] || { non_migree; refus "aucune référence prise sous ce gel : OUT neuf, puis empreinte avant (option B : sur la source, et nouveau dump)"; }
   fi
 }
 choix_sequestre() {  # RESERVE, FORME et, en marquee, MARQUE, dans $voulus
@@ -167,7 +167,7 @@ SQL
     for ((essai = 1; ; essai++)); do
       reste="$(insiste freeze.sql -v mode=on -f "$ici/freeze.sql")"
       [[ -n $reste ]] || break
-      ((essai < 60)) || refus "gel inachevé après cinq minutes, le relancer ou degel :"$'\n'"$reste"
+      ((essai < 60)) || refus "gel inachevé après cinq minutes, le relancer, ou retour, degel, jobs :"$'\n'"$reste"
       sleep 5
     done
     echo "gel complet : navigateur et comptes fermés, ses jobs coupés"
@@ -195,8 +195,8 @@ jobs, puis nouvel essai"
     ;;
   migrations)
     choix RESERVE
-    reference
     passage
+    [[ -n $faits ]] || reference  # un rejeu ne compare plus rien, et OUT s'efface à J+14
     [[ $gel == clos ]] || controle 'bloquant|a_corriger'  # les données ont pu changer depuis J-1
     # Ses succès et ses index uniques, relevés avant que les nôtres ne s'y mêlent : backfill.sql et rollback-escrow.sql retirent ce qui n'y est pas.
     sql "$DATABASE_URL" -1 -c 'create table if not exists wm_migration.succes as select id from public.achievements' \

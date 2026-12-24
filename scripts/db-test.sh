@@ -54,8 +54,8 @@ run -f "$tests/bootstrap_local.sql" >/dev/null
   GOTRUE_SITE_URL=http://127.0.0.1:3100 GOTRUE_LOG_LEVEL=warn ./auth migrate >/dev/null)
 # pg_cron n'est utilisable que préchargé (M3-1) : sinon les migrations 9xxx (cron) sont sautées, comme sur le banc et la CI (P12).
 cron="$(run -Atc "select current_setting('shared_preload_libraries') ~ 'pg_cron'")"
-# pg_dump -n public écrit la création de public, qui existe déjà ici.
-[[ -n "${MIRROR_SQL:-}" ]] && sed '/^CREATE SCHEMA public;$/d' "$MIRROR_SQL" | run -f - >/dev/null
+# pg_dump -n public écrit la création de public, qui existe déjà ici, et les droits par défaut d'un rôle de l'hébergeur, absent ici.
+[[ -n "${MIRROR_SQL:-}" ]] && sed -e '/^CREATE SCHEMA public;$/d' -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin /d' "$MIRROR_SQL" | run -f - >/dev/null
 for f in "$root"/supabase/migrations/*.sql; do
   [[ -n "${MIRROR_SQL:-}" && ${f##*/} == 0* ]] && continue
   [[ $mirror_only == true && ${f##*/} != 0* ]] && break
