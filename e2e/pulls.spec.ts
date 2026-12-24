@@ -544,10 +544,11 @@ test('stock vidé ailleurs : « Ouvrir » refusé (0 paquet) garde le focus dans
   onePack(uid)
   await page.goto('/pulls')
   await expect(stockFrame(page)).toContainText('1 / 10')
-  // Un autre onglet vient d'ouvrir le dernier paquet : la base dit 0, la page montre encore 1.
-  sql(`update public.profiles set packs_remaining = 0, packs_last_regen_at = now() where id = :'uid'`, { uid })
+  // La pastille vient d'une autre lecture (/api/shop) que le stock : arrivée avant de vider la base.
   const badge = page.locator('nav.hidden a[href="/pulls"] + span[aria-hidden="true"]')
   await expect(badge).toHaveText('1')
+  // Un autre onglet vient d'ouvrir le dernier paquet : la base dit 0, la page montre encore 1.
+  sql(`update public.profiles set packs_remaining = 0, packs_last_regen_at = now() where id = :'uid'`, { uid })
   await openButton(page).focus()
   await page.keyboard.press('Enter')
   await expect(stockFrame(page)).toContainText('0 / 10')
