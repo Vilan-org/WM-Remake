@@ -20,7 +20,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 - **Qui** : l'**exploitant** tient l'ancienne app et ses réglages ; l'**opérateur** lance les commandes ; le **décideur** dit GO ou NO-GO. Les noms s'écrivent dans `$OUT`, jamais ici.
 - **Connexion** : directe, ou par le pooler en mode session (port 5432). Jamais le mode transaction (6543) : le délai levé et la lecture seule n'y tiennent pas.
 - **Une étape est faite quand elle sort en 0.** 1 est un refus ou une erreur, 2 une faute d'usage. Ne jamais passer à la suivante sinon : le message dit pourquoi, et l'étape se relance. Seule exception : `controle` à J-1, quand `trigger_etranger` est sa seule ligne bloquante et que ce trigger crée ses profils. Un gel refusé ou coupé (Ctrl-C) est inachevé : seuls `gel` relancé, `degel` et `retour` passent alors.
-- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et un rejeu de `migrations` la redemande. Une empreinte prise avant le gel en cours est refusée : un nouvel essai prend un dossier neuf. Dossier perdu avant `migrations` : `degel`, `gel`, puis `empreinte avant` dans un dossier neuf ; après, NO-GO. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
+- **`$OUT` se garde** au moins jusqu'à J+1 : `empreinte avant` ne se prend qu'une fois par gel, même avec un autre dossier, et un rejeu de `migrations` la redemande. Une empreinte prise avant le gel en cours est refusée : un nouvel essai prend un dossier neuf. Dossier perdu avant le GO : `retour`, `degel`, `jobs`, puis nouvel essai ; `degel` puis `gel` seuls perdraient ce que `corrections` a noté pour le retour. Tous s'effacent à J+14 : ils contiennent de vraies données, en B jusqu'aux empreintes des mots de passe.
 - **Option A** (préférée) : tout se joue sur sa base. **Option B** : sur une base neuve, restaurée de la sienne.
 - **Durées** : deux passages sur des données simulées, un cinquième du volume visé, hors hébergement (`docs/verifications.md`, « M7 — Task 9 »). Elles ne valent pas pour la vraie fenêtre ; la répétition sur sa copie en donnera d'autres, dans `$OUT/durees.tsv`. « — » : non relevée.
 
@@ -67,7 +67,7 @@ export MARQUE=…         # en marquee seulement : la colonne booléenne de user
 | Étape | Qui | Durée | Si ça échoue |
 |---|---|---|---|
 | Ancienne app en maintenance, webhook de paiement compris ; inscriptions fermées. Son régleur d'enchères tourne encore | exploitant | — | Reporter |
-| `bash migration/cutover.sh gel` | opérateur | 0,1 s, plus l'attente de ses jobs en cours et des enchères échues (5 min au plus) | Gel inachevé, droits du navigateur retirés : traiter ce que le message nomme et relancer, ou abandonner par le NO-GO entier : `degel` seul laisserait ses jobs coupés |
+| `bash migration/cutover.sh gel` | opérateur | 0,1 s, plus l'attente de ses jobs en cours et des enchères échues (5 min au plus) | Gel inachevé, droits du navigateur retirés : traiter ce que le message nomme et relancer, ou abandonner par le NO-GO entier : `degel` seul laisserait ses jobs coupés. « freeze.sql en échec après trois essais » : une transaction longue tient un verrou, souvent sur `auth.users` ; attendre et relancer. Si aucun gel n'a encore abouti, rien n'est fermé |
 | Si son régleur n'est pas un job pg_cron, l'arrêter maintenant, pas avant : `gel` compte sur lui pour vider les enchères échues | exploitant | — | — |
 | Retirer le trigger qui crée ses profils, si `controle` l'a nommé : `drop trigger <nom> on auth.users`, et lui seul : sans sa fonction, `retour` ne pourrait pas le remettre. Après `gel`, jamais avant : retiré plus tôt, il casserait les inscriptions du site en service. `gel` en garde la définition, `retour` le remet | opérateur | — | `migrations` refuse tant qu'il est là |
 | `bash migration/cutover.sh corrections`, avant tout rattrapage : elle refuse ensuite | opérateur | 0,1 s | Un nombre illisible annule tout : le corriger à la main |
@@ -98,7 +98,7 @@ De `gel` à `degel`, commandes seules : 66 et 72 s en A, 115 et 120 s en B. Avan
 | `APP_URL=<url du déploiement> SMOKE_A=<adresse> SMOKE_B=<adresse> node migration/smoke.ts`, avec les variables que nomme l'en-tête du script, joueurs encore dehors | opérateur | — | NO-GO |
 | `psql "$DATABASE_URL" -XAtq -f migration/verdict.sql` : aucune ligne. Pas l'étape `verdict` : la fumée a changé l'empreinte | opérateur | — | NO-GO |
 | **Dire GO** | décideur | — | — |
-| `bash migration/cutover.sh degel` | opérateur | 0,4 à 0,6 s | Un objet sauvegardé a disparu : le recréer, ou retirer sa ligne de `wm_migration.droits`, puis relancer |
+| `bash migration/cutover.sh degel` | opérateur | 0,4 à 0,6 s | Un objet sauvegardé a disparu : le recréer, ou retirer sa ligne de `wm_migration.droits`, puis relancer. Un verrou tenu, comme au `gel` : rien n'est rouvert, relancer |
 | Retirer `execute` sur ses fonctions que `fonction_ouverte` a nommées et que son navigateur appelait : `degel` vient de le rendre | opérateur | — | Ne pas pointer le domaine avant |
 | `bash migration/cutover.sh jobs` | opérateur | 0,2 à 0,3 s, sans pg_cron | Refus s'il manque un de nos jobs : relancer |
 | Ouvrir `/pulls` avec un compte de fumée : le stock s'affiche, donc `sync_profile_packs` a retrouvé son droit | opérateur | — | Retour après le GO |
@@ -119,7 +119,7 @@ En B, d'abord `export DATABASE_URL="$SOURCE"` : tout se joue sur la **source**, 
 | `bash migration/cutover.sh jobs` : les siens, tels qu'avant le gel | opérateur | — | — |
 | Rouvrir l'ancienne app et les inscriptions ; rallumer son régleur s'il n'est pas dans pg_cron | exploitant | — | — |
 
-**Schéma `wm` supprimé avant `retour`**, par erreur : `retour`, `degel` et `jobs` refusent, car les copies en vente et les mises n'étaient plus que là. Les remettre depuis une sauvegarde, puis `drop table wm_migration.choix`, `retour`, `degel`, `jobs`. En `marquee`, étiquettes, vitrine et avatar des copies en vente ne reviennent pas.
+**Schéma `wm` supprimé avant `retour`**, par erreur, après un rattrapage : les étapes refusent, car les copies en vente et les mises n'étaient plus que là. Les remettre depuis une sauvegarde, en `marquee` avec leurs étiquettes, vitrine et avatar, puis `drop table wm_migration.choix`, `retour`, `degel`, `jobs`.
 
 **Nouvel essai** : après `jobs`, jamais avant, supprimer le schéma `wm` et le retirer des schémas exposés **dans la même transaction** (`drop schema wm cascade` puis `alter role authenticator set pgrst.db_schemas = …`, puis `notify pgrst, 'reload config'`) : un schéma exposé qui n'existe plus met l'API en erreur. Dossier `$OUT` neuf, puis `gel`.
 
@@ -243,7 +243,7 @@ Procédure de l'hébergeur (« Backup and Restore using the CLI », CLI 3.6 ou p
    ```
 
    Trop lent au vrai volume : `pg_dump -Fc` dans un fichier, puis `pg_restore --no-owner -j 8`, non répété avec `-j`.
-4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart.
+4. `bash migration/cutover.sh empreinte restauree` (16 à 17 s), **avant toute écriture** : 0 écart. Si `migrations` répond « référence d'avant ce gel » sur la base neuve, `empreinte avant` manquait à la source : l'y prendre, puis refaire le dump.
 5. `analyze` : un dump n'emporte pas les statistiques.
 6. `MIRROR_URL="$SOURCE" bash migration/cutover.sh inventaire` : 0 écart. Ni l'empreinte ni le verdict ne voient un droit perdu en route.
 7. `bash migration/cutover.sh index` (9 s), puis « Fenêtre ».

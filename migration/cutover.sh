@@ -31,11 +31,11 @@
 #                                           enchères dont la fin n'est pas encore repoussée
 # Ordre : inventaire, controle, index ; gel, corrections, empreinte avant, migrations, rattrapage, verdict. GO : degel, jobs. NO-GO, ou retour
 # après le GO : retour, degel, jobs. Nouvel essai après un retour : schéma wm supprimé une fois « jobs » joué, jamais avant, OUT neuf, puis gel.
-# Schéma wm supprimé trop tôt, après un rattrapage : toute étape refuse, car les copies en vente et les mises n'étaient plus que là. Les reprendre
-# d'une sauvegarde à la forme de FORME et RESERVE, en marquee avec étiquettes, vitrine et avatar, puis drop table wm_migration.choix, retour,
-# degel, jobs.
+# Schéma wm supprimé trop tôt, après un rattrapage : toute étape sauf « gel » refuse, car les copies en vente et les mises n'étaient plus que là.
+# Les reprendre d'une sauvegarde à la forme de FORME et RESERVE, en marquee avec étiquettes, vitrine et avatar, puis drop table
+# wm_migration.choix, retour, degel, jobs.
 # Ses triggers que « controle » dit étrangers (création de ses profils) se retirent entre gel et migrations, à la main, jamais avant le gel. Le
-# trigger seul : sans sa fonction, retour ne peut pas le remettre.
+# trigger seul : sans sa fonction, à recréer d'abord, retour ne peut pas le remettre.
 # Avant « degel », aucune page de notre app n'ouvre une enchère échue : wm.auction_detail la réglerait, maintenance ou non.
 # De « migrations » à la fin du premier « rattrapage », personne ne touche à l'argent ni aux copies : le gel arrête le navigateur, la maintenance
 # de l'ancienne app arrête son serveur, et wm.config.maintenance, à vrai dès que wm existe, arrête le nôtre.
