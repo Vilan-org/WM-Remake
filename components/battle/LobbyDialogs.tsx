@@ -52,9 +52,10 @@ export function QuotaPanel({ quota, id, titleRef, children }: { quota?: Quota; i
       </div>
       {quota && (
         <>
-          {/* Un seul nœud de texte, lu d'un tenant ; le chiffre du jour en grand (::first-letter) tant qu'il n'a qu'un chiffre. */}
-          <p className={`font-[family-name:var(--font-heading)] text-[15px] leading-none font-bold text-[var(--color-foreground)]/70 tabular-nums${quota.used < 10 ? ' first-letter:mr-1 first-letter:text-[40px] first-letter:font-extrabold first-letter:text-[var(--color-foreground)] max-md:first-letter:text-[34px]' : ''}`}>
-            {`${formatInt(quota.used)} / ${formatInt(quota.limit)} défis aujourd'hui`}
+          {/* Le chiffre du jour en grand tant qu'il n'a qu'un chiffre ; un span et non ::first-letter, qui prend aussi le « / » sous Safari. */}
+          <p className="font-[family-name:var(--font-heading)] text-[15px] leading-none font-bold text-[var(--color-foreground)]/70 tabular-nums">
+            <span className={quota.used < 10 ? 'mr-1 text-[40px] font-extrabold text-[var(--color-foreground)] max-md:text-[34px]' : undefined}>{formatInt(quota.used)}</span>
+            {` / ${formatInt(quota.limit)} défis aujourd'hui`}
           </p>
           <div className="stock-segs mt-3" aria-hidden="true">
             {Array.from({ length: quota.limit }, (_, i) => <span key={i} className={i < quota.used ? 'on' : undefined} />)}

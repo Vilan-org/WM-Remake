@@ -8,12 +8,13 @@ import { DataTable } from '@/components/ui/DataTable'
 import { LoadError } from '@/components/ui/LoadError'
 import { Loading } from '@/components/ui/Loading'
 import { Pagination } from '@/components/ui/Pagination'
+import { control } from '@/components/ui/field'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 
 const readable = (d: AuditPage | null): AuditPage | null => (d && Array.isArray(d.actions) && typeof d.hasMore === 'boolean' ? d : null)
 const typeLabel = (t: string) => TARGET_TYPES.find((x) => x[0] === t)?.[1] ?? t
-const FIELD = 'block min-h-11 w-full rounded-xl border border-[var(--color-foreground)]/40 bg-[var(--color-surface-light)] px-3 text-sm'
+const FIELD = `block w-full ${control}`
 
 // /admin/audit : journal des actions du staff, le plus récent d'abord. Filtres cumulés ; la réponse d'une page quittée est jetée (génération).
 export function AuditClient() {

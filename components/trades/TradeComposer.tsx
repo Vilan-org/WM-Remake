@@ -81,6 +81,11 @@ function Quantity({ n, max, off, onSet }: { n: number; max: number; off: boolean
       value={text !== null && clamp(text) === n ? text : n}
       readOnly={off}
       onFocus={(e) => e.target.select()}
+      // Safari efface au relâchement la sélection posée au focus, sauf relâchement empêché ; les clics suivants placent le curseur.
+      onMouseDown={(e) => {
+        const el = e.currentTarget
+        if (document.activeElement !== el) el.addEventListener('mouseup', (up) => up.preventDefault(), { once: true })
+      }}
       onChange={(e) => {
         const digits = e.target.value.replace(/\D/g, '')
         // « 0 » n'est pas gardé : le champ montre l'exemplaire resté choisi (la case de la carte le retire).

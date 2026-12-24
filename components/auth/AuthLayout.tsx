@@ -10,7 +10,7 @@ import { RuleList, type Rule } from '@/components/ui/RuleList'
 export function AuthPage({ children, aside, socle }: { children: ReactNode; aside?: ReactNode; socle?: boolean }) {
   return (
     <main className="flex-1">
-      <div className={`${pubIn} auth-grid grid items-start justify-center gap-12 pt-12 pb-14 max-md:gap-0 max-md:pt-5 max-md:pb-7 ${aside ? 'md:grid-cols-[minmax(0,480px)_minmax(0,480px)]' : 'md:grid-cols-[minmax(0,480px)]'}`}>
+      <div className={`${pubIn} auth-grid grid items-start justify-center gap-12 pt-12 pb-14 max-md:justify-stretch max-md:gap-0 max-md:pt-5 max-md:pb-7 ${aside ? 'md:grid-cols-[minmax(0,480px)_minmax(0,480px)]' : 'md:grid-cols-[minmax(0,480px)]'}`}>
         <div className={`card-frame grid min-w-0 gap-[18px] px-7 pt-[26px] pb-5 max-md:border-0 max-md:bg-transparent max-md:p-0${socle ? ' avec-socle' : ''}`}>
           {children}
         </div>

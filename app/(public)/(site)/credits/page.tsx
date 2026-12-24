@@ -55,7 +55,7 @@ export default function CreditsPage() {
           <ul className="list-disc space-y-1 pl-5">
             <li>{`ATK\u00a0: de ${formatInt(1000)} pour le texte le plus court à ${formatInt(10000)} pour le plus long.`}</li>
             <li>
-              {'Q-Score, sur 100\u00a0: 45 % pour le rang de la longueur du texte, 35 % pour celui des liens entrants et 20 % pour le label « Article de qualité » (20 points) ou « Bon article » (12 points).'}
+              {'Q-Score, sur 100\u00a0: 45 % pour le rang de la longueur du texte, 35 % pour celui des liens entrants et 20 % pour le label «\u00a0Article de qualité\u00a0» (20 points) ou «\u00a0Bon article\u00a0» (12 points).'}
             </li>
             <li>{`DEF\u00a0: de ${formatInt(1000)} pour le Q-Score le plus bas à ${formatInt(10000)} pour le plus haut.`}</li>
           </ul>

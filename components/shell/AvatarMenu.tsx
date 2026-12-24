@@ -114,7 +114,7 @@ function Sheet({ onClosed, onShop, out }: { onClosed: () => void; onShop: () => 
       onKeyDown={trapTab}
       // L'événement close part après coup (tâche) : le focus et la boutique attendent qu'il arrive.
       onClose={onClosed}
-      className="mx-0 mt-auto mb-0 flex max-h-[88dvh] w-full max-w-full flex-col rounded-t-[22px] border-t border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-foreground)] backdrop:bg-black/70 backdrop:backdrop-blur-sm motion-safe:animate-fade-in-up"
+      className="mx-0 mt-auto mb-0 flex max-h-[88dvh] w-full max-w-full flex-col rounded-t-[22px] border-t border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-foreground)] backdrop:bg-[rgb(0_0_0/0.7)] backdrop:backdrop-blur-[8px] motion-safe:animate-fade-in-up"
     >
       <div className="sheet-grip" aria-hidden="true" />
       <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] pt-1.5 pr-2 pb-2.5 pl-[18px]">

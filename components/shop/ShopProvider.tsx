@@ -84,8 +84,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     if (open || !bare.current) return
     const active = document.activeElement
     if (active && active !== document.body) { bare.current = false; return }
-    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : le visible à cette largeur (checkVisibility, Baseline : partout depuis 2024-03, largement disponible depuis 2026-09).
-    const target = [...document.querySelectorAll<HTMLElement>('button[title="Ouvrir la boutique"]')].find((b) => b.checkVisibility())
+    // Deux soldes (en-tête du téléphone, pied de la barre latérale) : celui qui a une boîte à cette largeur (checkVisibility manque sous Safari < 17.4).
+    const target = [...document.querySelectorAll<HTMLElement>('button[title="Ouvrir la boutique"]')].find((b) => b.getClientRects().length > 0)
     if (target) { target.focus(); bare.current = false }
   }, [open, state, failed])
   const quiet = useCallback(() => void read(), [read])

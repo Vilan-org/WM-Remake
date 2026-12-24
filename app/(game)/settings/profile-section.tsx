@@ -251,7 +251,7 @@ function UsernameForm({ current, onSaved }: { current: string; onSaved: (usernam
         }}
         onBlur={onBlur}
       />
-      <p id="settings-username-hint" className={fieldHint}>{'3 à 24 caractères\u00a0: lettres, chiffres, « _ », « . » ou « - ». Un changement tous les 30 jours.'}</p>
+      <p id="settings-username-hint" className={fieldHint}>{'3 à 24 caractères\u00a0: lettres, chiffres, «\u00a0_\u00a0», «\u00a0.\u00a0» ou «\u00a0-\u00a0». Un changement tous les 30 jours.'}</p>
       {/* disabled jusqu'à l'hydratation seulement (aucun focus possible avant) ; ensuite aria-disabled et la garde de submit. */}
       <button type="submit" disabled={!hydrated} aria-disabled={off} className={save}>Enregistrer le pseudo</button>
       <p role="status" className={ok}>{done}</p>

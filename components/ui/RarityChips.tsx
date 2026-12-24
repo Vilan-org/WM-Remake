@@ -14,6 +14,7 @@ export function RarityChips({ value, onChange }: Props) {
           <button
             key={r.code}
             type="button"
+            tabIndex={0} // Safari le focalise alors au clic (Pagination)
             aria-pressed={on}
             title={r.label}
             onClick={() => onChange(on ? value.filter((c) => c !== r.code) : [...value, r.code])}
