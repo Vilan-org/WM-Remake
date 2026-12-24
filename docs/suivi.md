@@ -102,7 +102,7 @@ La section M6 est soldée pour la modération, l'audit, le retrait de cartes, l'
 
 ## Réglés au M7
 
-**État : code sur la branche, rien de déployé.** Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md` ; décisions et défauts appliqués : « Décisions du plan M7 » de `docs/decisions-graphify.md`. Les S:n sont les lignes de `git show 9a4d676:docs/suivi.md`.
+**État : publié sur la démo le 2026-12-24** (`deploy-m7.sql`, fusion 5b13720). Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md` ; décisions et défauts appliqués : « Décisions du plan M7 » de `docs/decisions-graphify.md`. Les S:n sont les lignes de `git show 9a4d676:docs/suivi.md`.
 
 - **Base** (`2540`, Task 2) : pastille « Mes enchères n » limitée aux enchères en cours (S:172, S:250) ; débit par joueur sur Checkout et le Portail (S:169, S:256) ; une invitation de guilde répétée dans l'heure par le même membre ne notifie plus (S:169) ; `quest_money` en une jointure, 1,2 à 1,8 s pour 540 000 objectifs au lieu de 3,5 à 4,4 s (S:210, S:550) ; `trade_money` voit une ligne d'un échange non accepté (S:584).
 - **App** (Task 3) : le lien « Mot de passe oublié ? » s'ouvre dans un autre navigateur ; un abonnement push lié à une ancienne clé VAPID se lit « Désactivées », et « Activer » suffit (S:307, S:543) ; focus après « Changer d'adresse » et repère « Nouveau message » (S:560 à S:562).
