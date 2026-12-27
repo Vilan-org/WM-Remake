@@ -1,15 +1,21 @@
 name: Santé de la démo
 
-# Chaque matin : /api/health de la démo (route publique, exemptée de la porte), puis le règlement par pg_cron : dernier run réussi de
-# wm-settle il y a 60 s au plus, aucune enchère échue en souffrance (M3-21, P13) ; puis le retard du push : plus vieille ligne de l'outbox
-# de 120 s au plus (push_lag_s, M4b-18 : nul sur une outbox vide, 86400 sur une lecture en erreur).
+# Chaque matin, une requête à la fois : /api/health de la démo (route publique, exemptée de la porte), c'est-à-dire le règlement par
+# pg_cron (dernier run réussi de wm-settle il y a 60 s au plus, aucune enchère échue en souffrance, M3-21, P13) et le retard du push
+# (plus vieille ligne de l'outbox de 120 s au plus : push_lag_s, M4b-18, nul sur une outbox vide, 86400 sur une lecture en erreur) ;
+# puis la porte et le noindex vus de l'extérieur ; puis wm.check_invariants() (argent et copies).
 # Effet voulu : la requête garde le projet Supabase Free éveillé (C25).
 on:
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash # -eo pipefail
+
 permissions:
+  contents: read
   issues: write
 
 jobs:
@@ -18,20 +24,54 @@ jobs:
     timeout-minutes: 5
     env:
       DEMO_URL: https://wmr-ivm.vercel.app
+    # Chaque contrôle tourne même si un autre a échoué ; l'issue les nomme par leur id. Journaux et issue sont publics.
     steps:
-      - shell: bash
+      - uses: actions/checkout@v7 # en premier : il vide le dossier, health.json compris
+        with:
+          persist-credentials: false
+      - id: sante
         run: |
           curl -fsS --max-time 30 "$DEMO_URL/api/health" > health.json
           jq -e '.settle_lag_s != null and .settle_lag_s <= 60 and .overdue_s == null and (.push_lag_s // 0) <= 120' health.json
+      - id: porte_et_noindex
+        if: ${{ !cancelled() }}
+        run: |
+          r="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url} %header{x-robots-tag}' "$DEMO_URL/")"
+          echo "$r"
+          [[ $r == "307 $DEMO_URL/gate"*noindex* ]]
+      # Le corps aussi : sans la porte, un visiteur sans compte reçoit déjà un 401, avec un autre message.
+      - id: porte_api
+        if: ${{ !cancelled() }}
+        run: |
+          r="$(curl -sS --max-time 30 -w ' %{http_code}' "$DEMO_URL/api/cards")"
+          echo "$r"
+          [[ $r == *'Accès réservé'*' 401' ]]
+      # Ligne entière (-x) : sans la porte, robots.txt porte `Disallow: /api/`.
+      - id: robots_txt
+        if: ${{ !cancelled() }}
+        run: |
+          r="$(curl -fsS --max-time 30 "$DEMO_URL/robots.txt")"
+          echo "$r"
+          grep -qx 'Disallow: /' <<< "$r"
+      # Seuls les noms des contrôles sont montrés : les lignes portent des identifiants de joueurs.
+      # shortcut: par l'API, dont le délai est de 8 s (97 ms sur la démo, 7,5 s à 2,6 M de cartes) ; à ce volume, un job en base.
+      - id: invariants
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: https://iggurckxmoagsajzrnwd.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          r="$(curl -fsS --max-time 30 -H "apikey: $SUPABASE_SECRET_KEY" -H 'Content-Profile: wm' --json '{}' "$SUPABASE_URL/rest/v1/rpc/check_invariants" | jq -c 'map(.check) | unique')"
+          echo "$r"
+          [[ $r == '[]' ]]
       - if: failure()
-        shell: bash # -eo pipefail : un `gh issue list` en échec fait échouer l'étape au lieu de créer un doublon
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STEPS: ${{ toJSON(steps) }}
         run: |
-          title='Santé de la démo en échec'
-          body="\`GET $DEMO_URL/api/health\` a échoué, ou le règlement ou le push est en retard : $RUN_URL"
+          failed="$(jq -r '[to_entries[] | select(.value.outcome == "failure") | "`\(.key)`"] | join(", ")' <<< "$STEPS")"
+          body="Contrôles en échec : $failed. Détail : $RUN_URL"
           if [[ -s health.json ]]; then body+=$'\n\n```json\n'"$(cat health.json)"$'\n```'; fi
-          n="$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")"
-          if [[ -n "$n" ]]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+          scripts/alert-issue.sh 'Santé de la démo en échec' "$body"
