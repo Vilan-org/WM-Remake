@@ -256,6 +256,30 @@ test('recherche sur deux pages : « Précédent » garde le focus pendant la rel
   await expect(prev).toBeFocused()
 })
 
+test('« Suivant » au clavier : chaque appui tourne une page ; Entrée tenue, dix pages par seconde au plus (limite des lectures, M8)', async ({ page, login }) => {
+  await login()
+  await page.goto('/global-collection')
+  await expect(cards(page)).toHaveCount(50)
+  const next = page.getByRole('button', { name: 'Suivant' })
+  for (let i = 0; i < 3; i++) await next.press('Enter')
+  await expect(page.getByText('Page 4 / 40', { exact: true })).toBeVisible()
+
+  let asked = 0
+  page.on('request', (r) => { if (isCardsApi(r.url())) asked++ })
+  const t0 = Date.now()
+  // Le navigateur répète une touche tenue une trentaine de fois par seconde.
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.down('Enter')
+    await page.waitForTimeout(33)
+  }
+  await page.keyboard.up('Enter')
+  const ms = Date.now() - t0
+  expect(asked).toBeGreaterThan(3)
+  expect(asked).toBeLessThanOrEqual(2 + ms / 100)
+  await expect(page.getByText(`Page ${4 + asked} / 40`, { exact: true })).toBeVisible()
+  await expect(next).toBeFocused()
+})
+
 test('erreur de chargement : message, « Réessayer », focus jamais sur body', async ({ page, login }) => {
   await login()
   let fail = 1

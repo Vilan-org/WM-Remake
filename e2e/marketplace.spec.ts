@@ -177,6 +177,33 @@ test('relecture de « Parcourir » : la tuile focalisée est réglée, puis « C
   await expect(tile(page, ids[0]).locator('a')).toBeFocused()
 })
 
+test('trois pages chargées : relues ensemble au retour sur l\'onglet, puis plus rien pendant 2 s (limite des lectures, M8) ; ensuite la liste se remet à jour', async ({ page, login }) => {
+  trash.uids.push((await login()).uid)
+  const t = title()
+  const { ids } = listAuctions(101, t)
+  await search(page, t)
+  await expect(tiles(page)).toHaveCount(50)
+  const more = page.getByRole('button', { name: 'Charger la suite' })
+  for (const n of [100, 101]) {
+    await more.click()
+    await expect(tiles(page)).toHaveCount(n)
+  }
+  let read = 0
+  page.on('requestfinished', (r) => { if (new URL(r.url()).searchParams.get('q') === t) read++ })
+  await comeBack(page)
+  await expect.poll(() => read).toBe(3)
+  for (let i = 0; i < 3; i++) {
+    await rendered(page)
+    await comeBack(page)
+  }
+  await rendered(page)
+  expect(read).toBe(3)
+
+  settle(ids[100])
+  await rereadUntil(page, () => tile(page, ids[100]).count(), 0)
+  await expect(tiles(page)).toHaveCount(100)
+})
+
 test('relecture de « Parcourir » : la seule tuile, focalisée, est réglée → l\'état vide prend le focus', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   const t = title()
