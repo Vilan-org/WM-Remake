@@ -199,10 +199,11 @@ select a.id, bench.uid(a.seller), a.card_id, bench.id('sequestre' || a.n), a.rar
   case when not a.active then a.created + interval '6 hours 5 seconds' end, case when not a.active then bench.uid(b.bidder) end
 from enchere a join public.cards c on c.id = a.card_id left join mise b on b.auction_id = a.id and b.j = b.n_bids;
 insert into public.auction_bids (id, auction_id, bidder_id, amount, placed_at) select id, auction_id, bench.uid(bidder), amount, at from mise order by at;
+-- Jamais l'alias k : to_jsonb(k) prendrait la colonne k d'enchere, un numéro, et aucune enchère ne pourrait finir ni être retirée.
 insert into wm.auction_escrow (auction_id, user_card, duration_minutes)
-select a.id, to_jsonb(k), 1440 from enchere a
+select a.id, to_jsonb(copie), 1440 from enchere a
 cross join lateral (select bench.id('sequestre' || a.n) id, bench.uid(a.seller) user_id, a.card_id, 1 count, false starred, false is_shiny, a.title snapshot_title,
-  a.rarity snapshot_rarity, a.category snapshot_category, a.atk snapshot_atk, a.def snapshot_def, a.created obtained_at) k where a.active;
+  a.rarity snapshot_rarity, a.category snapshot_category, a.atk snapshot_atk, a.def snapshot_def, a.created obtained_at) copie where a.active;
 
 -- Amis : 5 par joueur en moyenne, plus d'un millier pour le joueur 1 ; une demande sur dix attend. Échanges, batailles et messages se font
 -- entre amis (table ami, les paires acceptées), comme l'application l'exige : un tir peut les accepter ou les poursuivre.
