@@ -1,18 +1,8 @@
 -- Données des benchs du marché (load/bench/run.sh, P14), sur la base du banc seulement : le schéma bench n'est créé par aucune migration.
--- Lancé à la main ailleurs (la démo), il s'arrête avant toute écriture : les mises à jour de wm.config y seraient validées.
+-- Marché ouvert et garde de la base : reglages.sql.
 \set ON_ERROR_STOP on
-do $$ begin
-  if current_database() <> 'wm_test' then
-    raise exception 'setup.sql : base wm_test du banc seulement, pas %', current_database();
-  end if;
-end $$;
+\ir ../reglages.sql
 create schema bench;
-
--- Marché ouvert : ni rafale ni limite d'enchères. Minimum suivant = mise + 1 : au ratio 1,1, l'enchère disputée dépasserait le solde de 10⁹
--- après environ 190 mises, et le bench ne mesurerait plus que des refus insufficient_balance.
-update wm.config set value = '{"count": 1000000, "window_s": 60}' where key in ('market_bid_burst', 'market_list_burst');
-update wm.config set value = '{"free": 100000, "pro": 100000}' where key = 'max_concurrent_auctions';
-update wm.config set value = '{"ratio": 1}' where key = 'bid_increment';
 
 -- Joueur vérifié pour 24 h, le temps de tout le run (human_check_ttl_h n'en donne que 12).
 create or replace function bench.player(p_name text, p_balance int) returns uuid language plpgsql as $$
