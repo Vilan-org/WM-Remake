@@ -1,5 +1,5 @@
 -- Limites du jeu ouvertes pour les tirs (load/seed.sql, load/bench/setup.sql), sur la base du banc seulement : lancé ailleurs (la démo),
--- il s'arrête avant toute écriture, et avec lui le fichier qui l'inclut.
+-- il s'arrête avant toute écriture, et avec lui le fichier qui l'inclut s'il a posé ON_ERROR_STOP avant l'inclusion.
 \set ON_ERROR_STOP on
 do $$ begin
   if current_database() <> 'wm_test' then

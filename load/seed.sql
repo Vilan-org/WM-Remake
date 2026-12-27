@@ -6,7 +6,7 @@
 -- Déterministe (hachage du numéro de ligne), aux ids des cartes et des copies et aux dates près, comptées depuis maintenant.
 -- Triggers et clés étrangères sautés pendant le chargement (session_replication_role) : les tables dérivées sont recalculées ici, et
 -- wm.check_invariants() clôt le fichier.
--- Avant l'inclusion : sans lui, un reglages.sql introuvable laisserait passer le TRUNCATE sur n'importe quelle base.
+-- Avant l'inclusion : sans lui, un reglages.sql introuvable, ou refusé par sa garde, laisserait passer le TRUNCATE sur n'importe quelle base.
 \set ON_ERROR_STOP on
 \ir reglages.sql
 \if :{?cards}
@@ -246,7 +246,9 @@ select case when n % 2 = 0 then a else b end, case when n % 2 = 0 then b else a 
 from generate_series(1, :messages) n join ami on k = 1 + bench.h(n / 12, 102, :n_ami);
 insert into public.notifications (user_id, type, data, read, created_at)
 select bench.uid(1 + floor(:players * bench.u(i, 110) ^ 2)::int), 'wishlist_listed',
-  jsonb_build_object('auction_id', e.id, 'card_id', e.card_id, 'title', e.title, 'amount', e.base), bench.u(i, 111) < 0.7, now() - interval '30 days' * bench.u(i, 112)
+  -- Forme de wm.notification_data (2490) : sans rarity, wm.notifications_list ne lirait pas la carte.
+  jsonb_build_object('auction_id', e.id, 'card_id', e.card_id, 'card_title', e.title, 'wikipedia_title', e.title, 'rarity', e.rarity,
+    'amount', e.base, 'end_at', e.created + interval '24 hours'), bench.u(i, 111) < 0.7, now() - interval '30 days' * bench.u(i, 112)
 from generate_series(1, :messages) i join enchere e on e.n = 1 + bench.h(i, 113, :settled + :active);
 
 -- Guildes : trois joueurs sur cinq, tailles inégales, sous le plafond de 200 ; points de chaque semaine comptés comme wm.guild_score_add
