@@ -4,6 +4,7 @@
 
 ## Où on en est (2026-12-24)
 
+- **Correctifs Safari et mot-marque, publiés sur la démo** (2026-12-24) : fusion 4114834 dans `develop`, sans migration ; passe WebKit de tous les écrans dans `docs/verifications.md` (« M7 — livraison »), deux points à décider dans `docs/suivi.md` (session après 7 jours, notifications sur iPhone). Reste le coup d'œil de l'utilisateur sur un vrai Safari (Mac et iPhone) : listes, remplissage automatique, retournement d'une carte, halo du paquet, zoom des champs.
 - **M7, kit de migration et parité, publié sur la démo** (2026-12-24) : `deploy-m7.sql` lancé par l'utilisateur, fusion 5b13720 dans `develop`, contrôles dans `docs/verifications.md` (« M7 — livraison »). Plan `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, Tasks 1 à 14 relues une à une, revue finale et sa vague de correction. Les neuf décisions du plan sont prises avec leurs défauts. Restent les étapes humaines 24 (gabarit `recovery.html`) et 25 (fumée).
   - Livré :
     - une migration, `2540` (débit par joueur sur Checkout et le Portail, compteur « Mes enchères », invitations de guilde répétées, `check_invariants`), sans table, ni colonne, ni job neufs ;

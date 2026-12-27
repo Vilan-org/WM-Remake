@@ -46,7 +46,7 @@ export function createClient(o: {
   }
 
   async function attempt(url: string): Promise<unknown> {
-    let retries = 0 // échecs passagers (réseau, délai, corps coupé, 5xx sans Retry-After) : comptés dans maxRetries
+    let retries = 0 // échecs passagers (réseau, délai, corps coupé, 5xx sans Retry-After, panne interne) : comptés dans maxRetries
     let throttles = 0
     const left = { throttle: BUDGET_MS, maxlag: BUDGET_MS }
 
@@ -98,6 +98,11 @@ export function createClient(o: {
       const error = body?.error
       if (error?.code === 'maxlag') {
         await serverWait('maxlag', Math.max(ra ?? 0, 5000), `Wikimedia : maxlag persistant sur ${url}`)
+        continue
+      }
+      // Panne interne de MediaWiki, rendue en HTTP 200 : passagère, comme un 5xx (run 41640410792).
+      if (error?.code?.startsWith('internal_api_error')) {
+        await transient(error.code)
         continue
       }
       if (error) throw new Error(`Wikimedia : ${error.code ?? error.info ?? 'erreur inconnue'} sur ${url}`)

@@ -5,6 +5,7 @@ name: Catalogue
 # Modes `sample` et `full` : dumps → vues → échantillon → texte Cirrus (une part par job), Wikidata et Commons
 # (reprenables par le cache) → compute, en artefact `catalog-out` (cards.csv, media.csv, counts.json).
 # Mensuel (P12) depuis le premier chargement réussi (run 39615766155) : échantillon Free, taux lu dans wm.config.
+# Un passage mensuel qui n'aboutit pas ouvre une issue (job alert).
 on:
   schedule:
     - cron: '41 5 3 * *' # le 3 à 05:41 UTC, après les dumps du 1er
@@ -30,7 +31,7 @@ on:
         options: [cirrus, extracts]
         default: cirrus
       load:
-        description: Charger le résultat dans la base
+        description: Charger le résultat dans la base (jamais en mode full)
         type: boolean
         default: true
       artifacts_run_id:
@@ -477,9 +478,10 @@ jobs:
 
   # Chargement (M2-9, M2-17) puis revalidation du cache du catalogue (M2-15). Jamais deux chargements à la fois : le groupe
   # `catalog` du workflow fait attendre tout autre run (un run en attente remplacé par un plus récent est annulé, pas lancé).
+  # shortcut: `full` n'est jamais chargé (3,4 Go pour le disque de 2 Go de la démo), à lever quand la cible aura la place.
   load:
     needs: compute
-    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && (inputs.load || github.event_name == 'schedule') && (needs.compute.result == 'success' || inputs.artifacts_run_id != '') }}
+    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.mode != 'full' && (inputs.load || github.event_name == 'schedule') && (needs.compute.result == 'success' || inputs.artifacts_run_id != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -533,3 +535,24 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -fsS --retry 3 --retry-all-errors --retry-delay 10 -X POST -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/cron/revalidate"
+
+  # Le passage de novembre a échoué sans que personne le sache (run 41640410792). `load` non réussi couvre l'échec de tout job
+  # amont, et ce que failure() ne voit pas : un job coupé par timeout-minutes, ou Wikidata ou Commons inachevé (code 3, run vert).
+  alert:
+    needs: load
+    if: ${{ always() && github.event_name == 'schedule' && needs.load.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          scripts/alert-issue.sh 'Passage mensuel du catalogue non abouti' "Le passage planifié du catalogue n'a pas abouti : $RUN_URL"
