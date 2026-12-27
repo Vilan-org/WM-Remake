@@ -168,6 +168,20 @@ export async function rewriteJson<T>(page: Page | BrowserContext, url: string, e
 export const rewriteShop = (page: Page, edit: (body: { rules: Record<string, unknown>; me: Record<string, unknown>; maintenance: boolean }) => void) =>
   rewriteJson(page, '**/api/shop*', edit)
 
+// GET /api/admin/health : le banc n'a pas pg_cron, et un écart d'invariant posé en base serait vu des autres workers. Une tâche dans chaque état,
+// un règlement fini après le début de la lecture (retard négatif), un catalogue de 23 jours et deux écarts.
+export const rewriteHealth = (page: Page): Promise<void> => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const job = (name: string, last_status: string | null, last_at: string | null, active = true) => ({ name, active, last_at, last_status })
+  return rewriteJson<object>(page, '**/api/admin/health', (h) => Object.assign(h, {
+    settle_lag_s: -11, catalog_at: ago(23 * 24 * 60),
+    jobs: [job('wm-battle-expire', 'failed', ago(7.5)), job('wm-purge', 'succeeded', ago(150), false), job('wm-push-wake', 'running', ago(0)),
+      job('wm-settle', 'succeeded', ago(5.5)), job('wm-wishlist-alerts', null, null)],
+    invariants: [{ check: 'ledger_balance', user_id: '3f2b8c1e-5d47-4a90-9c36-0b1e7a2d4f58', balance: 4, ledger_sum: 5, discard_wb: 0 },
+      { check: 'reservation', auction_id: '9d0c6a72-18e4-4b5f-8a3d-6c2f1e0b7a94', current_bid: 120, unrefunded: [120, 90] }],
+  }))
+}
+
 // Laisse la page traiter une réponse déjà reçue (promesse, rendu React, image suivante) avant de vérifier qu'elle n'a rien changé.
 export const settle = (page: Page): Promise<unknown> => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))))
 
