@@ -570,3 +570,30 @@ Rien n'a été demandé au site d'origine. Le comparateur (`npm run parity`) et 
 | Démo, correctifs Safari en ligne | fusion 4114834 dans `develop` (arbre identique à la branche, aucune migration) ; Vercel, `health.yml` (51643719323), feuilles de style servies par `/gate` | « Deployment has completed » ; santé verte ; règles neuves présentes dans les styles servis | 2026-12-24 |
 | CI après la publication | `develop` 4114834 (51643556206) : 1 échec sur 898, « stock vidé ailleurs » (`e2e/pulls.spec.ts`), où le test vidait la base avant la lecture de `/api/shop` qui nourrit la pastille du menu ; ordre inversé dans 3843014, prouvé en retardant cette lecture | Branche `3843014` (51649555618) verte : 518 cas de contrat, 898 E2E ; 677 E2E rejoués avec `/api/shop` retardé de 900 ms, sans autre échec. Tests seuls : correction pas encore dans `develop` | 2026-12-24 |
 | Non vérifié sur un vrai Safari | lu dans le code de WebKit ou simulé | Hauteur des listes sur Mac, remplissage automatique, focus au clic, zoom des champs et son sur iPhone, retournement d'une carte | 2026-12-24 |
+
+## M8 — charge et démo
+
+Mesures au banc : PG16 local, 4 cœurs partagés, `fsync` activé sauf mention ; indicatives.
+
+| Élément | Méthode | Résultat | Date |
+|---|---|---|---|
+| Panne du passage de novembre | run 41640410792 ; source `ApiMain.php` de MediaWiki | `internal_api_error_*` arrive en HTTP 200 ; reprise comme un 5xx depuis `a2deeb1` | 2026-12-27 |
+| Conditions de `catalog.yml` | moteur officiel `@actions/expressions`, `inputs` vides et saisis | un passage planifié charge toujours ; `full` ne charge jamais ; `alert` part si `load` échoue, est coupé ou sauté | 2026-12-27 |
+| `/api/cards` et `/robots.txt` sans la porte | banc, serveur sans porte | 401 « Session expirée » et `Disallow: /api/` : un contrôle sur le seul 401 ou sur le seul texte `Disallow: /` ne prouve pas la porte | 2026-12-27 |
+| Porte et noindex vus de l'extérieur | `curl`, une requête à la fois, étapes de `health.yml` telles quelles | `/` 307 vers `/gate` avec `noindex` ; `/api/cards` 401 « Accès réservé » ; `Disallow: /` | 2026-12-27 |
+| `check_invariants` par l'API | banc : saine, puis une ligne fausse | `[]`, puis `["ledger_balance","market_money"]` ; clé publique refusée | 2026-12-27 |
+| `health.yml` et ses cinq contrôles, sur la vraie démo | lancé à la main sur `7ba29b1` (52180602240) | Vert : santé, 307 vers `/gate` avec `noindex`, 401 « Accès réservé », `Disallow: /`, invariants `[]` lus avec le secret du dépôt | 2026-12-27 |
+| Lectures à grande échelle (`2550`), banc | PG16 local, `fsync` activé, 2 607 032 cartes, 6 M de copies, baleine à 100 000 ; pgbench, un client, machine partagée ; chiffres indicatifs | p95 avant → après : « Pas encore à moi » 1 951 → 217 ms (joueur : 1 216 → 5) ; « commune » 1 438 → 122 ; préfixe « sa » 962 → 7 ; progrès des succès d'une baleine 812 → 64 ; collection par nom 357 → 222. Machine chargée, la recherche d'une baleine dans sa collection monte à 329 | 2026-12-27 |
+| Recherche du catalogue, 300 mots | tirés de `pg_stats.histogram_bounds`, ancien et nouveau code à la suite | p50 9 ms, p95 73, max 196 ; après trois autres `analyze`, max 233, 127 et 199 ; aucune réponse différente | 2026-12-27 |
+| Rang du lecteur | 200 joueurs × 6 tableaux, `steps` et `leaderboard_value` contre l'ancien classement | 0 écart ; valeur en 1,2 ms au plus (p95), au lieu de 22 à 729 | 2026-12-27 |
+| File du quiz | un passage de `quiz_next(500)`, ancien puis nouveau | 56 → 5,6 s ; file de 2,35 M → 20 000 ; même lot | 2026-12-27 |
+| Grande liste de souhaits | PG16 local, 2 467 512 cartes au pool, 9 passages par liste, ancien et nouveau code à la suite | 3 000 souhaits communs en fin de catalogue : 14 ms (p50), comme avant 2550 ; 20 000 : 203. 2 448 lectures comparées, aucune réponse différente | 2026-12-27 |
+| `2550` sous PostgreSQL 17 | cluster jetable 17.12 | 57 fichiers de `test:db` verts ; `23`, `47` et `55` rejoués sur l'état final | 2026-12-27 |
+| Restent au-dessus de 250 ms (p95) | mêmes mesures | « Pas encore à moi » page 1 000 : 583 ms ; classement collection (en cache 60 s) : 1,1 s la semaine, 0,6 s toujours ; pages profondes d'un mot très courant (« commune » page 100 : 0,7 s) | 2026-12-27 |
+| Banc sans coût de jetons | `/api/health`, un processus, 20 clients, 30 s, avant et après `7276be7` | 212 puis 785 req/s ; p95 179,7 puis 37,1 ms ; à 300 req/s demandées, p95 1 298,1 puis 2,8 ms | 2026-12-27 |
+| Contrat et E2E avec le nouveau banc | suites complètes, bac à sable | 518 cas de contrat, 898 E2E, sans échec | 2026-12-27 |
+| Jeu de charge, volumes de D §9.7 | `load/seed.sql` sur PG16 local, machine partagée | 8 min 46 s avec `fsync`, 6 min 42 s sans ; base d'environ 8,4 Gio (`pg_database_size`), 2 607 032 cartes, invariants `[]` | 2026-12-27 |
+| Jeu de charge réduit | `players=30000 copies=1200000 cards=260000` | 1 min 9 s, 1,5 Go, 250 440 cartes, invariants `[]` | 2026-12-27 |
+| Routes des scénarios sur le jeu de charge | 880 appels HTTP (`next`, passerelle, PostgREST), 3 000 joueurs, avant et après `d287eff` | 785 refus 400 « UUID invalide », puis 0 | 2026-12-27 |
+| Fin des enchères du jeu de charge | 1 200 appels HTTP, 3 000 joueurs, avant et après `6a1f83d` ; puis les 45 000 enchères en cours réglées par lot au volume par défaut | 169 réponses 500, puis 0 ; 45 000 réglées sur 45 000, chaque copie chez le bon joueur | 2026-12-27 |
+| Jeu de démo | `supabase/tests/56_demo.test.sh`, PG16 et 17.12, 20 mutations ; vrai pg_cron aux revues | Semaine simulée de 1 008 passages : au moins 20 ventes à chaque passage, 0 erreur ; 25 s de mises de 6 clients, 0 interblocage ; aucun vrai joueur surenchéri ; retrait sans perte de carte, de solde ni de message ; invariants `[]`. Durée du premier passage sur la base hébergée : à constater | 2026-12-27 |
