@@ -4,6 +4,8 @@
 -- Regarder : select * from wm_demo.runs order by id desc limit 5; Suspendre pendant une présentation : select cron.alter_job((select jobid
 -- from cron.job where jobname = 'wm-demo'), active := false); Reprendre, ce que recoller ce fichier ne fait pas : select cron.alter_job((select
 -- jobid from cron.job where jobname = 'wm-demo'), active := true); Tout retirer : demo/retrait.sql.
+-- Pendant une présentation, ne pas renommer un compte du jeu ni lui créer une guilde : pseudo, bio, visibilité et guilde neuve restent. Pour
+-- réparer : demo/retrait.sql, puis ce fichier, qui rend la nouvelle adresse.
 -- Règle : rien ne touche un compte absent de wm_demo.players, et tout passe par les fonctions wm.* du jeu. Compatible pg-safeupdate.
 
 create schema if not exists wm_demo;
@@ -169,7 +171,8 @@ begin
   return false;
 end $$;
 
--- Chat de guilde : la conversation d'abord, puis une réplique par jour, pour qu'il ne vieillisse pas ; muet dès qu'un vrai joueur est membre.
+-- Chat de guilde : la conversation d'abord, puis une réplique par jour, pour qu'il ne vieillisse pas ; muet dès qu'un vrai joueur est membre, ou
+-- quand un compte y est seul.
 -- Premier nombre : rang du membre dans sa guilde ; s'il ne peut pas parler, le suivant dit la réplique, sinon la conversation s'arrêterait là.
 create or replace function wm_demo.guild_chat() returns boolean language plpgsql set search_path = '' as $$
 declare
@@ -189,7 +192,7 @@ declare
   r record;
 begin
   select a.user_id, l ->> 1 line into r
-  from (select m.guild_id, (min(d.ord) - 1) / 6 j from public.guild_members m join wm_demo.players d on d.user_id = m.user_id group by 1) g
+  from (select m.guild_id from public.guild_members m join wm_demo.players d on d.user_id = m.user_id group by 1 having count(*) > 1) g
   cross join lateral (select count(*)::int n, max(created_at) last from public.guild_chat_messages c where c.guild_id = g.guild_id) c
   cross join lateral (select v_lines -> (c.n % jsonb_array_length(v_lines)) l) x
   cross join lateral (select a.user_id from wm_demo.actors a join public.guild_members m on m.user_id = a.user_id and m.guild_id = g.guild_id
@@ -313,7 +316,7 @@ begin
   select d.user_id me, a.user_id peer, a.ord into r from wm_demo.actors a join wm_demo.players d on d.ord = 1
   where a.ord between 2 and 9 and (a.ord % 2 = 0 or exists (select from wm_demo.actors where ord = 1)) and wm.are_friends(a.user_id, d.user_id)
     and not exists (select from public.trades t where (t.initiator_id, t.recipient_id) in ((a.user_id, d.user_id), (d.user_id, a.user_id))
-      and case when a.ord <= 5 then t.status = 'pending' and t.expires_at > now() else t.status in ('accepted', 'declined') end)
+      and (t.status = 'pending' and t.expires_at > now() or a.ord > 5 and t.status in ('accepted', 'declined')))
   order by a.ord desc limit 1;
   if not found then
     return false;
@@ -409,27 +412,30 @@ end $$;
 
 -- Batailles, un coup par appel. Le compte présenté : six terminées, puis une en cours, qui attend ses réponses au troisième tour, et un défi
 -- reçu ; après 23 h sans coup elle se finit seule, et le défi reçu, valable 24 h, prend sa place. Les autres : de plus en plus de batailles au
--- fil de la semaine, pour les classements.
+-- fil de la semaine, pour les classements. Un défi entre comptes qui ne sont plus amis est refusé : accepté, il arrêterait l'étape à chaque
+-- passage jusqu'à son échéance.
 create or replace function wm_demo.battle() returns boolean language plpgsql set search_path = '' as $$
 declare
   r record;
   v_me uuid := (select user_id from wm_demo.players where ord = 1);
   v_done int := (select count(*) from public.battles where status = 'completed' and v_me in (challenger_id, opponent_id));
 begin
-  select b.id, b.status, b.game_state g, m.id mover into r from public.battles b
+  select b.id, b.status, b.game_state g, m.id mover, friends into r from public.battles b
   join wm_demo.players x on x.user_id = b.challenger_id join wm_demo.players y on y.user_id = b.opponent_id
   cross join lateral (select case when b.status = 'pending' then b.opponent_id
     when b.status = 'deck_selection' then case when b.game_state -> 'players' ? b.challenger_id::text then b.opponent_id else b.challenger_id end
     else coalesce(b.game_state #>> '{pendingAttack,defenderId}', b.game_state ->> 'currentTurnUserId')::uuid end id) m
+  cross join wm.are_friends(b.challenger_id, b.opponent_id) friends
   join wm_demo.actors a on a.user_id = m.id
   where b.status in ('pending', 'deck_selection', 'active') and wm.battle_read_status(b) <> 'cancelled' and (a.ord > 1 or case
-    when b.status = 'pending' then not exists (select from public.battles o where o.status in ('deck_selection', 'active') and v_me in (o.challenger_id, o.opponent_id))
+    when b.status = 'pending' then not friends or not exists (select from public.battles o where o.status in ('deck_selection', 'active')
+      and v_me in (o.challenger_id, o.opponent_id))
     else v_done < 6 or coalesce((b.game_state ->> 'turnNumber')::int, 1) <> 3 or b.updated_at < now() - interval '23 hours'
       or (select count(*) from wm.battle_secrets s where s.battle_id = b.id and s.answered_at is null) in (1, 2) end)
   order by b.created_at limit 1;
   if found then
-    perform wm.battle_action(r.mover, r.id, case when r.status = 'pending' then 'accept' when r.status = 'deck_selection' then 'submit_deck'
-        when r.g ->> 'phase' = 'quiz' then 'submit_single_answer' else 'submit_attack' end,
+    perform wm.battle_action(r.mover, r.id, case when r.status = 'pending' and r.friends then 'accept' when r.status = 'pending' then 'decline'
+        when r.status = 'deck_selection' then 'submit_deck' when r.g ->> 'phase' = 'quiz' then 'submit_single_answer' else 'submit_attack' end,
       case when r.status = 'pending' then '{}'
         -- Trois cartes différentes, celles qui ont une vraie banque de quiz d'abord, puis les plus fortes.
         when r.status = 'deck_selection' then jsonb_build_object('card_ids', (select jsonb_agg(id) from (

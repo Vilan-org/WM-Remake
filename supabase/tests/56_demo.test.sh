@@ -156,6 +156,9 @@ update public.chat_messages set read = true where recipient_id = tests.demo(1) a
 SQL
 q -c 'call wm_demo.seed()'
 is "compte présenté en cours de présentation" "$(presented)" "t t 1 0 1 1 t 1 4 f 5"
+# Demo_Nuage, accepté pendant la visite, l'a défié ; le jeu retire ensuite cette amitié : le défi, que personne ne peut plus accepter, est refusé.
+q -c "update public.battles set challenger_id = tests.demo(12) where opponent_id = tests.demo(1) and status = 'pending'" -c 'call tests.pass(31)'
+is "défis entre comptes qui ne sont plus amis" "$(q -c "select count(*) from public.battles where status = 'pending' and not wm.are_friends(challenger_id, opponent_id)")" 0
 q -c 'call tests.pass(1500)' -c 'call tests.pass(10)'
 is "compte présenté le lendemain" "$(presented)" "t t 2 2 1 1 t 1 4 t 6"
 is "erreurs de la remise en état" "$(errors)" "[]"
@@ -205,7 +208,7 @@ echo "charge : $(q -c 'select code, count(*) from tests.bids group by 1' | tr '\
 
 # Sept jours, donc un lundi : au moins 20 ventes à chaque passage, avant comme après lui, sans erreur. La vraie joueuse y emporte une vente du
 # jeu ; un compte du jeu presque vidé retrouve 60 cartes. Un échange que l'ami ne peut pas payer et un compte banni n'arrêtent aucune étape ;
-# un avertissement ne change rien.
+# un avertissement ne change rien ; un compte seul dans sa guilde n'y écrit rien.
 q >/dev/null <<SQL
 select wm.set_human_verified('$real');
 select wm.place_bid('$real', a.id, wm.min_next_bid(a)) from public.auctions a where seller_id in (select user_id from wm_demo.players) and status = 'active'
@@ -215,6 +218,8 @@ select wm.create_trade(tests.demo(1), tests.demo(7), (select jsonb_build_array(j
   'offered_by', user_id)) from wm_demo.spare where ord = 1 limit 1), 0, 10000);
 insert into wm.staff values (tests.make_user('equipe'), 'admin');
 select wm.admin_sanction((select user_id from wm.staff), tests.demo(ord), kind, null, 'Essai de modération') from (values (5, 'ban'), (3, 'warning')) s (ord, kind);
+select wm.guild_leave(tests.demo(11));
+select wm.guild_create(tests.demo(11), 'Guilde d''un seul');
 SQL
 is "comptes que le jeu fait agir" "$(q -c "select string_agg(ord::text, ' ' order by ord) from wm_demo.actors")" "1 2 3 4 6 7 8 9 10 11 12"
 q -c 'truncate tests.lives' -c 'do $$ begin for i in 1 .. 7 * 144 loop call tests.pass(10); end loop; end $$'
@@ -245,6 +250,14 @@ until [[ "$(q -c 'select count(*) from wm_demo.players')" -ge 3 ]]; do kill -0 "
 q -c 'select wm_demo.clear()' >/dev/null
 wait "$seed" || fail "passage en erreur"
 is "comptes après un retrait en plein passage" "$(q -c 'select count(*) from wm_demo.players')" 0
-q -c 'call wm_demo.seed()'
+# Un remplissage coupé avant les échanges, et le compte présenté sert aussitôt : un échange par ami pair l'attend, pas un de plus.
+q >/dev/null <<'SQL'
+select wm_demo.account() from generate_series(1, 12);
+select wm_demo.friendship() from generate_series(1, 150);
+select wm.access_seen(tests.demo(1));
+call wm_demo.seed();
+SQL
+is "échanges reçus pendant le remplissage" "$(q -c 'select count(*) from public.trades where recipient_id = tests.demo(1)')" 4
+q -c 'call tests.pass(31)'
 is "remise en état" "$(q -c "select (select count(*) from wm_demo.actors), objects ->> 'players', objects ->> 'auctions_live', errors from wm_demo.runs order by id desc limit 1")" "12|12|24|[]"
 is "invariants à la fin" "$(q -c 'select wm.check_invariants()')" "[]"
