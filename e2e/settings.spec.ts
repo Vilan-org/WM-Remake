@@ -7,13 +7,12 @@ import {
   say, settle, sql, test, titleOf, toasts, UNSURE,
 } from './fixtures'
 import { latestLink } from '../contract/mail.ts'
+import { READY } from './pages'
 import { stubPush } from './push-stub'
 
 const fresh = (prefix: string) => `${prefix}_${randomUUID().slice(-12)}`
 const pseudo = (page: Page) => page.getByLabel('Pseudo', { exact: true })
 const savePseudo = (page: Page) => page.getByRole('button', { name: 'Enregistrer le pseudo' })
-// Lectures de /settings finies (e2e/a11y.spec.ts:36).
-const READY = 'main:has(#settings-username):has(input[name="sounds"]):has(section[aria-labelledby="settings-subscription"][data-ready]) section[aria-labelledby="settings-notifications"][data-ready]'
 // Sommaire (Task 16a du M6c) : une ancre par section, dans l'ordre de la maquette.
 const sommaire = (page: Page) => page.getByRole('navigation', { name: 'Sections des paramètres' })
 const SECTIONS = [
@@ -818,7 +817,7 @@ test('abonnement à 360 px : aucun défilement horizontal, boutons de 44 px', as
 test('sommaire : aria-current suit l\'ancre ; « Compte » : l\'adresse du compte, « Vérifiée », « Modifier » replié, la note et ses liens ; « Contact » : le formulaire vers le staff', async ({ page, login }) => {
   const { uid } = await login()
   await page.goto('/settings')
-  await page.locator(READY).waitFor()
+  await page.locator(READY['/settings']).waitFor()
   const link = (name: string) => sommaire(page).getByRole('link', { name, exact: true })
   await expect(link('Profil')).toHaveAttribute('aria-current', 'true')
   await link('Contact').click()
@@ -860,7 +859,7 @@ for (const [width, height] of [[360, 760], [1280, 800]] as const) {
       await r.continue()
     })
     await page.getByRole('link', { name: 'Profil public', exact: true }).click()
-    await page.locator(READY).waitFor()
+    await page.locator(READY['/settings']).waitFor()
     const heading = page.getByRole('heading', { name: 'Préférences', exact: true })
     const top = () => heading.evaluate((h) => h.getBoundingClientRect().top - h.closest('main')!.getBoundingClientRect().top)
     await expect.poll(top).toBeLessThan(120)
@@ -885,7 +884,7 @@ for (const [width, height] of [[360, 760], [1280, 800]] as const) {
 test('sommaire : « Contact », « Collection », puis un seul Retour → /settings à « Contact » ; Retour d\'ancre en ancre ; « Modifier le profil » de /profile (navigation du client) → « Profil » courant, à l\'écran', async ({ page, login }) => {
   await login()
   await page.goto('/settings')
-  await page.locator(READY).waitFor()
+  await page.locator(READY['/settings']).waitFor()
   const link = (name: string) => sommaire(page).getByRole('link', { name, exact: true })
   const h1 = page.locator('main h1').filter({ visible: true })
   await hydrated(link('Contact'))
@@ -926,7 +925,7 @@ test('« Se déconnecter » en échec, main défilée jusqu\'au bouton : le mess
   // Supabase Auth refuse la déconnexion : signOut() rejette, la page reste.
   await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 500, json: { code: 500, msg: 'Erreur du serveur' } }))
   await page.goto('/settings')
-  await page.locator(READY).waitFor()
+  await page.locator(READY['/settings']).waitFor()
   const leave = page.locator('main').getByRole('button', { name: 'Se déconnecter' })
   // Le bouton tout en bas de la zone qui défile, comme un joueur qui vient de l'atteindre.
   await leave.evaluate((b) => b.scrollIntoView({ block: 'end' }))
@@ -1155,7 +1154,7 @@ test('/settings à 360 px, avatar et bio de 280 posés : aucun défilement horiz
 from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id = :'copy' and p.id = :'uid'`, { copy, uid: me.uid, bio: 'b'.repeat(280) })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/settings')
-  await page.locator(READY).waitFor()
+  await page.locator(READY['/settings']).waitFor()
   await expect(profile(page).locator('img')).toBeVisible()
   await noSideScroll(page)
   const targets = profile(page).getByRole('button').or(profile(page).getByRole('link')).or(sommaire(page).getByRole('link'))

@@ -6,6 +6,7 @@ import {
   balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
   makePrivate, makeStaff, noSideScroll, say, searchAuctions, signUp, sql, test,
 } from './fixtures'
+import { openPage, PUBLIC, READY } from './pages'
 import { stubPush } from './push-stub'
 
 type Known = { rule: string; selector: string }
@@ -32,59 +33,18 @@ async function expectNoSeriousViolations(page: Page, known?: Known) {
 // fait lever nested-interactive à axe tant que la liste est ouverte (boutons hors tabulation, clavier par aria-activedescendant).
 const TAG_OPTION: Known = { rule: 'nested-interactive', selector: '[role=listbox] li[role=option]' }
 
-// Contenu rendu après l'hydratation (sessionStorage, session lue par le client) : attendu avant l'analyse.
-const READY: Record<string, string> = {
-  // Accueil : cartes du catalogue lues (ou l'échec), tapis rendu (Task 17).
-  '/': 'main [data-ready]',
-  '/reset-password': 'main [role=alert]', '/verify-email': '#signup-otp-code', '/pulls': '[data-stock-bar]',
-  '/collection': 'main a[href="/pulls"]', '/global-collection': 'main nav[aria-label="Pagination"]',
-  // Les lectures de /settings finies : pseudo, préférences, abonnement et notifications push (avec le renvoi de l'abonnement de l'appareil).
-  '/settings': 'main:has(#settings-username):has(input[name="sounds"]):has(section[aria-labelledby="settings-subscription"][data-ready]) section[aria-labelledby="settings-notifications"][data-ready]',
-  // Première lecture de /api/friends finie (sections ou erreur).
-  '/friends': 'main [data-ready]',
-  // Ami, collections et parent lus (composer, blocage ou erreur).
-  '/trades/new': 'main [data-ready]',
-  // Profil lu, avec sa vitrine et ses raretés quand la vue est permise (ou l'échec).
-  '/profile/[username]': 'main [data-ready]',
-  // Ligne du profil et vitrine lues (ou l'échec).
-  '/profile': 'main [data-ready]',
-  // Liste des conversations lue, avec le fil quand `with` est là (ou l'échec).
-  '/dms': 'main [data-ready]',
-  // Batailles et amis lus (ou en échec), session connue.
-  '/battle': 'main [data-ready]',
-  // Bataille lue (ou introuvable, ou en échec), session connue.
-  '/battle/[id]': 'main [data-ready]',
-  // État de la guilde lu (ou l'échec) ; l'identité du joueur vient de son adhésion, pas d'une lecture de session.
-  '/guild': 'main [data-ready]',
-  // Les deux lectures REST des succès faites (ou l'échec).
-  '/achievements': 'main [data-ready]',
-  // Classement des joueurs lu (ou l'échec).
-  '/leaderboard': 'main [data-ready]',
-  // Tableau de bord et journal lus (ou l'échec).
-  '/admin': 'main [data-ready]',
-  '/admin/audit': 'main [data-ready]',
-}
-
 // Animations finies (fondu, pivot de la carte) : axe mesurerait le contraste d'un texte encore à demi transparent.
 const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations()
   .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
   .map((a) => a.finished.catch(() => null))))
 
-const PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits',
-  'http://127.0.0.1:3101/gate']
+// La porte, sur le serveur du banc qui en a une.
+const OPEN = [...PUBLIC, 'http://127.0.0.1:3101/gate']
 
-// Page publique ouverte sans session, prête (READY) ; /verify-email lit l'adresse posée par /login (compte non confirmé) dans
-// sessionStorage, jamais dans l'URL.
-async function openPublic(page: Page, path: string) {
-  if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
-  await page.goto(path)
-  if (READY[path]) await page.locator(READY[path]).waitFor()
-}
-
-for (const path of [...PUBLIC, '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
+for (const path of [...OPEN, '/pulls', '/collection', '/global-collection', '/friends', '/settings', '/battle', '/guild', '/achievements', '/leaderboard']) {
   test(`axe ${path}`, async ({ page, login }) => {
-    if (!PUBLIC.includes(path)) await login()
-    await openPublic(page, path)
+    if (!OPEN.includes(path)) await login()
+    await openPage(page, path)
     await settled(page)
     await expectNoSeriousViolations(page)
   })
@@ -92,10 +52,10 @@ for (const path of [...PUBLIC, '/pulls', '/collection', '/global-collection', '/
 
 // Pages publiques et 404 au téléphone (Task 17, règle 13) : axe à 360 px, où l'échelle des raretés de l'accueil défile (région
 // joignable au clavier), et aucun défilement horizontal.
-for (const path of [...PUBLIC, '/page-introuvable']) {
+for (const path of [...OPEN, '/page-introuvable']) {
   test(`axe ${path} à 360 px, sans défilement horizontal`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
-    await openPublic(page, path)
+    await openPage(page, path)
     await expectNoSeriousViolations(page)
     await noSideScroll(page)
   })

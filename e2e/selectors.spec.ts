@@ -313,7 +313,7 @@ from public.user_cards uc join public.cards k on k.id = uc.card_id where uc.id =
     await page.goto('/friends')
     await page.locator('main [data-ready]').waitFor()
     await expect(page.locator('#friend-list-search')).toHaveCount(1)
-    // e2e/a11y.spec.ts:36, :650.
+    // e2e/pages.ts (READY de /settings).
     await page.goto('/settings')
     await expect(page.locator('input[name="sounds"]')).toBeVisible()
     // e2e/social-journey.spec.ts:137-139 : l'avatar, seul enfant img d'un cadre du profil (components/ui/Avatar.tsx), et la vitrine.
