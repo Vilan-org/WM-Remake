@@ -1,6 +1,6 @@
 -- Lectures à grande échelle (2550_wm_m8_reads.sql) : les définitions d'avant 2550 et celles de 2550 répondent pareil sur le même jeu
--- (catalogue, collection, profil, classement, file du quiz) ; le rang lu dans steps est celui de leaderboard_me ; index et plan de « sans
--- étiquette ». Une seule transaction pour tout le fichier (now() figé), sur une base sans joueur ni carte (scripts/db-test.sh).
+-- (catalogue, collection, profil, classement, file du quiz) ; le rang lu dans steps est celui de leaderboard_me ; index, plan de « sans
+-- étiquette » et de la liste de souhaits. Une seule transaction pour tout le fichier (now() figé), sur une base sans joueur ni carte (scripts/db-test.sh).
 
 create function pg_temp.inv(p_label text) returns void language plpgsql as $$ begin
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
@@ -40,6 +40,8 @@ do $$ declare vide uuid := tests.make_user('LectVide'); moyen uuid := tests.make
   join (values (tout, 1, 1), (tout, 50, 2), (moyen, 7, 1)) x (o, k, n) on c.i % x.k = 0;
   insert into public.friendships (requester_id, addressee_id, status) values (moyen, tout, 'accepted');
   insert into public.wishlist_items (user_id, card_id) select moyen, id from public.cards where split_part(wikipedia_title, ' ', 2)::int % 90 = 0;
+  -- Souhaits de LectVide : les 2 000 dernières cartes du catalogue, toutes de rareté C.
+  insert into public.wishlist_items (user_id, card_id) select vide, card_id from wm.draw_pool where rarity = 'C' order by seq desc limit 2000;
   insert into public.tags (user_id, name) values (moyen, 'à moi'), (tout, 'à lui');
   -- Deux copies sur trois étiquetées par leur joueur ; une copie de LectMoyen ne porte que l'étiquette d'un autre.
   insert into public.user_card_tags (user_card_id, tag_id)
@@ -77,6 +79,7 @@ analyze public.user_cards;
 analyze wm.draw_pool;
 analyze public.user_card_tags;
 analyze public.tags;
+analyze public.wishlist_items;
 
 -- Toutes les lectures comparées ; pages 0, 1 et dernière.
 create function pg_temp.lectures() returns table (nom text, r jsonb) language sql as $$
@@ -85,7 +88,7 @@ create function pg_temp.lectures() returns table (nom text, r jsonb) language sq
   from j join (values ('{LectVide}'::text[], 'commune', false, false), ('{LectVide}', 'chateau', false, false), ('{LectVide}', 'tardive', false, false), ('{LectVide}', 'Zébu', false, false),
       ('{LectVide}', 'co', false, false), ('{LectVide}', 'Zé', false, false), ('{LectVide}', 'introuvable', false, false), ('{LectVide}', '!!', false, false),
       ('{LectVide,LectMoyen,LectTout}', null, false, true), ('{LectMoyen,LectTout}', 'commune', false, true), ('{LectMoyen}', 'château', false, true),
-      ('{LectMoyen}', null, true, false), ('{LectMoyen}', 'commune', true, false)) m (noms, q, w, m) on j.nom = any (m.noms)
+      ('{LectVide,LectMoyen}', null, true, false), ('{LectMoyen}', 'commune', true, false)) m (noms, q, w, m) on j.nom = any (m.noms)
   cross join (values (null::public.rarity[]), ('{L}'), ('{UR}'), ('{SR}'), ('{R}'), ('{PC}'), ('{C}'), ('{L,C}')) x (rar)
   cross join lateral (select count(*) / 50 n from public.cards c join wm.draw_pool d on d.card_id = c.id
     where (m.q is null or case when length(m.q) = 2 then c.wikipedia_title ilike m.q || '%' else wm_index.search_text(c.wikipedia_title, c.category) like '%' || wm_index.search_text(m.q, '') || '%' end)
@@ -180,6 +183,13 @@ do $$ declare u uuid := (select id from public.profiles where username = 'LectTo
     plan := plan || l || E'\n';
   end loop;
   assert plan like '%hashed SubPlan%' and plan not like '%Anti Join%', plan;
+end $$;
+
+-- Souhaits au bout du catalogue : la page part de la liste, elle ne cherche pas ses cartes en descendant tout le pool.
+do $$ declare u uuid := (select id from public.profiles where username = 'LectVide'); n bigint := pg_stat_get_xact_tuples_returned('wm.draw_pool_order_idx'::regclass); begin
+  assert jsonb_array_length(wm.cards_page(u, 0, null, null, true, false) -> 'cards') = 50, 'page de souhaits';
+  n := pg_stat_get_xact_tuples_returned('wm.draw_pool_order_idx'::regclass) - n;
+  assert n = 0, n || ' cartes du pool parcourues pour une page de souhaits';
 end $$;
 
 select pg_temp.inv('fin de 55');

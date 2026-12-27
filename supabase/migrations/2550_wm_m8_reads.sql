@@ -72,7 +72,11 @@ begin
     -- shortcut: les pages passées sont relues (offset) : ≈ 0,4 s à la page 1 000 de « Pas encore à moi », à paginer par clé si elles servent.
     v_page := 'select array(select d.card_id from %s where %s and ' || v_in || ' order by d.rarity desc, d.seq limit 51 offset ' || v_off || ')';
     if v_q is null then
-      execute format(v_page, 'wm.draw_pool d join public.cards c on c.id = d.card_id', v_where) into v_ids;
+      -- Souhaits : offset 0 est une barrière, la page part de la liste. Sans elle, le plan descend le pool à la recherche de cartes qui peuvent
+      -- être toutes au bout (3 000 souhaits communs : 1 s au lieu de 15 ms).
+      execute case when p_wishlist
+        then format(v_page, format('(select d.* from wm.draw_pool d join public.cards c on c.id = d.card_id where %s offset 0) d', v_where), 'true')
+        else format(v_page, 'wm.draw_pool d join public.cards c on c.id = d.card_id', v_where) end into v_ids;
     else
       -- Le planificateur estime à 1 % du catalogue un mot que quatre cartes portent, et lirait alors tout le pool. Les correspondances sont
       -- donc sondées d'abord, par leur index, 40 fois plus loin que la page : moins nombreuses, la page part d'elles.
