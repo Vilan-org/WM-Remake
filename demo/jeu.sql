@@ -2,7 +2,8 @@
 -- À coller dans le SQL Editor (rejouable). Il crée les objets et pose le job, sans rien remplir : une requête du tableau de bord s'arrête à
 -- 60 s. Le premier passage du job (dix minutes au plus) remplit ; les suivants complètent ce qui manque, donc entretiennent et réparent.
 -- Regarder : select * from wm_demo.runs order by id desc limit 5; Suspendre pendant une présentation : select cron.alter_job((select jobid
--- from cron.job where jobname = 'wm-demo'), active := false); Tout retirer : demo/retrait.sql.
+-- from cron.job where jobname = 'wm-demo'), active := false); Reprendre, ce que recoller ce fichier ne fait pas : select cron.alter_job((select
+-- jobid from cron.job where jobname = 'wm-demo'), active := true); Tout retirer : demo/retrait.sql.
 -- Règle : rien ne touche un compte absent de wm_demo.players, et tout passe par les fonctions wm.* du jeu. Compatible pg-safeupdate.
 
 create schema if not exists wm_demo;
@@ -29,10 +30,13 @@ create or replace view wm_demo.names as
       'Demo_Jade', 'Demo_Lichen', 'Demo_Nuage'],
     array[4250, 1820, 3140, 960, 2675, 5410, 1385, 3890, 2240, 740, 4615, 1990]) with ordinality n (name, balance, ord);
 
--- Comptes que le passage fait agir : tous, sauf le compte présenté tant que quelqu'un s'en sert (vu depuis moins de 30 min).
+-- Comptes que le passage fait agir : tous, sauf le compte présenté tant que quelqu'un s'en sert (vu depuis moins de 30 min) et un compte
+-- sanctionné, que wm.actor refuse (même condition ; un avertissement ne bloque rien).
 create or replace view wm_demo.actors as
   select d.user_id, d.ord from wm_demo.players d join public.profiles p on p.id = d.user_id
-  where d.ord > 1 or coalesce(p.last_seen_at, '-infinity') < now() - interval '30 minutes';
+  where (d.ord > 1 or coalesce(p.last_seen_at, '-infinity') < now() - interval '30 minutes')
+    and not exists (select from wm.sanctions s where s.user_id = d.user_id and s.kind in ('restriction', 'suspension', 'ban') and s.revoked_at is null
+      and s.starts_at <= now() and (s.ends_at is null or s.ends_at > now()));
 
 -- Copies qu'un compte de démo peut céder : ni brillantes, ni en vitrine, ni promises dans un échange en attente.
 create or replace view wm_demo.spare as
@@ -166,7 +170,7 @@ begin
 end $$;
 
 -- Chat de guilde : la conversation d'abord, puis une réplique par jour, pour qu'il ne vieillisse pas ; muet dès qu'un vrai joueur est membre.
--- Premier nombre : rang du membre dans sa guilde.
+-- Premier nombre : rang du membre dans sa guilde ; s'il ne peut pas parler, le suivant dit la réplique, sinon la conversation s'arrêterait là.
 create or replace function wm_demo.guild_chat() returns boolean language plpgsql set search_path = '' as $$
 declare
   v_lines constant jsonb := '[
@@ -188,8 +192,8 @@ begin
   from (select m.guild_id, (min(d.ord) - 1) / 6 j from public.guild_members m join wm_demo.players d on d.user_id = m.user_id group by 1) g
   cross join lateral (select count(*)::int n, max(created_at) last from public.guild_chat_messages c where c.guild_id = g.guild_id) c
   cross join lateral (select v_lines -> (c.n % jsonb_array_length(v_lines)) l) x
-  join wm_demo.actors a on a.ord = (l ->> 0)::int + 6 * g.j
-  join public.guild_members m on m.user_id = a.user_id and m.guild_id = g.guild_id
+  cross join lateral (select a.user_id from wm_demo.actors a join public.guild_members m on m.user_id = a.user_id and m.guild_id = g.guild_id
+    order by (a.ord - (l ->> 0)::int + 6) % 6 limit 1) a
   where (c.n < jsonb_array_length(v_lines) or c.last < now() - interval '1 day') and not exists (select from public.guild_members x
     where x.guild_id = g.guild_id and x.user_id not in (select user_id from wm_demo.players)) limit 1;
   if found then
@@ -234,7 +238,8 @@ begin
   return found;
 end $$;
 
--- Conversations du compte présenté avec quatre amis (ord 2 à 5) : la réplique suivante de chacune, puis un mot d'un ami par jour.
+-- Conversations du compte présenté avec quatre amis (ord 2 à 5) : la réplique suivante de chacune, puis un mot par jour, à tour de rôle entre
+-- ceux qui peuvent écrire.
 create or replace function wm_demo.message() returns boolean language plpgsql set search_path = '' as $$
 declare
   -- [ami, au compte présenté de parler, texte]
@@ -271,7 +276,7 @@ begin
     cross join lateral (select count(*)::int n, max(m.created_at) last from public.chat_messages m
       where (m.sender_id = d.user_id and m.recipient_id in (select user_id from wm_demo.players))
         or (m.recipient_id = d.user_id and m.sender_id in (select user_id from wm_demo.players))) c
-    join wm_demo.actors a on a.ord = 2 + c.n % 4
+    cross join lateral (select user_id from wm_demo.actors where ord between 2 and 5 order by (ord + 2 - c.n % 4) % 4 limit 1) a
     where d.ord = 1 and c.last < now() - interval '1 day';
     if not found then
       return false;
@@ -297,11 +302,16 @@ begin
   where t.status = 'pending' and t.expires_at > now() and 1 in (a.ord, b.ord)
     and (greatest(a.ord, b.ord) between 6 and 9 or t.expires_at < now() + interval '1 day') limit 1;
   if found then
-    perform wm.trade_action(r.recipient_id, r.id, case when r.ord = 9 then 'decline' else 'accept' end);
+    begin
+      perform wm.trade_action(r.recipient_id, r.id, case when r.ord = 9 then 'decline' else 'accept' end);
+    exception when sqlstate 'P0001' then
+      -- Solde ou carte qui manque : refusé, sinon il arrêterait l'étape à chaque passage jusqu'à son échéance.
+      perform wm.trade_action(r.recipient_id, r.id, 'decline');
+    end;
     return true;
   end if;
   select d.user_id me, a.user_id peer, a.ord into r from wm_demo.actors a join wm_demo.players d on d.ord = 1
-  where a.ord between 2 and 9 and (a.ord % 2 = 0 or exists (select from wm_demo.actors where ord = 1))
+  where a.ord between 2 and 9 and (a.ord % 2 = 0 or exists (select from wm_demo.actors where ord = 1)) and wm.are_friends(a.user_id, d.user_id)
     and not exists (select from public.trades t where (t.initiator_id, t.recipient_id) in ((a.user_id, d.user_id), (d.user_id, a.user_id))
       and case when a.ord <= 5 then t.status = 'pending' and t.expires_at > now() else t.status in ('accepted', 'declined') end)
   order by a.ord desc limit 1;

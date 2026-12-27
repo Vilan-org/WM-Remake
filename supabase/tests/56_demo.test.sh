@@ -141,7 +141,8 @@ SQL
 is "compte présenté" "$(presented)" "t t 2 2 1 1 t 1 4 t 6"
 is "succès à réclamer" "$(q -c 'select count(*) from public.user_achievements where user_id = tests.demo(1) and claimed_at is null')" 4
 
-# Une présentation use ce qui attend le compte présenté. Tant qu'il sert, le jeu ne joue pas à sa place ; le lendemain, tout est remis en état.
+# Une présentation use ce qui attend le compte présenté, et lui retire un ami. Tant qu'il sert, le jeu ne joue pas à sa place ; le lendemain, tout
+# est remis en état.
 q >/dev/null <<'SQL'
 select wm.access_seen(tests.demo(1));
 select wm.friend_action(tests.demo(1), id, 'accept') from public.friendships where addressee_id = tests.demo(1) and status = 'pending';
@@ -149,10 +150,12 @@ select wm.trade_action(tests.demo(1), id, case when recipient_id = tests.demo(1)
 from public.trades where tests.demo(1) in (initiator_id, recipient_id) and status = 'pending';
 select wm.battle_action(tests.demo(1), id, 'decline', '{}') from public.battles where opponent_id = tests.demo(1) and status = 'pending';
 select wm.guild_kick(tests.demo(1), tests.demo(3));
+select wm.friend_remove(tests.demo(1), id) from public.friendships
+where tests.demo(1) in (requester_id, addressee_id) and tests.demo(2) in (requester_id, addressee_id);
 update public.chat_messages set read = true where recipient_id = tests.demo(1) and not read;
 SQL
 q -c 'call wm_demo.seed()'
-is "compte présenté en cours de présentation" "$(presented)" "t t 2 0 1 1 t 0 4 f 5"
+is "compte présenté en cours de présentation" "$(presented)" "t t 1 0 1 1 t 1 4 f 5"
 q -c 'call tests.pass(1500)' -c 'call tests.pass(10)'
 is "compte présenté le lendemain" "$(presented)" "t t 2 2 1 1 t 1 4 t 6"
 is "erreurs de la remise en état" "$(errors)" "[]"
@@ -201,17 +204,28 @@ is "invariants sous la charge" "$(q -c 'select wm.check_invariants()')" "[]"
 echo "charge : $(q -c 'select code, count(*) from tests.bids group by 1' | tr '\n' ' ')en $passes passages"
 
 # Sept jours, donc un lundi : au moins 20 ventes à chaque passage, avant comme après lui, sans erreur. La vraie joueuse y emporte une vente du
-# jeu ; un compte du jeu presque vidé retrouve 60 cartes.
+# jeu ; un compte du jeu presque vidé retrouve 60 cartes. Un échange que l'ami ne peut pas payer et un compte banni n'arrêtent aucune étape ;
+# un avertissement ne change rien.
 q >/dev/null <<SQL
 select wm.set_human_verified('$real');
 select wm.place_bid('$real', a.id, wm.min_next_bid(a)) from public.auctions a where seller_id in (select user_id from wm_demo.players) and status = 'active'
   and current_bidder_id is distinct from '$real' order by end_at desc limit 1;
 select wm.bulk_discard(tests.demo(9), array(select id from wm_demo.spare where ord = 9 limit 50));
+select wm.create_trade(tests.demo(1), tests.demo(7), (select jsonb_build_array(jsonb_build_object('user_card_id', id, 'card_id', card_id,
+  'offered_by', user_id)) from wm_demo.spare where ord = 1 limit 1), 0, 10000);
+insert into wm.staff values (tests.make_user('equipe'), 'admin');
+select wm.admin_sanction((select user_id from wm.staff), tests.demo(ord), kind, null, 'Essai de modération') from (values (5, 'ban'), (3, 'warning')) s (ord, kind);
 SQL
+is "comptes que le jeu fait agir" "$(q -c "select string_agg(ord::text, ' ' order by ord) from wm_demo.actors")" "1 2 3 4 6 7 8 9 10 11 12"
 q -c 'truncate tests.lives' -c 'do $$ begin for i in 1 .. 7 * 144 loop call tests.pass(10); end loop; end $$'
 is "passages d'une semaine" "$(q -c 'select count(*), min(before) >= 20, min(after) >= 20 from tests.lives')" "1008|t|t"
 is "comptes sous 60 cartes" "$(q -c "select count(*) from wm_demo.players d where (select count(*) from public.user_cards where user_id = d.user_id) < 60")" 0
 is "erreurs de la semaine" "$(errors)" "[]"
+is "conversations vivantes" "$(q <<'SQL'
+select (select max(created_at) from public.chat_messages where recipient_id = tests.demo(1)) > now() - interval '25 hours',
+  (select count(*) from (select from public.guild_chat_messages group by guild_id having max(created_at) > now() - interval '25 hours') g)
+SQL
+)" "t|2"
 is "invariants de la semaine" "$(q -c 'select wm.check_invariants()')" "[]"
 is "passages gardés" "$(q -c 'select count(*) from wm_demo.runs')" 200
 
@@ -232,5 +246,5 @@ q -c 'select wm_demo.clear()' >/dev/null
 wait "$seed" || fail "passage en erreur"
 is "comptes après un retrait en plein passage" "$(q -c 'select count(*) from wm_demo.players')" 0
 q -c 'call wm_demo.seed()'
-is "remise en état" "$(q -c "select objects ->> 'players', objects ->> 'auctions_live', errors from wm_demo.runs order by id desc limit 1")" "12|24|[]"
+is "remise en état" "$(q -c "select (select count(*) from wm_demo.actors), objects ->> 'players', objects ->> 'auctions_live', errors from wm_demo.runs order by id desc limit 1")" "12|12|24|[]"
 is "invariants à la fin" "$(q -c 'select wm.check_invariants()')" "[]"
