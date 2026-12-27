@@ -98,8 +98,8 @@ xms="$(sed -n 's/^Time: \([0-9.]*\) ms.*/\1/p' "$tmp/expire")"
 # friendOwners), puis 200 appels d'un client ; échec si le p95 atteint 50 ms. Page qu'aucun ami ne possède : p95 imprimé seulement.
 # Nœuds du plan seuls : le Query Text recopie le corps de la fonction, commentaires compris.
 q -f "$here/overlay.sql" 2>&1 >/dev/null | tee "$tmp/overlay_plan"
-ix="$(grep -Ec 'Scan (using|on) user_cards_card_user_idx' "$tmp/overlay_plan" || true)"
-((ix >= 2)) || fail "overlay : user_cards_card_user_idx $ix fois dans le plan (2 au moins exigées)"
+ix="$(grep -Ec 'Scan (using|on) user_cards_(card_user|user_card)_idx' "$tmp/overlay_plan" || true)"
+((ix >= 2)) || fail "overlay : index (carte, joueur) de user_cards $ix fois dans le plan (2 au moins exigées)"
 if grep -q 'Seq Scan on user_cards' "$tmp/overlay_plan"; then fail "overlay : Seq Scan on user_cards dans le plan"; fi
 overlay=()
 for page in ids ids_none; do
@@ -111,7 +111,7 @@ for page in ids ids_none; do
   overlay+=("p50 $p50 ms, p95 $p95ms ms, max $max ms")
   if [[ $page == ids ]] && ((us >= 50000)); then fail "overlay : p95 de $us µs (moins de 50 000 exigés)"; fi
 done
-overlay=("overlay des amis (1 000 amis, 50 cartes possédées) : ${overlay[0]} ; user_cards_card_user_idx $ix fois, aucun Seq Scan on user_cards"
+overlay=("overlay des amis (1 000 amis, 50 cartes possédées) : ${overlay[0]} ; index (carte, joueur) $ix fois, aucun Seq Scan on user_cards"
   "overlay, page qu'aucun ami ne possède (indicatif) : ${overlay[1]}")
 
 [[ "$(deadlocks)" == "$dl0" ]] || fail "interblocages : $dl0 avant, $(deadlocks) après"
