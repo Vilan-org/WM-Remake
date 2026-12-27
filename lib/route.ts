@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { after, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { accessDenied } from '@/lib/access'
+import { readLimited } from '@/lib/read-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { resolveTz } from '@/lib/tz'
@@ -109,7 +110,8 @@ export function route<I = undefined, P = Record<string, string>>(opts: {
       if (!ctx.uid) return fail(401, UNAUTHORIZED, 'unauthorized')
       // Lectures seulement : les écritures passent par wm.actor (G4).
       if (req.method === 'GET' || req.method === 'HEAD') {
-        const denied = await accessDenied(ctx.uid)
+        // La limite d'abord : une lecture refusée ne coûte aucun appel à la base.
+        const denied = readLimited(ctx.uid, req.nextUrl.pathname) ?? await accessDenied(ctx.uid)
         if (denied) return denied
       }
     }

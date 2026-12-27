@@ -102,8 +102,8 @@ export const allowedDiffs: readonly EcartAdmis[] = [
   },
   {
     id: 'D-11', route: '*',
-    ecart: 'Limites par joueur et 429 que l\'original n\'a pas ou qui n\'y sont pas relevés, au corps `{error, retry_after}` avec `Retry-After`.',
-    raison: 'La base et le solde des joueurs sont protégés sans vérification humaine de plus ; les valeurs sont dans `wm.config`.',
+    ecart: 'Limites par joueur et 429 que l\'original n\'a pas ou qui n\'y sont pas relevés, au corps `{error, retry_after}` avec `Retry-After` ; lectures comprises : 120 par minute sur `/api/marketplace*` (60 d\'avance), 600 ailleurs (150 d\'avance).',
+    raison: 'La base et le solde des joueurs sont protégés sans vérification humaine de plus ; les valeurs sont dans `wm.config`, celles des lectures dans `lib/read-limit.ts`.',
     source: 'D:707',
   },
   {

@@ -178,6 +178,32 @@ describe('route()', () => {
     expect(rpc).toHaveBeenCalledTimes(2)
   })
 
+  it('lectures en rafale → 429 et Retry-After avant accessDenied et la RPC ; GET et HEAD comptés, un POST jamais (M8)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }) // horloge arrêtée : aucun jeton rendu pendant la rafale
+    try {
+      signedIn('robot')
+      const handler = route({ fn: 'fn' })
+      const send = (method: string) => handler(new NextRequest('http://localhost/api/marketplace', { method }), ctx)
+      for (let i = 0; i < 200; i++) expect((await send('POST')).status).toBe(200)
+      let res = await send('GET')
+      expect(res.status).toBe(200)
+      for (let i = 0; i < 200 && res.status === 200; i++) res = await send(i % 2 ? 'GET' : 'HEAD')
+      expect(res.status).toBe(429)
+      vi.mocked(accessDenied).mockClear()
+      rpc.mockClear()
+      res = await send('GET')
+      expect(res.headers.get('Retry-After')).toBe('1')
+      expect(await res.json()).toStrictEqual({ error: 'Le site demande de ralentir', message: 'Le site demande de ralentir', retry_after: 1 })
+      expect(accessDenied).not.toHaveBeenCalled()
+      expect(rpc).not.toHaveBeenCalled()
+      expect((await send('POST')).status).toBe(200)
+      signedIn('autre')
+      expect((await send('GET')).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('args ne peut pas remplacer p_uid', async () => {
     signedIn()
     await route({ fn: 'fn', args: () => ({ p_uid: 'evil', p_x: 1 }) })(req(), ctx)

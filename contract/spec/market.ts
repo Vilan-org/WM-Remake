@@ -518,6 +518,27 @@ export const marketMine: RouteSpec = {
   cases: [
     noSession('GET', '/api/marketplace/mine'),
     {
+      // En session par cookie, comme la page et les extensions de navigateur (R§3.0).
+      name: 'lectures en rafale (M8) : un seau par joueur pour tout /api/marketplace* → 429 sans code, retry_after entier, Retry-After égal ; '
+        + 'ses autres lectures et un autre joueur servis ; admis de nouveau une fois ce délai passé',
+      run: async (env) => {
+        const { uid } = makeUser(db(env))
+        // Deux routes, donc deux fichiers du build, un seul compte par instance : avec un compte par route, 120 lectures passeraient au lieu de 60.
+        const burst = await Promise.all(Array.from({ length: 200 }, (_, i) => api(env, i % 2 ? '/api/marketplace' : '/api/marketplace/mine', { uid })))
+        const slow = burst.filter((r) => r.status !== 200)
+        assert.ok(slow.length > 100, `${slow.length} refus sur 200`)
+        for (const res of slow) {
+          const after = Number(res.headers.get('retry-after'))
+          assert.ok(Number.isInteger(after) && after >= 1, `Retry-After: ${after}`)
+          assert.deepEqual(await failed(res, 429), { error: 'Le site demande de ralentir', message: 'Le site demande de ralentir', retry_after: after })
+        }
+        assert.equal((await api(env, '/api/wikibidous', { uid })).status, 200)
+        assert.equal((await api(env, '/api/marketplace/mine', { uid: makeUser(db(env)).uid })).status, 200)
+        await sleep(Number(slow[0].headers.get('retry-after')) * 1000)
+        assert.equal((await api(env, '/api/marketplace/mine', { uid })).status, 200)
+      },
+    },
+    {
       name: '→ { sellingCount: 1, maxConcurrentAuctions: 5, auctions: [{ id, card_id, user_card_id }] } ; Pro → maxConcurrentAuctions 10',
       run: async (env) => {
         const s = seller(env)
