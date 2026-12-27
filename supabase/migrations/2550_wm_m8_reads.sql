@@ -87,7 +87,7 @@ begin
       if cardinality(v_few) = v_max then
         -- Sinon, du pool, par un trentième du catalogue au plus : la page y tient (un quarantième en moyenne), sauf celle d'un mot absent des
         -- hautes raretés ; elle part alors de toutes ses correspondances.
-        v_walk := (select sum(n) / 30 from wm.catalog_stats);
+        v_walk := (select coalesce(sum(n), 0) / 30 from wm.catalog_stats);
         execute format(v_page, format('(select * from wm.draw_pool d where %s order by d.rarity desc, d.seq limit %s) d
           join public.cards c on c.id = d.card_id', v_in, v_walk), v_where) into v_ids;
         if cardinality(v_ids) < 51 and (select sum(n) from wm.catalog_stats where v_rar is null or rarity = any (v_rar)) > v_walk then

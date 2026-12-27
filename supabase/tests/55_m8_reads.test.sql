@@ -193,3 +193,10 @@ do $$ declare u uuid := (select id from public.profiles where username = 'LectVi
 end $$;
 
 select pg_temp.inv('fin de 55');
+
+-- Catalogue chargé, pool pas encore construit : une recherche plus large que la sonde rend une page vide, pas une erreur SQL.
+delete from wm.draw_pool where true;
+delete from wm.catalog_stats where true;
+do $$ begin
+  assert wm.cards_page_shared(0, 'rarity', 'commune') = '{"cards": [], "total": null, "searchHasMore": false}', 'recherche sans pool';
+end $$;
