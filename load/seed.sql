@@ -3,7 +3,7 @@
 --   psql "$DATABASE_URL" -v players=30000 -v copies=1200000 -v cards=260000 -f load/seed.sql
 -- cards : titres générés ; un sur vingt est en double et tombe, 2 750 000 en laissent 2,61 M, le décompte de décembre. copies compte celles
 -- des baleines (whales × whale_copies), joueurs 1 à whales. bench.uid(n) est le joueur n ; plus n est petit, plus il est actif.
--- Déterministe (hachage du numéro de ligne), aux ids des copies et aux dates près, comptées depuis maintenant.
+-- Déterministe (hachage du numéro de ligne), aux ids des cartes et des copies et aux dates près, comptées depuis maintenant.
 -- Triggers et clés étrangères sautés pendant le chargement (session_replication_role) : les tables dérivées sont recalculées ici, et
 -- wm.check_invariants() clôt le fichier.
 -- Avant l'inclusion : sans lui, un reglages.sql introuvable laisserait passer le TRUNCATE sur n'importe quelle base.
@@ -33,6 +33,10 @@
 \else
 \set active 45000
 \endif
+select :whales::bigint * :whale_copies >= :copies as trop \gset
+\if :trop
+do $$ begin raise exception 'seed.sql : whales × whale_copies doit rester sous copies, sinon les autres joueurs n''ont rien'; end $$;
+\endif
 -- Le reste suit : aux volumes par défaut, 120 000 enchères passées, 500 000 amitiés, 20 000 échanges en attente et 100 000 clos,
 -- 100 000 batailles, 1,5 M de messages et autant de notifications, 2 000 guildes.
 select :active * 8 / 3 as settled, :players * 5 / 2 as friends, :players / 10 as pending, :players / 2 as closed, :players / 2 as battles,
@@ -50,7 +54,10 @@ create function bench.u(n bigint, s bigint) returns float8 language sql immutabl
   $$ select (pg_catalog.hashint8extended(n, s) & 9007199254740991)::float8 / 9007199254740992 $$;
 create function bench.h(n bigint, s bigint, k int) returns int language sql immutable parallel safe as
   $$ select ((pg_catalog.hashint8extended(n, s) & 4611686018427387903) % k)::int $$;
-create function bench.uid(n bigint) returns uuid language sql immutable parallel safe as $$ select pg_catalog.md5('joueur' || n)::uuid $$;
+-- Id d'un nom : son md5, version et variante posées, sans quoi les routes le refusent (z.uuid(), lib/schemas.ts) et le tir ne mesure que des 400.
+create function bench.id(t text) returns uuid language sql immutable parallel safe as
+  $$ select overlay(overlay(pg_catalog.md5(t) placing '4' from 13) placing '8' from 17)::uuid $$;
+create function bench.uid(n bigint) returns uuid language sql immutable parallel safe as $$ select bench.id('joueur' || n) $$;
 
 -- Noms propres (24 × 16 × 24 = 9 216) et communes (× 24 formes), prénoms fréquents : la répartition des initiales suit des titres réels.
 create function bench.nom(k bigint) returns text language sql immutable parallel safe as $$
@@ -164,28 +171,28 @@ create index on recent (user_id);
 analyze recent;
 
 -- Un joueur sur quatre a deux étiquettes, sur ses 8 dernières copies ; 4 souhaits par joueur, sur les cartes les plus demandées.
-insert into public.tags (id, user_id, name) select md5('tag' || n || '-' || t)::uuid, bench.uid(n), 'perso ' || t
+insert into public.tags (id, user_id, name) select bench.id('tag' || n || '-' || t), bench.uid(n), 'perso ' || t
 from generate_series(1, :players / 4) n, generate_series(1, 2) t;
 insert into public.user_card_tags (user_card_id, tag_id)
-select k.id, md5('tag' || n || '-' || 1 + k.r % 2)::uuid from generate_series(1, :players / 4) n join recent k on k.user_id = bench.uid(n) and k.r <= 8;
+select k.id, bench.id('tag' || n || '-' || 1 + k.r % 2) from generate_series(1, :players / 4) n join recent k on k.user_id = bench.uid(n) and k.r <= 8;
 insert into public.wishlist_items (user_id, card_id) select bench.uid(1 + bench.h(n, 51, :players)), c.card_id
 from generate_series(1, :players * 4) n join carte c on c.k = 1 + floor(:n_cards * bench.u(n, 52) ^ 3)::int on conflict do nothing;
 
 -- Marché : enchères passées, puis en cours (fin dans 6 à 30 h, pour que rien n'échoie de soi-même pendant un tir), séquestre compris. Trois
 -- sur cinq ont 1 à 5 mises, jamais du vendeur ni deux fois du même joueur.
 create temp table enchere as
-select n, n > :settled active, md5('enchere' || n)::uuid id, 1 + (n::bigint * 7919) % :players seller, c.*, 10 + bench.h(n, 60, 490) base,
+select n, n > :settled active, bench.id('enchere' || n) id, 1 + (n::bigint * 7919) % :players seller, c.*, 10 + bench.h(n, 60, 490) base,
   case when bench.u(n, 64) < 0.6 then 1 + bench.h(n, 66, 5) else 0 end n_bids,
   case when n > :settled then now() - interval '18 hours' * bench.u(n, 61) else now() - interval '90 days' * bench.u(n, 62) - interval '1 day' end created
 from generate_series(1, :settled + :active) n join carte c on c.k = 1 + floor(:n_cards * bench.u(n, 63) ^ 1.5)::int;
 create temp table mise as
-select md5('mise' || n || '-' || j)::uuid id, a.id auction_id, a.active, a.seller, j, n_bids, 1 + (seller + 16 + 101 * j) % :players bidder,
+select bench.id('mise' || n || '-' || j) id, a.id auction_id, a.active, a.seller, j, n_bids, 1 + (seller + 16 + 101 * j) % :players bidder,
   ceil(base * power(1.1, j - 1))::int + j amount, created + d * j / (n_bids + 1) as at, created + d * (j + 1) / (n_bids + 1) relance
 from enchere a cross join lateral (select least(interval '5 hours', now() - created) d) x cross join lateral generate_series(1, n_bids) j;
 analyze mise;
 insert into public.auctions (id, seller_id, card_id, user_card_id, snapshot_rarity, snapshot_atk, snapshot_def, snapshot_search_document, base_amount,
   listing_base_amount, current_bid, current_bidder_id, bids_count, final_price, status, end_at, created_at, settled_at, winner_id)
-select a.id, bench.uid(a.seller), a.card_id, md5('sequestre' || a.n)::uuid, a.rarity, a.atk, a.def, concat_ws(' ', a.title, a.category, left(c.summary, 300)),
+select a.id, bench.uid(a.seller), a.card_id, bench.id('sequestre' || a.n), a.rarity, a.atk, a.def, concat_ws(' ', a.title, a.category, left(c.summary, 300)),
   a.base, a.base, b.amount, bench.uid(b.bidder), a.n_bids, case when not a.active then b.amount end,
   (case when a.active then 'active' when b.id is null then 'settled_unsold' else 'settled_sold' end)::public.auction_status,
   a.created + case when a.active then interval '24 hours' + interval '6 hours' * bench.u(a.n, 65) else interval '6 hours' end, a.created,
@@ -194,7 +201,7 @@ from enchere a join public.cards c on c.id = a.card_id left join mise b on b.auc
 insert into public.auction_bids (id, auction_id, bidder_id, amount, placed_at) select id, auction_id, bench.uid(bidder), amount, at from mise order by at;
 insert into wm.auction_escrow (auction_id, user_card, duration_minutes)
 select a.id, to_jsonb(k), 1440 from enchere a
-cross join lateral (select md5('sequestre' || a.n)::uuid id, bench.uid(a.seller) user_id, a.card_id, 1 count, false starred, false is_shiny, a.title snapshot_title,
+cross join lateral (select bench.id('sequestre' || a.n) id, bench.uid(a.seller) user_id, a.card_id, 1 count, false starred, false is_shiny, a.title snapshot_title,
   a.rarity snapshot_rarity, a.category snapshot_category, a.atk snapshot_atk, a.def snapshot_def, a.created obtained_at) k where a.active;
 
 -- Amis : 5 par joueur en moyenne, plus d'un millier pour le joueur 1 ; une demande sur dix attend. Échanges, batailles et messages se font
@@ -212,7 +219,7 @@ select count(*) as n_ami from ami \gset
 -- Échanges : 1 à 8 cartes par côté, 100 pour un sur cent (moins si le joueur en a moins), prises à partir d'une copie qui change avec n : deux
 -- échanges d'un même joueur se disputent rarement la même. Au moins une carte en tout, comme dans wm.create_trade.
 create temp table echange as
-select n, md5('echange' || n)::uuid id, a, b, n > :closed pending, bench.u(n, 80) x,
+select n, bench.id('echange' || n) id, a, b, n > :closed pending, bench.u(n, 80) x,
   case when bench.u(n, 82) < 0.01 then 100 else 1 + floor(8 * bench.u(n, 83) ^ 2)::int end taille,
   now() - case when n > :closed then interval '100 hours' * bench.u(n, 87) else interval '8 days' + interval '100 days' * bench.u(n, 81) end created
 from generate_series(1, :closed + :pending) n join ami on k = 1 + bench.h(n, 84, :n_ami);
@@ -227,7 +234,7 @@ from (select *, not pending and x < 0.55 ok, created + case when pending then in
 where exists (select from public.trade_items i where i.trade_id = t.id);
 
 insert into public.battles (id, challenger_id, opponent_id, winner_id, status, game_state, created_at, updated_at, end_reason)
-select md5('bataille' || n)::uuid, a, b, case when bench.u(n, 90) < 0.5 then a else b end, 'completed',
+select bench.id('bataille' || n), a, b, case when bench.u(n, 90) < 0.5 then a else b end, 'completed',
   jsonb_build_object('phase', 'over', 'guildPoints', 500, 'players', jsonb_build_object(a, '{"hp": 0}'::jsonb, b, '{"hp": 1200}'::jsonb)), at, at + interval '20 minutes', 'ko'
 from (select n, a, b, now() - interval '20 minutes' - interval '30 days' * bench.u(n, 93) as at from generate_series(1, :battles) n join ami on k = 1 + bench.h(n, 91, :n_ami)) x;
 
@@ -243,10 +250,10 @@ from generate_series(1, :messages) i join enchere e on e.n = 1 + bench.h(i, 113,
 
 -- Guildes : trois joueurs sur cinq, tailles inégales, sous le plafond de 200 ; points de chaque semaine comptés comme wm.guild_score_add
 -- (victoires et ventes depuis l'entrée du joueur).
-insert into public.guilds (id, name, leader_id, created_at) select md5('guilde' || g)::uuid, bench.nom(g) || ' ' || g, bench.uid(g), now() - interval '100 days'
+insert into public.guilds (id, name, leader_id, created_at) select bench.id('guilde' || g), bench.nom(g) || ' ' || g, bench.uid(g), now() - interval '100 days'
 from generate_series(1, :guilds) g;
 insert into public.guild_members (guild_id, user_id, role, joined_at)
-select md5('guilde' || case when n <= :guilds then n else 1 + floor(:guilds * bench.u(n, 120) ^ 1.1)::int end)::uuid, bench.uid(n),
+select bench.id('guilde' || case when n <= :guilds then n else 1 + floor(:guilds * bench.u(n, 120) ^ 1.1)::int end), bench.uid(n),
   case when n <= :guilds then 'leader' else 'member' end::public.guild_role, now() - interval '99 days' * bench.u(n, 121)
 from generate_series(1, :players * 3 / 5) n;
 insert into wm.guild_member_scores (guild_id, week_start, user_id, wins, score_battles, score_wb)
