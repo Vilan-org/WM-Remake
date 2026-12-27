@@ -91,6 +91,7 @@ q -c "\copy wm.catalog_stage from '$tmp/v2/cards.csv' with (format csv, header t
 pid=$!
 # Une seule session tire par lots de 1 000 tant que le chargement tourne.
 coproc PICK { q; }
+pick=$PICK_PID  # bash efface PICK_PID dès que le coprocessus finit
 nulls=0
 lots=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -102,7 +103,7 @@ done
 wait "$pid" || fail "chargement de v2 en échec"
 pid=
 exec {PICK[1]}>&-
-wait "$PICK_PID"
+wait "$pick"
 ! grep -qE '\b23505\b|duplicate key' "$tmp/log3" || fail "23505 au chargement de v2"
 [[ "$(jq -c '[.unchanged, .updated]' "$tmp/out3")" == "[50,$((rows - 50))]" ]] || fail "v2 : $(cat "$tmp/out3") (unchanged 50 attendu)"
 [[ "$(q -c "select count(*) from wm.card_source x join public.cards c on c.id = x.card_id where c.summary like '% v2'")" == "$rows" ]] ||

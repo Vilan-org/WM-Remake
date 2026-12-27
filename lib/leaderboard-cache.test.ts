@@ -10,18 +10,23 @@ const { guildBoardCall, playerBoardCall } = await import('@/lib/leaderboard-cach
 
 const NOW = Date.parse('2026-10-28T12:00:00Z')
 const board = (weekEnd: string) => ({ entries: [], week_start: '2026-10-26T00:00:00Z', week_end: weekEnd, season: 'S44' })
+// Neuf classés : deux premiers à 120, un à 90, trois à 50, trois à 20 (wm.leaderboard_top, steps, 2550).
+const top = (weekEnd: string | null) => ({ board: 'battles', period: weekEnd ? 'week' : 'all', entries: [], week_start: null, week_end: weekEnd,
+  steps: [[120, 1], [90, 3], [50, 4], [20, 7], [0, 10]] })
 let guild: unknown
+let mine: unknown
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
   guild = board('2026-11-02T00:00:00Z')
+  mine = null // leaderboard_value : SQL NULL à 0
   rpc.mockImplementation(async (fn: string) => {
     if (fn === 'guild_leaderboard') return { data: guild, error: null }
     if (fn === 'guild_board_me') return { data: { user_guild_id: 'g1', mine: { rank: 140, guild_id: 'g1', my_score: 500 } }, error: null }
-    if (fn === 'leaderboard_top') return { data: { board: 'battles', period: 'week', entries: [], week_start: null }, error: null }
-    return { data: null, error: null } // leaderboard_me : SQL NULL
+    if (fn === 'leaderboard_top') return { data: top('2026-11-02T00:00:00Z'), error: null }
+    return { data: mine, error: null }
   })
 })
 afterEach(() => vi.useRealTimers())
@@ -54,11 +59,60 @@ describe('guildBoardCall', () => {
 })
 
 describe('playerBoardCall', () => {
-  it('partagé sous le profil players, me lu hors cache (nul à 0)', async () => {
-    const out = await playerBoardCall({ p_uid: 'u', p_board: 'battles', p_period: 'week' })
+  const args = { p_uid: 'u', p_board: 'battles', p_period: 'week' }
+  const me = async () => ((await playerBoardCall(args)).data as { me: unknown }).me
+
+  it('partagé sous le profil players, valeur lue hors cache ; nul à 0 ; steps et week_end retirés de la réponse', async () => {
+    const out = await playerBoardCall(args)
     expect(calls('leaderboard_top')).toStrictEqual([['leaderboard_top', { p_board: 'battles', p_period: 'week' }]])
-    expect(calls('leaderboard_me')).toStrictEqual([['leaderboard_me', { p_uid: 'u', p_board: 'battles', p_period: 'week' }]])
-    expect((out.data as { me: unknown }).me).toBeNull()
+    expect(calls('leaderboard_value')).toStrictEqual([['leaderboard_value', args]])
+    expect(out).toStrictEqual({ data: { board: 'battles', period: 'week', entries: [], week_start: null, me: null }, error: null })
     expect(cacheLife).toHaveBeenCalledExactlyOnceWith('players')
+  })
+
+  it.each([
+    ['à égalité avec un palier', 50, 4],
+    ['entre deux paliers', 89, 4],
+    ['au premier palier', 120, 1],
+    ['au-dessus du premier', 121, 1],
+    ['au dernier palier', 20, 7],
+    ['sous le dernier : derrière tous les classés', 19, 10],
+  ])('rang d\'une valeur %s (%i) : %i', async (_, value, rank) => {
+    mine = { value, losses: 2 }
+    expect(await me()).toStrictEqual({ rank, value, losses: 2 })
+  })
+
+  it('sans losses hors du classement des victoires', async () => {
+    mine = { value: 90 }
+    expect(await me()).toStrictEqual({ rank: 3, value: 90 })
+  })
+
+  it('semaine qui bascule : le classement partagé de la semaine passée est relu hors cache, le rang vient de la relecture', async () => {
+    mine = { value: 5 }
+    rpc.mockImplementationOnce(async () => ({ data: { ...top('2026-10-26T00:00:00Z'), entries: ['vieux'] }, error: null }))
+    rpc.mockImplementationOnce(async () => ({ data: { ...top('2026-11-02T00:00:00Z'), steps: [[5, 1], [0, 2]] }, error: null }))
+    const out = await playerBoardCall(args)
+    expect(calls('leaderboard_top')).toStrictEqual(Array(2).fill(['leaderboard_top', { p_board: 'battles', p_period: 'week' }]))
+    expect(out.data).toMatchObject({ entries: [], me: { rank: 1, value: 5 } })
+  })
+
+  it('« toujours » (week_end nul) : jamais relu', async () => {
+    rpc.mockImplementationOnce(async () => ({ data: top(null), error: null }))
+    await playerBoardCall({ ...args, p_period: 'all' })
+    expect(calls('leaderboard_top')).toHaveLength(1)
+  })
+
+  it.each([
+    ['du partagé', 0, 'leaderboard_top'],
+    ['de la relecture', 1, 'leaderboard_top'],
+    ['de la valeur', 2, 'leaderboard_value'],
+  ])('une erreur %s est rendue telle quelle', async (_, n, fn) => {
+    const error = { code: '55P03', message: 'x', details: null }
+    const old = { data: top('2026-10-26T00:00:00Z'), error: null }
+    for (let i = 0; i < n; i++) rpc.mockImplementationOnce(async () => old)
+    rpc.mockImplementationOnce(async () => ({ data: null, error }))
+    expect((await playerBoardCall(args)).error?.code).toBe('55P03')
+    expect(rpc).toHaveBeenCalledTimes(n + 1)
+    expect(rpc).toHaveBeenLastCalledWith(fn, expect.anything())
   })
 })
