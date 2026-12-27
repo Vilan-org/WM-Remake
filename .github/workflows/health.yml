@@ -26,9 +26,6 @@ jobs:
       DEMO_URL: https://wmr-ivm.vercel.app
     # Chaque contrôle tourne même si un autre a échoué ; l'issue les nomme par leur id. Journaux et issue sont publics.
     steps:
-      - uses: actions/checkout@v7 # en premier : il vide le dossier, health.json compris
-        with:
-          persist-credentials: false
       - id: sante
         run: |
           curl -fsS --max-time 30 "$DEMO_URL/api/health" > health.json
@@ -64,6 +61,12 @@ jobs:
           r="$(curl -fsS --max-time 30 -H "apikey: $SUPABASE_SECRET_KEY" -H 'Content-Profile: wm' --json '{}' "$SUPABASE_URL/rest/v1/rpc/check_invariants" | jq -c 'map(.check) | unique')"
           echo "$r"
           [[ $r == '[]' ]]
+      # Le clone ne sert qu'à l'issue : en panne, il ne coupe aucun contrôle. `path` : sans lui, il viderait health.json.
+      - uses: actions/checkout@v7
+        if: failure()
+        with:
+          path: depot
+          persist-credentials: false
       - if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,4 +77,4 @@ jobs:
           failed="$(jq -r '[to_entries[] | select(.value.outcome == "failure") | "`\(.key)`"] | join(", ")' <<< "$STEPS")"
           body="Contrôles en échec : $failed. Détail : $RUN_URL"
           if [[ -s health.json ]]; then body+=$'\n\n```json\n'"$(cat health.json)"$'\n```'; fi
-          scripts/alert-issue.sh 'Santé de la démo en échec' "$body"
+          depot/scripts/alert-issue.sh 'Santé de la démo en échec' "$body"
