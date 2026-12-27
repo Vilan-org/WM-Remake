@@ -1,0 +1,70 @@
+name: Parcours de la démo
+
+# À la demande, sur le vrai site : chaque page de R§2, puis chaque route de R§3 (playwright.demo.config.ts), avec les comptes du jeu de démo.
+# Les routes écrivent pour de vrai, entre ces comptes seulement : c'est donc à une personne de le lancer.
+# Dépôt public : ni trace, ni capture, ni cliché de page ; journaux et rapport ne portent ni secret, ni jeton, ni pseudo de vrai joueur.
+on:
+  workflow_dispatch:
+  # Provisoire, à retirer avant la fusion avec la condition du job : GitHub ne lance à la main qu'un fichier déjà vu (M2-8).
+  push:
+    branches: [claude/clever-cannon-59x0dj]
+    paths: ['.github/workflows/demo.yml']
+
+defaults:
+  run:
+    shell: bash # -eo pipefail
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parcours-demo
+  cancel-in-progress: false
+
+jobs:
+  parcours:
+    if: github.event_name == 'workflow_dispatch' # un push fait connaître le fichier, sans toucher la démo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DEMO_URL: https://wmr-ivm.vercel.app
+      SUPABASE_URL: https://iggurckxmoagsajzrnwd.supabase.co
+    steps:
+      - name: Secrets
+        env: &secrets
+          DEMO_GATE_PASSWORD: ${{ secrets.DEMO_GATE_PASSWORD }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          for nom in DEMO_GATE_PASSWORD SUPABASE_SECRET_KEY; do
+            [[ -n ${!nom} ]] || { echo "::error::Secret $nom absent (Settings → Secrets and variables → Actions)"; manque=1; }
+          done
+          [[ -z ${manque:-} ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - id: navigateur
+        run: npx playwright install --with-deps chromium
+      - name: Pages
+        env: *secrets
+        run: PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/pages npx playwright test --config playwright.demo.config.ts pages
+      # Le jeu passe toutes les dix minutes (job wm-demo) et remet amitiés et guildes en ordre : les routes partent juste après lui.
+      - name: Attente du passage du jeu
+        if: ${{ !cancelled() && steps.navigateur.outcome == 'success' }}
+        run: |
+          s=$(( $(date +%s) % 600 ))
+          if (( s < 60 )); then sleep $(( 60 - s )); elif (( s > 360 )); then sleep $(( 660 - s )); fi
+      - name: Routes
+        if: ${{ !cancelled() && steps.navigateur.outcome == 'success' }}
+        env: *secrets
+        run: PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/routes npx playwright test --config playwright.demo.config.ts routes
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.navigateur.outcome == 'success' }}
+        with:
+          name: parcours-demo
+          path: playwright-report/
+          retention-days: 14
