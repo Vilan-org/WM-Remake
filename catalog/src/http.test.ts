@@ -67,10 +67,25 @@ test('maxlag hors du compte des nouvelles tentatives, au moins 5 s, jusqu’à 3
   expect(sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)).toBe(30 * 60_000)
 })
 
+test('internal_api_error_* dans un corps 200 → échec passager, comme un 5xx ; sans fin → abandon', async () => {
+  const down = () => json({ error: { code: 'internal_api_error_DBConnectionError', info: 'Caught exception of type DBConnectionError' } })
+  const once = replies(down, () => json({ ok: 1 }))
+  expect(await settle(createClient({ fetchImpl: once, sleep }).get(URL_A))).toEqual({ ok: 1 })
+  expect(once).toHaveBeenCalledTimes(2)
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([5000])
+
+  const endless = replies(down)
+  expect(await settle(createClient({ fetchImpl: endless, sleep, maxRetries: 2 }).get(URL_A))).toEqual(
+    new Error(`Wikimedia : abandon après 2 nouvelles tentatives (internal_api_error_DBConnectionError) sur ${URL_A}`),
+  )
+  expect(endless).toHaveBeenCalledTimes(3)
+})
+
 test('une autre erreur dans un corps 200 est rejetée tout de suite ; sans code → info, puis « erreur inconnue »', async () => {
   const fetchImpl = replies(() => json({ error: { code: 'toomanyvalues', info: 'Too many values' } }))
   const err = await settle(createClient({ fetchImpl, sleep }).get(URL_A))
   expect(err).toEqual(new Error(`Wikimedia : toomanyvalues sur ${URL_A}`))
+  expect(fetchImpl).toHaveBeenCalledTimes(1)
   expect(sleep).not.toHaveBeenCalled()
 
   const info = replies(() => json({ error: { info: 'Bad request' } }))

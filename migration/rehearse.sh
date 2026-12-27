@@ -227,8 +227,8 @@ end $$;
 create event trigger bloquant on ddl_command_start execute function essai.bloquant();
 SQL
 bascule 0 wm_avance index
-egal "index : 61 de plus, valides, sans wm ni trigger" \
-  $'1 +droit|wm_index.search_text(text,text)\n1 +droit|wm_index\n1 +fonction|wm_index.search_text(text,text)\n61 +index' ajouts
+egal "index : 62 de plus, valides, sans wm ni trigger" \
+  $'1 +droit|wm_index.search_text(text,text)\n1 +droit|wm_index\n1 +fonction|wm_index.search_text(text,text)\n62 +index' ajouts
 q "$avance" -c "update pg_index set indisvalid = false
   where indexrelid in ('public.auctions_active_card_idx'::regclass, 'public.user_cards_user_id_idx'::regclass)"
 indexes >"$tmp/index.txt"
