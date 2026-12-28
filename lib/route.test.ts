@@ -75,6 +75,15 @@ describe('route()', () => {
     expect(rpc).toHaveBeenCalledWith('fn', { p_uid: 'u1', p_page: 2 })
   })
 
+  it('call qui rend `json` → ce texte tel quel, mêmes statut et en-têtes que Response.json', async () => {
+    signedIn()
+    const data = { b: 1, a: 'Œuvre « à »' }, opts = { fn: 'fn', status: 201, headers: { 'Cache-Control': 'no-store' } }
+    const [ecrit, objet] = await Promise.all([{ data: null, json: JSON.stringify(data), error: null }, { data, error: null }]
+      .map((out) => route({ ...opts, call: async () => out })(req(), ctx)))
+    expect([ecrit.status, [...ecrit.headers]]).toEqual([objet.status, [...objet.headers]])
+    expect(await ecrit.text()).toBe(await objet.text())
+  })
+
   it('P0001 à détail JSON → statut recopié, corps sans clé status', async () => {
     signedIn()
     pgError({ code: 'P0001', details: '{"status":409,"code":"bid_too_low","min":110,"error":"m","message":"m"}' })
