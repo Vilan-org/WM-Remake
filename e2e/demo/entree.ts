@@ -49,9 +49,12 @@ export const test = base.extend<object, Entree & { publiable: string }>({
       await page.goto(`${env.site}/gate`)
       // Par le DOM : le titre de l'étape fill() garderait le mot de passe dans le rapport.
       await page.getByLabel('Mot de passe de la démo').evaluate((el, v) => { (el as HTMLInputElement).value = v }, env.porte)
-      await page.getByRole('button', { name: 'Entrer' }).click()
-      await page.waitForURL((u) => u.pathname !== '/gate').catch(() => {
-        throw new Error('La porte n\'a pas ouvert : DEMO_GATE_PASSWORD n\'est pas le mot de passe de la démo.')
+      const [reponse] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST'), page.getByRole('button', { name: 'Entrer' }).click()])
+      await page.waitForURL((u) => u.pathname !== '/gate').catch(async () => {
+        const refuse = await page.getByText('Mot de passe incorrect.').isVisible()
+        throw new Error('La porte n\'a pas ouvert : '
+          + (refuse ? 'DEMO_GATE_PASSWORD n\'est pas le mot de passe de la démo.' : `POST /gate a répondu ${reponse.status()}.`))
       })
     })
     const cookie = (await page.context().cookies()).find((c) => c.name === GATE_COOKIE)

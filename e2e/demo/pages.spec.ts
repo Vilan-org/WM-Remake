@@ -3,7 +3,7 @@ import { globSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
 import { z } from 'zod'
 import { env } from '../../playwright.demo.config.ts'
-import { openPage, PUBLIC } from '../pages'
+import { land, openPage, PUBLIC } from '../pages'
 import { type Appel, COMPTES, Defi, type Joueur, poseCookies, sansDefi, test } from './entree'
 
 const CONNECTEES = ['/pulls', '/collection', '/global-collection', '/trades', '/trades/new', '/marketplace', '/profile', '/battle', '/guild', '/friends',
@@ -73,15 +73,13 @@ for (const [route, cherches] of Object.entries(OBJETS)) {
 test('/pull et /callback redirigent, la cloche et la boutique s\'ouvrent', async ({ page, context, porte, joueur }) => {
   await poseCookies(context, porte, await joueur(COMPTES[0]))
   await saine(page, async () => {
-    await page.goto('/callback')
-    await expect(page).toHaveURL('/login?error=invalid')
-    await page.goto('/pull')
-    await expect(page).toHaveURL('/pulls')
+    await land(page, '/callback', '/login?error=invalid')
+    await land(page, '/pull', '/pulls')
     await page.locator('button[title="Ouvrir la boutique"]').filter({ visible: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Boutique' })).toBeVisible()
+    await page.getByRole('dialog', { name: 'Boutique' }).waitFor()
     await page.keyboard.press('Escape')
     await page.locator('button[aria-label="Notifications"]').click()
-    await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
+    await page.getByRole('dialog', { name: 'Notifications' }).waitFor()
   })
 })
 

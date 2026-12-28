@@ -1,7 +1,8 @@
 name: Parcours de la démo
 
 # À la demande, sur le vrai site : chaque page de R§2, puis chaque route de R§3 (playwright.demo.config.ts), avec les comptes du jeu de démo.
-# Les routes écrivent pour de vrai, entre ces comptes seulement : c'est donc à une personne de le lancer.
+# Les routes écrivent pour de vrai, entre ces comptes seulement : c'est donc à une personne de le lancer. Laisser dix minutes entre deux tirs :
+# la vente du premier tient jusque-là une des cinq places de Demo_Houle (« Limite de 5 enchères actives atteinte » si le jeu a pris les autres).
 # Dépôt public : ni trace, ni capture, ni cliché de page ; journaux et rapport ne portent ni secret, ni jeton, ni pseudo de vrai joueur.
 on:
   workflow_dispatch:
