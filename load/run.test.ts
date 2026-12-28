@@ -1,6 +1,6 @@
 // Partie pure du tir de charge : ce qui se lit (journal de PostgreSQL, pgbench, /metrics, résumé de run.sh) et ce qui se juge.
 import { describe, expect, it, vi } from 'vitest'
-import { banc, dureesParPalier, latences, LIMITE, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+import { banc, dureesParPalier, latences, LIMITE, machine, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
 
 vi.mock('server-only', () => ({})) // lib/route.ts charge le client admin
 const { readLimited } = await import('@/lib/read-limit')
@@ -61,6 +61,11 @@ describe('lecture des relevés', () => {
     expect(pool(METRICS)).toEqual({ attente: 0, delais: 2 })
     expect(pool(METRICS.replace('waiting 3.0', 'waiting 15.0')).attente).toBe(5)
     expect(pool('').attente).toBeNaN()
+  })
+  it('/proc/stat : la machine entière, en secondes de cœur ; le repos ne compte pas, ni la ligne d’un seul cœur', () => {
+    // user nice system idle iowait irq softirq steal guest guest_nice, en centièmes ; guest est déjà dans user.
+    expect(machine('cpu  1000 20 300 9000 150 4 26 75 500 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n'))
+      .toEqual({ 'la machine, occupés': 13.5, 'la machine, en attente du disque': 1.5, 'la machine, volés': 0.75 })
   })
   it('résumé de load/bench/run.sh', () => {
     expect(banc(`== Résumé
