@@ -96,10 +96,14 @@ describe('verdict', () => {
     expect(texte).toContain('cœurs postgres : 0,62')
     expect(texte).toContain(SCENARIOS.s1.neProuvePas)
   })
-  it('chaque scénario dit ce qu’il ne prouve pas et juge invariants et interblocages', () => {
-    for (const s of Object.values(SCENARIOS)) {
+  it('chaque scénario dit ce qu’il ne prouve pas et juge invariants et interblocages ; par HTTP, aussi la masse, les abandons et les écritures', () => {
+    const http = ['masse monétaire, écart', 'itérations de k6 abandonnées ou interrompues', 'succès de k6 sans écriture en base, ou l’inverse']
+    for (const [nom, s] of Object.entries(SCENARIOS)) {
       expect(s.neProuvePas.length).toBeGreaterThan(20)
-      expect(s.criteres.map((c) => c.mesure)).toEqual(expect.arrayContaining(['invariants', 'interblocages']))
+      expect(s.criteres.map((c) => c.mesure)).toEqual(expect.arrayContaining(['invariants', 'interblocages', ...(nom === 's5' ? [] : http)]))
     }
+  })
+  it('S3 juge les pannes de ses deux paliers', () => {
+    expect(SCENARIOS.s3.criteres).toEqual(expect.arrayContaining([{ mesure: 'guerre : pannes', vaut: 0 }, { mesure: '150 mises/s : pannes', vaut: 0 }]))
   })
 })

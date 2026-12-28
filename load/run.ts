@@ -50,7 +50,7 @@ export const SCENARIOS: Record<string, { titre: string; criteres: Critere[]; neP
       { mesure: 'échecs', vaut: 0 },
       { mesure: '100 req/s : p95', sous: 200, unite: 'ms' },
       // Par processus, trois enchères relues chaque seconde et deux pages toutes les 2 s : 12/s à trois, quel que soit le nombre de lecteurs
-      // (D §9.7 : moins de 100/s).
+      // (D §9.7 : moins de 100/s). De 12 à 15, la première lecture de chaque clé : 1,5/s de plus sur les 10 s de --court, 0,1 sur les 120 s du tir.
       { mesure: '300 req/s : lectures du marché en base', sous: 15, unite: '/s' },
       { mesure: 'lectures en base, palier de 300 sur palier de 100', sous: 1.2 },
       ...HTTP,
@@ -66,6 +66,7 @@ export const SCENARIOS: Record<string, { titre: string; criteres: Critere[]; neP
       { mesure: 'guerre : mises après la fin', vaut: 0 },
       { mesure: 'guerre : dernière mise à moins de 10 s de la fin', vaut: 0 },
       { mesure: '150 mises/s : mises acceptées', min: 148, unite: '/s' },
+      { mesure: '150 mises/s : pannes', vaut: 0 },
       { mesure: '150 mises/s : p95 en base de place_bid', sous: 20, unite: 'ms' },
       ...HTTP,
     ],
@@ -352,7 +353,7 @@ const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
     return {
       'guerre : mises acceptées': g('checks{action:mises}').passes / d, 'guerre : pannes': g('http_req_failed').passes, 'guerre : enchères prolongées sur 5': prolongees,
       'guerre : mises après la fin': apres, 'guerre : dernière mise à moins de 10 s de la fin': tard,
-      '150 mises/s : mises acceptées': h('checks').passes / s, '150 mises/s : p95 en base de place_bid': percentile((await t.journal()).get('150 mises/s')?.get('place_bid') ?? [], 95),
+      '150 mises/s : mises acceptées': h('checks').passes / s, '150 mises/s : pannes': h('http_req_failed').passes, '150 mises/s : p95 en base de place_bid': percentile((await t.journal()).get('150 mises/s')?.get('place_bid') ?? [], 95),
       'guerre : p95 HTTP (ms)': g('http_req_duration')['p(95)'], '150 mises/s : p95 HTTP (ms)': h('http_req_duration')['p(95)'],
     }
   },
