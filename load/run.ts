@@ -376,8 +376,8 @@ const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
     }
   },
   async s7(t) {
-    // À 400 lectures par minute, un robot met 13 s à épuiser ses 60 d'avance : la mesure sous charge vient après, même en --court.
-    const calme = t.duree(30), avance = t.court ? 20 : 90, rapports: { med: number; p95: number }[] = [], m = { echecs: 0, servies: 0, pannes: 0 }
+    // Un robot met 13 s à épuiser ses 60 d'avance, et la file née pendant ce temps doit se vider : la mesure vient après, même en --court.
+    const calme = t.duree(30), avance = t.court ? 40 : 90, rapports: { med: number; p95: number }[] = [], m = { echecs: 0, servies: 0, pannes: 0 }
     for (const i of [1, 2, 3]) {
       const h = await t.k6(`alternance ${i}`, 2 * calme + avance, {
         calme: debit('temoin', 40, calme),
