@@ -1,6 +1,6 @@
 -- ADDITIVE : lectures sous la charge (M8, Task 15 ; tir S6, D§9.7) — sans filtre, le total de wm.market_list vient du séquestre au lieu d'un
--- décompte des enchères actives, que chaque mise ralentissait ; wm.battles_list lit chaque bataille close une fois au lieu de onze. Mêmes
--- réponses. Effet sur les règles du jeu : aucun. Idempotente.
+-- décompte des enchères actives, que chaque mise ralentissait ; wm.battles_list lit chaque bataille close une fois au lieu de onze ;
+-- wm.friends_list ne passe plus par wm.friendship_json à chaque ligne. Mêmes réponses. Effet sur les règles du jeu : aucun. Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : aucun DELETE/UPDATE ici.
 
 -- Le total compte le séquestre par sa clé, sans relire la table sur les pages que le dernier vacuum a marquées. Chaque règlement démarque la
@@ -76,6 +76,20 @@ returns jsonb language sql stable security definer set search_path = '' as $$
             (case when (k.b).challenger_id = p_uid then (k.b).opponent_id else (k.b).challenger_id end)::text o) g) x),
     'challenge_quota', wm.battle_quota(p_uid, p_tz),
     'rules', (select value from wm.config where key = 'battle'))
+$$;
+
+-- Redéfinie de 1710 : même signature, même réponse. Chaque ligne est celle de wm.friendship_json (2500), écrite ici : appelée par ligne, cette
+-- fonction faisait replanifier les requêtes de player_tags et de presence à chaque amitié ; ici elles sont planifiées une fois pour la liste.
+create or replace function wm.friends_list(p_uid uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('friendships', coalesce(jsonb_agg(to_jsonb(f) || jsonb_build_object(
+    'requester', (select jsonb_build_object('id', p.id, 'username', p.username, 'avatar_url', p.avatar_url) || wm.player_tags(p, f.status = 'accepted')
+        || wm.presence(p, f.status = 'accepted')
+      from public.profiles p where p.id = f.requester_id),
+    'addressee', (select jsonb_build_object('id', p.id, 'username', p.username, 'avatar_url', p.avatar_url) || wm.player_tags(p, f.status = 'accepted')
+        || wm.presence(p, f.status = 'accepted')
+      from public.profiles p where p.id = f.addressee_id)) order by f.created_at desc, f.id), '[]'))
+  from public.friendships f where p_uid in (f.requester_id, f.addressee_id)
 $$;
 
 revoke all on schema wm from public, anon, authenticated;

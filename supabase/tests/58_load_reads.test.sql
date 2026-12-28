@@ -1,6 +1,6 @@
 -- Lectures sous la charge (2570_wm_load_reads.sql) : total de la liste du marché égal au nombre d'enchères actives à chaque étape de leur vie,
--- avec et sans filtre ; sans filtre, une page ne lit que ses enchères ; liste des batailles qui lit chaque bataille une fois. Une seule
--- transaction pour tout le fichier (now() figé), sur une base sans enchère.
+-- avec et sans filtre ; sans filtre, une page ne lit que ses enchères ; liste des batailles qui lit chaque bataille une fois ; liste des amis
+-- écrite sans friendship_json, et égale à elle. Une seule transaction pour tout le fichier (now() figé), sur une base sans enchère.
 
 -- Joueur vérifié, rafale de mises en vente à zéro.
 create function pg_temp.player(p_name text, p_balance int default 0) returns uuid language plpgsql as $$
@@ -91,4 +91,24 @@ do $$ declare a uuid := tests.make_user('Bataille1'); b uuid := tests.make_user(
   assert pg_stat_get_xact_function_calls(f) - n0 = 4, format('%s appels de battle_json pour 4 batailles', pg_stat_get_xact_function_calls(f) - n0);
   assert (select count(*) = 4 and bool_and(x -> 'summary' = '{"my_hp": 5, "my_max": 10, "their_hp": 0, "their_max": 10}')
     from jsonb_array_elements(d -> 'battles') x), d::text;
+end $$;
+
+-- friends_list a son propre corps : chaque ligne reste celle de friendship_json, que la liste n'appelle plus. 16 amitiés : dans les deux sens,
+-- acceptée ou en attente, profil public ou privé, présence montrée ou masquée ; guilde et PRO mêlés, dates à égalité deux par deux.
+do $$ declare moi uuid := tests.make_user('AmiMoi'); f constant oid := 'wm.friendship_json'::regproc; g uuid; n0 bigint; d jsonb; begin
+  create temp table ami on commit drop as select i, tests.make_user('Ami' || i) u from generate_series(0, 15) i;
+  update public.profiles p set is_public = i & 4 = 0, is_pro = i % 5 = 0, last_seen_at = now() - make_interval(mins => i) from ami where p.id = u;
+  insert into wm.user_prefs (user_id, hide_presence) select u, i & 8 > 0 from ami
+    on conflict (user_id) do update set hide_presence = excluded.hide_presence;
+  insert into public.guilds (name, leader_id) values ('Guilde des amis', moi) returning id into g;
+  insert into public.guild_members (guild_id, user_id, role) select g, u, 'member' from ami where i % 3 = 0;
+  insert into public.friendships (requester_id, addressee_id, status, created_at) select case when i & 1 = 0 then moi else u end,
+    case when i & 1 = 0 then u else moi end, (case when i & 2 = 0 then 'accepted' else 'pending' end)::public.friendship_status,
+    now() - make_interval(hours => i / 2) from ami;
+  n0 := coalesce(pg_stat_get_xact_function_calls(f), 0);
+  d := wm.friends_list(moi) -> 'friendships';
+  assert coalesce(pg_stat_get_xact_function_calls(f), 0) = n0, format('%s appels de friendship_json par la liste des amis',
+    pg_stat_get_xact_function_calls(f) - n0);
+  assert d = (select jsonb_agg(wm.friendship_json(x) order by x.created_at desc, x.id) from public.friendships x), 'lignes : ' || d::text;
+  assert pg_stat_get_xact_function_calls(f) - n0 = 16, 'compteur d''appels';
 end $$;
