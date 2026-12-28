@@ -14,7 +14,7 @@
 
     | Critère | État |
     |---|---|
-    | S1 à S7 en tables journalisées | [TIR FINAL] ; chiffres et limites dans `docs/charge.md` |
+    | S1 à S7 en tables journalisées | **joués, pas tous tenus**. Sur la version finale : S2, S4 et S5 à chaque tir (4 sur 4), S3 6 fois sur 7, S6 2 sur 4, S7 2 sur 8, S1 1 sur 4 ; chiffres et limites dans `docs/charge.md` |
     | Porte et `noindex` vérifiés de l'extérieur | tenu : `health.yml`, chaque jour |
     | Chaque page de R§2 et chaque route de R§3 sur la démo | **ouvert** : tenu au banc ; `demo.yml` attend la mise en ligne, le jeu de démo et le secret `DEMO_GATE_PASSWORD` |
     | `health.yml` vert 7 jours de suite | **en cours** : vert chaque jour du 2026-12-24 au 2026-12-27 ; tenu si les passages des 28, 29 et 30 le sont |

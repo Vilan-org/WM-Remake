@@ -854,7 +854,7 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 | Mises sur une seule enchère | 589/s, 0 interblocage |
 | Règlement | 5 000 enchères en 97 ms |
 
-**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons. Les tirs du M8, eux aussi en tables journalisées, sur PG17, sont dans `docs/charge.md`. L'écart est net pour les paquets : au premier tir, la base seule n'a pas atteint 1 000 ouvertures/s, loin des 3 200 du tableau (`docs/charge.md`, S1) [TIR FINAL S1]. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
+**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons. Les tirs du M8, eux aussi en tables journalisées, sur PG17, sont dans `docs/charge.md`. L'écart est net pour les paquets : au premier tir, la base seule n'a pas atteint 1 000 ouvertures/s, loin des 3 200 du tableau (`docs/charge.md`, S1). Sur la version finale, elle en a obtenu 408 à 873 par seconde, selon la machine prêtée. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
 
 ### 9.7 Plan de test de charge (`load.yml`, k6 dans Actions)
 - **Cible** : un projet Supabase Pro temporaire `wm-load`, passé en compute 4 cœurs le temps des tirs (environ 2 h), puis supprimé. **Non fait au M8** (R1, aucune dépense) : c'est le repli décrit sous le tableau qui a servi.
@@ -877,7 +877,7 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 - **Charges réduites** : S1 à 150/s par HTTP et 300/s base seule (1 000/s : débit obtenu publié, sans critère) ; S2 à 100 puis 300 req/s ; S6 à 250 req/s, soit environ 2 000 joueurs et non 25 000 ; S7 à 40 robots. Les débits d'origine restent **non prouvés**.
 - **S3** : le p95 HTTP de la guerre est publié sans critère (500 joueurs en boucle fermée mesurent leur propre file) ; un second palier à 150 mises/s juge le temps en base, sous 20 ms.
 - **S6** : le CPU de la base est publié sans critère.
-- **S7** : le tableau demande le p95 des autres à moins de +10 %. Le critère codé demande la **médiane** à moins de +10 % et le **p95 au plus doublé**, sur la médiane de trois alternances calme et charge. Raison : sans robot, le p95 varie déjà de plus de 10 % d'un relevé à l'autre du même tir. La cible d'origine n'est donc pas prouvée, et les mesures faites jusqu'ici en sont loin. Relevés : `docs/charge.md`, parties 2 à 4 [TIR FINAL S7].
+- **S7** : le tableau demande le p95 des autres à moins de +10 %. Le critère codé demande la **médiane** à moins de +10 % et le **p95 au plus doublé**, sur la médiane de trois alternances calme et charge. Raison : sans robot, le p95 varie déjà de plus de 10 % d'un relevé à l'autre du même tir. La cible d'origine n'est donc pas prouvée, et les mesures faites jusqu'ici en sont loin. Relevés : `docs/charge.md`, parties 2 à 4. Sur la version finale, même le critère codé n'est tenu que 2 fois sur 8.
 - **Rejouer sur un projet payant** demande d'adapter `load/run.ts` : il refuse toute base qui n'est pas locale, et `load/seed.sql` toute base autre que `wm_test`.
 
 Après chaque tir, on archive en artefacts `select wm.check_invariants()` et le top 20 de `pg_stat_statements` (sauf S5, qui n'archive que le résumé de `load/bench/run.sh`, invariants compris).

@@ -82,7 +82,7 @@ export const SCENARIOS: Record<string, { titre: string; criteres: Critere[]; neP
       { mesure: 'p95', sous: 150, unite: 'ms' },
       ...HTTP,
     ],
-    neProuvePas: 'l’effet d’un cache disque froid : la base tient en mémoire.',
+    neProuvePas: 'les premières lectures d’une base qui vient de démarrer, ni un disque lent.',
   },
   s5: {
     titre: 'Échanges 100 ↔ 100 en parallèle',
