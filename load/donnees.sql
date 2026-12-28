@@ -1,5 +1,6 @@
 -- Qui fait quoi pendant un tir : listes JSON écrites dans :dossier, lues par load/k6.js. Joueurs désignés par leur numéro, parmi les
--- :joueurs premiers (ceux qui ont un cookie) ; :duree est celle du plus long palier, en secondes : assez de cibles pour ne jamais resservir.
+-- :joueurs premiers (ceux qui ont un cookie) ; :duree est celle du plus long palier, chauffe comprise, en secondes : assez de cibles pour ne jamais
+-- resservir.
 \set ON_ERROR_STOP on
 \pset format unaligned
 \pset tuples_only on
@@ -43,9 +44,11 @@ where f.status = 'accepted' and a.n > 10 and b.n > 10;
 \o :dossier/amis.json
 select json_agg(json_build_array(n, ami, username)) from (select * from ami where is_public order by random() limit 5000) x;
 
--- [joueur, uid, ses 3 cartes] de l'auteur du défi puis de son ami ; un seul défi par auteur (3 par jour). Cartes gardées hors des défausses.
+-- [joueur, uid, ses 3 cartes] de l'auteur du défi puis de son ami ; un seul défi par auteur (3 par jour). Cartes qu'aucun autre
+-- scénario ne sort de sa main pendant le tir : ni défausse, ni vente, ni échange en attente.
 create temp table main as select n, id, (select json_agg(card_id) from (select distinct on (c.card_id) c.card_id from public.user_cards c
-    where c.user_id = j.id and not exists (select from libre l where l.id = c.id) order by c.card_id limit 3) x) cartes
+    where c.user_id = j.id and not exists (select from libre l where l.id = c.id)
+      and not exists (select from engagee e where e.offered_by = c.user_id and e.card_id = c.card_id) order by c.card_id limit 3) x) cartes
 from j where n in (select n from ami union select n_ami from ami);
 \o :dossier/batailles.json
 select json_agg(json_build_array(a.n, a.id, a.cartes, b.n, b.id, b.cartes)) from (select distinct on (n) n, n_ami from ami order by n, n_ami) d
