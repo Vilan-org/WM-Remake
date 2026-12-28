@@ -11,11 +11,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 here="$root/load/bench"
 pgbench="${PGBIN:-/usr/lib/postgresql/16/bin}/pgbench"
 [[ -z "${DATABASE_URL:-}" || $DATABASE_URL =~ @(127\.0\.0\.1|localhost)[:/] ]] || { echo "bench : DATABASE_URL, serveur local seulement" >&2; exit 1; }
+tmp="$(mktemp -d)"
+trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT  # avant le montage : arrêté en plein milieu, il laisserait son cluster
 # En deux temps : un eval de chaîne vide réussirait, alors qu'une affectation en échec arrête le script (set -e).
 out="$(PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
 eval "$out"
-tmp="$(mktemp -d)"
-trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT
 q() { psql "$DATABASE_URL" -qXAt -v ON_ERROR_STOP=1 "$@"; }
 fail() { echo "bench : $*" >&2; exit 1; }
 

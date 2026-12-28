@@ -9,6 +9,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { createInterface } from 'node:readline'
+import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { assertFree, startBackend, startNext } from '../contract/harness.ts'
@@ -186,9 +187,11 @@ const ADMIN_POSTGREST = '54326'
 const JOUEURS = 30_000
 const LOCAL = /@(127\.0\.0\.1|localhost)[:/]/
 const dire = (texte: string) => console.error(`${new Date().toISOString().slice(11, 19)} ${texte}`)
+// SIGINT ou SIGTERM, autant de fois qu'il vient : la commande en cours est arrêtée, la suivante échoue, et le tir finit par son ménage (finally).
+const coupure = new AbortController()
 // Toujours asynchrone : la passerelle du banc tourne dans ce processus, un appel bloquant l'arrêterait en plein tir.
 const lance = (commande: string, args: string[], env: Record<string, string> = {}) =>
-  promisify(execFile)(commande, args, { cwd: racine, maxBuffer: 2 ** 28, env: { ...process.env, ...env } }).then((r) => r.stdout.trim())
+  promisify(execFile)(commande, args, { cwd: racine, maxBuffer: 2 ** 28, env: { ...process.env, ...env }, signal: coupure.signal }).then((r) => r.stdout.trim())
 
 type Resume = Record<string, { values: Record<string, number> }>
 type Palier = { duree_s: number; k6: Resume; perdues: number; appels: Record<string, number>; pool: { releves: number; file: number; delais: number }; coeurs: Mesures; top20: unknown }
@@ -419,7 +422,6 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
   mkdirSync(dossier, { recursive: true })
   const arrets: (() => Promise<void>)[] = []
   const arreter = async () => { for (const stop of arrets.splice(0).reverse()) await stop().catch((e: unknown) => console.error(e)) }
-  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => void arreter().then(() => process.exit(1)))
   try {
     await assertFree(Number(ADMIN_POSTGREST)) // les autres ports du banc le sont par startBackend
     const backend = await startBackend()
@@ -434,6 +436,7 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
     for (const r of ['log_min_duration_sample = 0', `log_statement_sample_rate = ${court ? 1 : nom === 's6' ? 0.02 : 0.2}`, 'log_parameter_max_length = 0']) await t.sql(`alter system set ${r}`)
     await t.sql('select pg_reload_conf()')
     for (const port of nom === 's7' ? [undefined] : [undefined, 3102, 3103]) {
+      coupure.signal.throwIfAborted()
       const next = await startNext('plain', backend, port)
       arrets.push(next.stop)
       serveurs.push(next.baseUrl)
@@ -481,9 +484,17 @@ async function main(nom: string, options: string[]): Promise<number> {
     console.error(`usage : node load/run.ts <${Object.keys(SCENARIOS).join('|')}> [--court]`)
     return 2
   }
-  // S5 est le banc des échanges, qui monte sa base ; il s'arrête et sort en erreur sur sa première faute, dite sur stderr.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+    dire(`${signal} : arrêt`)
+    coupure.abort()
+  })
+  // S5 est le banc des échanges, qui monte sa base ; il s'arrête et sort en erreur sur sa première faute, dite sur stderr. Dans son groupe à lui :
+  // un arrêt atteint aussi ses psql et pgbench, et son trap arrête PostgreSQL.
   const s5 = async () => {
-    const resume = (await lance('bash', ['load/bench/run.sh'])).split('== Résumé').at(-1)!
+    const p = spawn('bash', ['load/bench/run.sh'], { cwd: racine, detached: true, stdio: ['ignore', 'pipe', 'inherit'] }), fini = once(p, 'close')
+    coupure.signal.addEventListener('abort', () => p.exitCode ?? process.kill(-p.pid!, 'SIGTERM'))
+    const resume = (await text(p.stdout)).trim().split('== Résumé').at(-1)!, [code] = await fini as [number | null]
+    if (code !== 0) throw new Error(`load/bench/run.sh : code ${code}`)
     return { mesures: banc(resume), detail: { resume } }
   }
   const { mesures, detail } = nom === 's5' ? await s5() : await charge(nom, court)
