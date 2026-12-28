@@ -1,6 +1,9 @@
 // Partie pure du tir de charge : ce qui se lit (journal de PostgreSQL, pgbench, /metrics, résumé de run.sh) et ce qui se juge.
-import { describe, expect, it } from 'vitest'
-import { banc, dureesParPalier, latences, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { banc, dureesParPalier, latences, LIMITE, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+
+vi.mock('server-only', () => ({})) // lib/route.ts charge le client admin
+const { readLimited } = await import('@/lib/read-limit')
 
 // Lignes d'un vrai journal (PostgreSQL 16, PostgREST 12.2.3, log_parameter_max_length = 0), requêtes raccourcies.
 const JOURNAL = `2026-12-27 22:33:20.001 UTC [20600] LOG:  duration: 99.000 ms  execute 9: WITH pgrst_source AS (SELECT "wm"."open_pack"("p_uid" := x))
@@ -63,6 +66,15 @@ interblocages : 0 ; invariants : []
 `)).toEqual({ 'échange 100 ↔ 100 p95': 118.3, 'échange 100 ↔ 100 max': 140.1, 'échanges acceptés': 100, interblocages: 0, invariants: 0 })
     expect(Object.values(banc('bench : transactions en échec'))).toEqual([NaN, NaN, NaN, NaN, NaN])
   })
+})
+
+it('S7 juge la limite que l’application applique', () => {
+  const admises = (now: number) => {
+    let n = 0
+    while (!readLimited('robot', '/api/marketplace/x', now)) n++
+    return n
+  }
+  expect({ avance: admises(1e6), parSeconde: admises(1e6 + 10_000) / 10 }).toEqual(LIMITE)
 })
 
 describe('verdict', () => {
