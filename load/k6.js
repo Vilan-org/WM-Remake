@@ -13,7 +13,8 @@ const SERVEURS = __ENV.SERVEURS.split(','), MEMBRES = Number(__ENV.MEMBRES), PAG
 http.setResponseCallback(http.expectedStatuses(200, 201))
 const MISE = http.expectedStatuses(200, 409), ROBOT = http.expectedStatuses(200, 429)
 
-const tour = () => exec.scenario.iterationInTest
+// DEPART : les cibles que la chauffe de S6 a déjà prises (load/run.ts).
+const tour = () => Number(__ENV.DEPART ?? 0) + exec.scenario.iterationInTest
 const joueur = (i) => 1 + (i % cookies.length)
 let envoi = 0
 

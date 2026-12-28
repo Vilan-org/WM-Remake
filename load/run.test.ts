@@ -1,6 +1,6 @@
 // Partie pure du tir de charge : ce qui se lit (journal de PostgreSQL, pgbench, /metrics, résumé de run.sh) et ce qui se juge.
 import { describe, expect, it, vi } from 'vitest'
-import { banc, dureesParPalier, latences, LIMITE, machine, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+import { banc, dureesParPalier, latences, LIMITE, machine, melange, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
 
 vi.mock('server-only', () => ({})) // lib/route.ts charge le client admin
 const { readLimited } = await import('@/lib/read-limit')
@@ -84,6 +84,30 @@ it('S7 juge la limite que l’application applique', () => {
     return n
   }
   expect({ avance: admises(1e6), parSeconde: admises(1e6 + 10_000) / 10 }).toEqual(LIMITE)
+})
+
+describe('mélange de S6', () => {
+  const { chauffe, mesure } = melange(1_800, 20)
+  it('la mesure garde ses débits, sa durée et ses joueurs k6 : deux secondes de débit, 10 au moins', () => {
+    const vu = Object.entries(mesure).map(([nom, s]) => [nom, s.executor, s.rate, s.timeUnit, s.duration, s.preAllocatedVUs])
+    expect(vu).toEqual([
+      ['ouvrir', 'constant-arrival-rate', 25, '1s', '1800s', 50], ['defausser', 'constant-arrival-rate', 40, '1s', '1800s', 80],
+      ['miserFroide', 'constant-arrival-rate', 8, '1s', '1800s', 16], ['miserChaude', 'constant-arrival-rate', 4, '1s', '1800s', 10],
+      ['vendre', 'constant-arrival-rate', 5, '2s', '1800s', 10], ['echanger', 'constant-arrival-rate', 1, '1s', '1800s', 10],
+      ['ecrire', 'constant-arrival-rate', 4, '1s', '1800s', 10], ['batailler', 'constant-arrival-rate', 1, '4s', '1800s', 10],
+      ['lecture', 'constant-arrival-rate', 158, '1s', '1800s', 316],
+    ])
+  })
+  it('la chauffe monte au plein débit de chaque action, puis le tient', () => {
+    expect(Object.keys(chauffe)).toEqual(Object.keys(mesure))
+    for (const [nom, s] of Object.entries(chauffe)) {
+      const { exec, rate, timeUnit, preAllocatedVUs } = mesure[nom]
+      expect(s).toEqual({ executor: 'ramping-arrival-rate', exec, timeUnit, preAllocatedVUs, stages: [{ target: rate, duration: '20s' }, { target: rate, duration: '20s' }] })
+    }
+  })
+  it('la mesure ne reprend aucune cible de la chauffe', () => {
+    for (const { rate, timeUnit, env } of Object.values(mesure)) expect(Number(env.DEPART)).toBeGreaterThanOrEqual((rate * (20 / 2 + 20)) / parseInt(timeUnit))
+  })
 })
 
 describe('verdict', () => {

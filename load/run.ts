@@ -200,12 +200,16 @@ const lance = (commande: string, args: string[], env: Record<string, string> = {
   promisify(execFile)(commande, args, { cwd: racine, maxBuffer: 2 ** 28, env: { ...process.env, ...env }, signal: coupure.signal }).then((r) => r.stdout.trim())
 
 type Resume = Record<string, { values: Record<string, number> }>
-type Palier = { duree_s: number; k6: Resume; perdues: number; appels: Record<string, number>; pool: { releves: number; file: number; delais: number }; coeurs: Mesures; top20: unknown }
+type Palier = {
+  duree_s: number; k6: Resume; perdues: number; appels: Record<string, number>; pool: { releves: number; file: number; delais: number }; coeurs: Mesures; top20: unknown
+  parSeconde: { file: number[]; occupes: number[] } // file au pool et cœurs occupés de la machine
+}
 const nul = { values: { passes: 0, fails: 0, count: 0, med: NaN, 'p(95)': NaN } }
 
 class Tir {
   paliers: Record<string, Palier> = {}
   succes: Mesures = {}
+  passes = 0
   readonly url: string
   readonly court: boolean
   readonly serveurs: string[]
@@ -224,7 +228,8 @@ class Tir {
   // Un palier : un passage de k6, ses relevés autour et pendant.
   async k6(palier: string, duree: number, scenarios: Record<string, object>): Promise<(metrique: string, etiquette?: string) => Record<string, number>> {
     dire(`palier « ${palier} », ${duree} s`)
-    const n = Object.keys(this.paliers).length
+    // Jamais remis à zéro : il fait les clés d'idempotence, et une clé de la chauffe resservie rendrait sa réponse sans rien écrire.
+    const n = this.passes++
     const plan = `${dossier}/plan-${n}.json`, resume = `${dossier}/resume-${n}.json`
     // k6 ne détaille une étiquette dans son résumé que si un seuil la cite : ceux-ci tiennent toujours, verdict() juge.
     const actions = ['lectures', 'ouvertures', 'mises', 'défausses', 'ventes', 'échanges', 'messages', 'batailles', 'témoins', 'robots']
@@ -234,13 +239,19 @@ class Tir {
     ])
     writeFileSync(plan, JSON.stringify({ scenarios, thresholds, summaryTrendStats: ['med', 'p(95)', 'max'] }))
 
-    const releves: ReturnType<typeof pool>[] = []
+    const releves: ReturnType<typeof pool>[] = [], occupes: number[] = []
     let panne: unknown
     const chaque = (ms: number, f: () => Promise<unknown>) => setInterval(() => void f().catch((e: unknown) => (panne ??= e)), ms)
     await this.sql('select bench.pg_stat_statements_reset()')
     await this.marque(palier)
+    let dernier = { t: performance.now(), s: occupees() }
     const minuteries = [
-      chaque(1_000, async () => releves.push(pool(await (await fetch(`http://127.0.0.1:${ADMIN_POSTGREST}/metrics`)).text()))),
+      chaque(1_000, async () => {
+        const ici = { t: performance.now(), s: occupees() }
+        occupes.push(Math.round((100_000 * (ici.s - dernier.s)) / (ici.t - dernier.t)) / 100)
+        dernier = ici
+        releves.push(pool(await (await fetch(`http://127.0.0.1:${ADMIN_POSTGREST}/metrics`)).text()))
+      }),
       chaque(10_000, () => this.sql('select wm.settle_due_auctions(500)')), // pg_cron manque au banc
     ]
     const t0 = performance.now(), cpu0 = cpu()
@@ -264,6 +275,7 @@ class Tir {
       appels: JSON.parse(await this.sql(`select coalesce(json_object_agg(f, n), '{}') from (select substring(query from '"wm"\\."(\\w+)"\\(') f,
         round(sum(calls) / ${duree}, 2) n from bench.pg_stat_statements group by 1) x where f is not null`)) as Record<string, number>,
       pool: { releves: releves.length, file: releves.filter((r) => !(r.attente === 0)).length, delais: (releves.at(-1)?.delais ?? NaN) - releves[0]?.delais },
+      parSeconde: { file: releves.map((r) => r.attente), occupes },
       coeurs: Object.fromEntries(Object.entries(cpu1).map(([k, v]) => [k, Math.max(0, v - (cpu0[k] ?? 0)) / secondes])),
       top20: JSON.parse(await this.sql(`select json_agg(t) from (select calls, round(total_exec_time::numeric) total_ms, round(mean_exec_time::numeric, 2) moyenne_ms,
         round(max_exec_time::numeric, 1) max_ms, left(query, 400) requete from bench.pg_stat_statements order by total_exec_time desc limit 20) t`)),
@@ -320,6 +332,7 @@ function cpu(): Mesures {
   }
   return { ...total, ...machine(readFileSync('/proc/stat', 'utf8')) }
 }
+const occupees = () => machine(readFileSync('/proc/stat', 'utf8'))['la machine, occupés']
 
 // La masse : soldes et mises en tête, moins l'argent créé avec trace (grand livre hors mises, ventes et échanges ; défausses, comptées à part).
 const ETAT = `select json_build_object(
@@ -333,6 +346,27 @@ const ETAT = `select json_build_object(
 
 const debit = (exec: string, rate: number, duree: number, plus: object = {}) =>
   ({ executor: 'constant-arrival-rate', exec, rate, timeUnit: '1s', duration: `${duree}s`, preAllocatedVUs: Math.max(10, Math.ceil(rate * 2)), ...plus })
+
+// S6 : les écritures de D §9.1 divisées par douze, une bataille toutes les quatre secondes, et des lectures jusqu'à 250 req/s.
+// chauffe : le même mélange, qui monte au plein débit en `montee` secondes puis le tient autant. À froid, une requête coûte au serveur près du double,
+// et des centaines de connexions neuves attendent chacune son tour : le tir mesurerait son propre départ.
+// mesure : ses cibles commencent après celles de la chauffe (DEPART, lu par load/k6.js).
+export function melange(duree: number, montee: number) {
+  const mesure = {
+    ouvrir: debit('ouvrir', 25, duree), defausser: debit('defausser', 40, duree), miserFroide: debit('miserFroide', 8, duree), miserChaude: debit('miserChaude', 4, duree),
+    vendre: debit('vendre', 5, duree, { timeUnit: '2s' }), echanger: debit('echanger', 1, duree), ecrire: debit('ecrire', 4, duree),
+    batailler: debit('batailler', 1, duree, { timeUnit: '4s' }), lecture: debit('lecture', 158, duree),
+  }
+  const pour = <T>(f: (s: ReturnType<typeof debit>) => T): Record<string, T> => Object.fromEntries(Object.entries(mesure).map(([nom, s]) => [nom, f(s)]))
+  return {
+    chauffe: pour(({ exec, rate, timeUnit, preAllocatedVUs }) => ({
+      executor: 'ramping-arrival-rate', exec, timeUnit, preAllocatedVUs, stages: [{ target: rate, duration: `${montee}s` }, { target: rate, duration: `${montee}s` }] })),
+    mesure: pour((s) => ({ ...s, env: { DEPART: String(Math.ceil((s.rate * 2 * montee) / parseInt(s.timeUnit))) } })),
+  }
+}
+// Mesuré : en 20 s de montée et 20 s de plein débit, le CPU d'une requête rejoint son régime ; en 10 s la chauffe sature elle-même, 30 s n'apportent rien.
+const MONTEE = 20
+const melangeDe = (t: Tir) => melange(t.duree(1_800), t.duree(MONTEE))
 
 // Un scénario : ses paliers, puis ses mesures. Celles qu'aucun critère ne cite sont publiées.
 const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
@@ -378,12 +412,7 @@ const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
       'p95 en base de my_collection (ms)': percentile((await t.journal()).get('collection')?.get('my_collection') ?? [], 95) }
   },
   async s6(t) {
-    // Les écritures de D §9.1 divisées par douze, une bataille toutes les quatre secondes, et des lectures jusqu'à 250 req/s.
-    const d = t.duree(1_800), h = await t.k6('mélange', d, {
-      ouvrir: debit('ouvrir', 25, d), defausser: debit('defausser', 40, d), miserFroide: debit('miserFroide', 8, d), miserChaude: debit('miserChaude', 4, d),
-      vendre: debit('vendre', 5, d, { timeUnit: '2s' }), echanger: debit('echanger', 1, d), ecrire: debit('ecrire', 4, d),
-      batailler: debit('batailler', 1, d, { timeUnit: '4s' }), lecture: debit('lecture', 158, d),
-    })
+    const d = t.duree(1_800), h = await t.k6('mélange', d, melangeDe(t).mesure)
     const { pool: p, coeurs } = t.paliers['mélange']
     return {
       requêtes: h('http_reqs').count / d, 'lectures : p95': h('http_req_duration', 'genre:lecture')['p(95)'], 'écritures : p95': h('http_req_duration', 'genre:ecriture')['p(95)'],
@@ -448,14 +477,15 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
       serveurs.push(next.baseUrl)
     }
     dire('cookies et cibles')
-    await t.psql('-v', `joueurs=${t.joueurs()}`, '-v', `duree=${t.duree(1_800)}`, '-v', `dossier=${dossier}`, '-f', `${racine}load/donnees.sql`)
+    await t.psql('-v', `joueurs=${t.joueurs()}`, '-v', `duree=${t.duree(1_800) + 2 * t.duree(MONTEE)}`, '-v', `dossier=${dossier}`, '-f', `${racine}load/donnees.sql`)
     writeFileSync(`${dossier}/cookies.json`, JSON.stringify((lire('uids') as string[]).map((uid) => {
       const { name, value } = authCookie(backend, uid)
       return `${name}=${value}`
     })))
     const etalon = await t.pgbench('étalonnage', 10, 1)
-    // Routes chargées et compilées avant la mesure : à froid, les premières secondes d'un palier font tout son p95.
-    await t.k6('chauffe', 10, { lecture: debit('lecture', 60, 10) })
+    // Routes chargées et compilées avant la mesure : à froid, les premières secondes d'un palier font tout son p95. Publiée à part, jamais jugée.
+    const h = nom === 's6' ? await t.k6('chauffe', 2 * t.duree(MONTEE), melangeDe(t).chauffe) : await t.k6('chauffe', 10, { lecture: debit('lecture', 60, 10) })
+    const { chauffe } = t.paliers
     t.succes = {}
     t.paliers = {}
     const etat = async () => JSON.parse(await t.sql(ETAT)) as Mesures
@@ -473,9 +503,11 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
         'itérations de k6 abandonnées ou interrompues': Object.values(t.paliers).reduce((n, p) => n + p.perdues, 0),
         'succès de k6 sans écriture en base, ou l’inverse': ecarts.reduce((n, [, e]) => n + Math.abs(e), 0),
         ...Object.fromEntries(Object.entries(t.paliers).flatMap(([p, { coeurs }]) => Object.entries(coeurs).map(([role, c]) => [`${p} : cœurs de ${role}`, c]))),
+        'chauffe, serveur parti à froid : p95 (ms)': h('http_req_duration')['p(95)'], 'chauffe, serveur parti à froid : maximum (ms)': h('http_req_duration').max,
+        'chauffe, serveur parti à froid : itérations de k6 abandonnées ou interrompues': chauffe.perdues,
         'étalon : ouvertures par seconde, un client': etalon.debit, 'étalon : p95 (ms)': percentile(etalon.latences, 95),
       },
-      detail: { avant, apres, succes: t.succes, invariants, rpc, paliers: t.paliers },
+      detail: { avant, apres, succes: t.succes, invariants, rpc, chauffe, paliers: t.paliers },
     }
   } finally {
     await arreter()
