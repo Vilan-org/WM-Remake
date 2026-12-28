@@ -919,9 +919,11 @@ Chaque job reste sous la limite de 6 h. Première construction : environ 5 à 8 
 
 | Variante | Cartes | Taille estimée (tas, index, pool, licences) | Plan |
 |---|---|---|---|
-| Complet | 2 773 461 | ≈ 2,9 à 3,3 Go, + ≈ 0,2 Go de licences | **Pro** (8 Go inclus) |
+| Complet | 2 611 594 (décembre 2026) | ≈ 3,4 à 3,5 Go au premier chargement, ≈ 4,4 à 4,6 Go en régime mensuel (le gonflement n'arrive qu'une fois), pic ≈ 6,6 Go pendant un passage | **Pro** (8 Go inclus) |
 | Échantillon proportionnel 9 % | ≈ 250 k | ≈ 0,25 Go | Free (500 Mo, il reste ≈ 0,2 Go pour l'auth, les joueurs de démo et les copies) |
 | Dev et CI | 2 000 (seed) | négligeable | — |
+
+Mesuré au M8 : 2,34 Go sur un runner avec les vraies pages, sans description ni image (run 52206701153) ; 3,42 Go au banc avec des descriptions et des images de synthèse. Les 2 773 461 cartes du site d'origine ne sont pas un objectif : ce nombre dépend du mois des dumps.
 
 L'en-tête de « Collection Globale » affiche toujours les **vrais totaux chargés** : on n'affiche jamais 2 773 461 si ces cartes ne sont pas toutes là.
 
