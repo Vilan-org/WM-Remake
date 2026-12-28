@@ -45,10 +45,17 @@ export const READY: Record<string, string> = {
 
 export const PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits']
 
+// Page servie à son adresse, ou à `at` quand sa route redirige. Menée ailleurs, l'échec nomme l'arrivée : la porte et /login ont aussi un titre,
+// et passeraient pour la page demandée.
+export async function land(page: Page, path: string, at = path) {
+  await page.goto(path)
+  if (page.url() !== new URL(at, page.url()).href) throw new Error(`${path} a mené à ${page.url()}`)
+}
+
 // Page ouverte et prête : marqueur de sa route, ou son titre. /verify-email lit l'adresse posée par /login (compte non confirmé) dans
 // sessionStorage, jamais dans l'URL.
 export async function openPage(page: Page, path: string, route = path) {
   if (path === '/verify-email') await page.addInitScript(() => sessionStorage.setItem('wm.verifyEmail', 'a11y@test.local'))
-  await page.goto(path)
+  await land(page, path)
   await page.locator(READY[route] ?? 'main h1').waitFor()
 }

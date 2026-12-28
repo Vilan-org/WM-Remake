@@ -38,6 +38,11 @@ const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnim
   .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
   .map((a) => a.finished.catch(() => null))))
 
+// /pull mène à /login, qui a un titre lui aussi : openPage ne le prend pas pour la page demandée.
+test('une page menée ailleurs est nommée', async ({ page, baseURL }) => {
+  await expect(openPage(page, '/pull')).rejects.toThrow(`/pull a mené à ${baseURL}/login?next=%2Fpulls`)
+})
+
 // La porte, sur le serveur du banc qui en a une.
 const OPEN = [...PUBLIC, 'http://127.0.0.1:3101/gate']
 
