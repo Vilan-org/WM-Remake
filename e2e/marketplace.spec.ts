@@ -177,6 +177,48 @@ test('relecture de « Parcourir » : la tuile focalisée est réglée, puis « C
   await expect(tile(page, ids[0]).locator('a')).toBeFocused()
 })
 
+test('trois pages chargées : relues ensemble, puis plus rien pendant 2 s, retours sur l\'onglet compris (limite des lectures, M8) ; ensuite la liste se remet à jour', async ({ page, login }) => {
+  trash.uids.push((await login()).uid)
+  const t = title()
+  const { ids } = listAuctions(101, t)
+  await page.clock.install()
+  await search(page, t)
+  await expect(tiles(page)).toHaveCount(50)
+  const more = page.getByRole('button', { name: 'Charger la suite' })
+  for (const n of [100, 101]) {
+    await more.click()
+    await expect(tiles(page)).toHaveCount(n)
+  }
+  // Horloge de la page arrêtée : le délai ne dépend pas de la vitesse du banc. Les lectures parties sont comptées, pas seulement les finies.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
+  let asked = 0
+  let read = 0
+  const mine = (r: Request) => new URL(r.url()).searchParams.get('q') === t
+  page.on('request', (r) => { if (mine(r)) asked++ })
+  page.on('requestfinished', (r) => { if (mine(r)) read++ })
+  await page.clock.runFor(15_000)
+  await expect.poll(() => read).toBe(3)
+  const back = async () => {
+    await comeBack(page)
+    return read
+  }
+  await page.clock.runFor(2_100)
+  await expect.poll(back).toBe(6)
+  for (let i = 0; i < 3; i++) {
+    await page.clock.runFor(600)
+    await comeBack(page)
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  expect(asked).toBe(6)
+  await page.clock.runFor(300)
+  await expect.poll(back).toBe(9)
+
+  await page.clock.resume()
+  settle(ids[100])
+  await rereadUntil(page, () => tile(page, ids[100]).count(), 0)
+  await expect(tiles(page)).toHaveCount(100)
+})
+
 test('relecture de « Parcourir » : la seule tuile, focalisée, est réglée → l\'état vide prend le focus', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   const t = title()
@@ -220,6 +262,42 @@ select wm.place_bid(:'b', :'a1', 200)`, { b: bidder.uid, a1: ids[1], a2: ids[2] 
   await expect(page.getByRole('searchbox', { name: 'Rechercher une enchère' })).toBeFocused()
   await expect(page.getByRole('button', { name: 'UR', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByText('Aucune enchère ne correspond à ta recherche.', { exact: true })).toHaveCount(0)
+})
+
+test('touche tenue sur une pastille de rareté ou sur les onglets : un seul changement, une seule lecture (limite des lectures, M8) ; un appui neuf agit', async ({ page, login }) => {
+  trash.uids.push((await login()).uid)
+  const t = title()
+  listAuctions(1, t)
+  await search(page, t)
+  await expect(tiles(page)).toHaveCount(1)
+  let asked = 0
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/marketplace') asked++ })
+  // Le navigateur répète une touche tenue une trentaine de fois par seconde.
+  const hold = async (key: string) => {
+    asked = 0
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.down(key)
+      await page.waitForTimeout(33)
+    }
+    await page.keyboard.up(key)
+  }
+  const common = page.getByRole('group', { name: 'Filtrer par rareté' }).getByRole('button', { name: 'C', exact: true })
+  await common.focus()
+  await hold('Enter')
+  await expect(common).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles(page)).toHaveCount(1)
+  expect(asked).toBe(1)
+  await page.keyboard.press('Enter')
+  await expect(common).toHaveAttribute('aria-pressed', 'false')
+
+  const tab = (name: RegExp) => page.getByRole('tab', { name })
+  await tab(/^Parcourir/).focus()
+  await hold('ArrowRight')
+  await expect(tab(/^Mes ventes/)).toBeFocused()
+  await expect(page.getByText('Tu n\'as aucune vente en cours.', { exact: true })).toBeVisible()
+  expect(asked).toBe(1)
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(/^Mes enchères/)).toBeFocused()
 })
 
 test('« Mes ventes 1 / 5 », sa tuile et quatre emplacements libres ; « Mes enchères » : « En tête », « Surenchéri » en alerte, « Ta mise » ; solde réservé ; Parcourir marque mes mises', async ({ page, login }) => {
