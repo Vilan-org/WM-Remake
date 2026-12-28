@@ -5,6 +5,7 @@ import { accessDenied } from '@/lib/access'
 import { readLimited } from '@/lib/read-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { sessionUid } from '@/lib/supabase/session'
 import { resolveTz } from '@/lib/tz'
 
 z.config(z.locales.fr())
@@ -105,8 +106,7 @@ export function route<I = undefined, P = Record<string, string>>(opts: {
 
   async function run(req: NextRequest, ctx: RouteCtx): Promise<Outcome> {
     if (auth) {
-      const { data } = await (await createClient()).auth.getClaims()
-      ctx.uid = data?.claims.sub ?? null
+      ctx.uid = await sessionUid(req.headers.get('cookie'), createClient)
       if (!ctx.uid) return fail(401, UNAUTHORIZED, 'unauthorized')
       // Lectures seulement : les écritures passent par wm.actor (G4).
       if (req.method === 'GET' || req.method === 'HEAD') {
