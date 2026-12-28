@@ -2,9 +2,10 @@
 -- pas : leur JSON est public, ni les noms des tâches ni la taille de la base n'ont à en sortir. Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : aucun DELETE/UPDATE ici.
 
--- wm.health(), plus : jobs, les tâches pg_cron par nom avec leur dernier passage (cron.* par SQL dynamique, comme wm.health ; [] sans
--- pg_cron, nul si la lecture échoue ; last_at et last_status nuls sans passage gardé, wm.purge_cron_history efface à 24 h) ; catalog_at, le
--- dernier passage du catalogue ; db_bytes ; invariants, les écarts de wm.check_invariants(), en dernier : le délai de la base ne coupe qu'eux.
+-- wm.health(), plus : jobs, les tâches pg_cron par nom (« n° {jobid} » sans nom) avec leur dernier passage (cron.* par SQL dynamique, comme
+-- wm.health ; [] sans pg_cron, nul si la lecture échoue ; last_at et last_status nuls sans passage gardé, wm.purge_cron_history efface à 24 h ;
+-- last_at seul nul : passage sans heure, sa connexion n'a pas abouti) ; catalog_at, le dernier passage du catalogue ; db_bytes ; invariants, les
+-- écarts de wm.check_invariants(), en dernier : le délai de la base ne coupe qu'eux.
 create or replace function wm.staff_health(p_uid uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -15,8 +16,8 @@ begin
   begin  -- to_regclass lève aussi (droit manquant sur le schéma cron) : dans le bloc
     if to_regclass('cron.job') is not null and to_regclass('cron.job_run_details') is not null then
       execute $q$
-        select coalesce(jsonb_agg(jsonb_build_object('name', j.jobname, 'active', j.active, 'last_at', coalesce(r.end_time, r.start_time),
-          'last_status', r.status) order by j.jobname), '[]')
+        select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(j.jobname, 'n° ' || j.jobid), 'active', j.active,
+          'last_at', coalesce(r.end_time, r.start_time), 'last_status', r.status) order by j.jobname), '[]')
         from cron.job j
         left join (select distinct on (jobid) * from cron.job_run_details order by jobid, runid desc) r on r.jobid = j.jobid
       $q$ into v_jobs;

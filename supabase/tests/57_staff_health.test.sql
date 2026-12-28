@@ -39,7 +39,8 @@ do $$ begin
 end $$;
 
 -- Faux pg_cron 1.6 (comme 27_market.test.sql). Par nom : dernier passage (runid), en échec après un succès ; en cours, sans fin ; aucun passage ;
--- tâche inactive. Sans tâche : []. Colonne renommée : jobs nul, le reste rendu.
+-- tâche inactive ; passage sans heure, qui n'emprunte pas celle du précédent ; tâche sans nom, à la fin, dite par son numéro. Sans tâche : [].
+-- Colonne renommée : jobs nul, le reste rendu.
 create schema cron;
 create table cron.job (jobid bigint, jobname text, schedule text, command text, active boolean);
 create table cron.job_run_details (jobid bigint, runid bigint, status text, start_time timestamptz, end_time timestamptz);
@@ -47,19 +48,23 @@ do $$ begin
   assert pg_temp.sante() -> 'jobs' = '[]', 'pg_cron sans tâche : ' || pg_temp.sante()::text;
 end $$;
 insert into cron.job values (1, 'wm-settle', '10 seconds', '', true), (2, 'wm-purge', '7 * * * *', '', false), (3, 'wm-alerts', '10 seconds', '', true),
-  (4, 'wm-neuve', '0 0 1 * *', '', true);
+  (4, 'wm-neuve', '0 0 1 * *', '', true), (5, 'wm-coupee', '10 seconds', '', true), (6, null, '10 seconds', '', true);
 insert into cron.job_run_details values
   (1, 9, 'failed', now() - interval '6 seconds', now() - interval '5 seconds'),
   (1, 2, 'succeeded', now() - interval '16 seconds', now() - interval '15 seconds'),
   (2, 3, 'succeeded', now() - interval '61 minutes', now() - interval '1 hour'),
   (3, 4, 'succeeded', now() - interval '12 seconds', now() - interval '11 seconds'),
-  (3, 8, 'running', now() - interval '2 seconds', null);
+  (3, 8, 'running', now() - interval '2 seconds', null),
+  (5, 5, 'succeeded', now() - interval '6 minutes', now() - interval '6 minutes'),
+  (5, 10, 'failed', null, null);
 do $$ declare d jsonb := pg_temp.sante(); begin
   assert d -> 'jobs' = jsonb_build_array(
     jsonb_build_object('name', 'wm-alerts', 'active', true, 'last_at', now() - interval '2 seconds', 'last_status', 'running'),
+    jsonb_build_object('name', 'wm-coupee', 'active', true, 'last_at', null, 'last_status', 'failed'),
     jsonb_build_object('name', 'wm-neuve', 'active', true, 'last_at', null, 'last_status', null),
     jsonb_build_object('name', 'wm-purge', 'active', false, 'last_at', now() - interval '1 hour', 'last_status', 'succeeded'),
-    jsonb_build_object('name', 'wm-settle', 'active', true, 'last_at', now() - interval '5 seconds', 'last_status', 'failed')), d::text;
+    jsonb_build_object('name', 'wm-settle', 'active', true, 'last_at', now() - interval '5 seconds', 'last_status', 'failed'),
+    jsonb_build_object('name', 'n° 6', 'active', true, 'last_at', null, 'last_status', null)), d::text;
   alter table cron.job rename column jobname to name;
   d := pg_temp.sante();
   assert d -> 'jobs' = 'null' and d -> 'invariants' = '[]' and d -> 'settle_lag_s' = '86400', 'lecture de cron en erreur : ' || d::text;
@@ -83,6 +88,6 @@ create or replace function wm.check_invariants() returns jsonb language sql secu
 set local statement_timeout = '2s';
 do $$ declare d jsonb := pg_temp.sante(); begin
   assert d -> 'invariants' = 'null' and d - array['jobs', 'catalog_at', 'db_bytes', 'invariants'] = wm.health()
-    and jsonb_array_length(d -> 'jobs') = 4 and d ->> 'catalog_at' is not null, d::text;
+    and jsonb_array_length(d -> 'jobs') = 6 and d ->> 'catalog_at' is not null, d::text;
 end $$;
 rollback to savepoint lent;
