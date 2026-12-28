@@ -788,6 +788,14 @@ Les messages du domaine social, des guildes et des batailles ne sont pas connus 
 | Ensemble | erreurs < 0,1 %, 0 interblocage, CPU base < 70 %, attente du pool PostgREST < 5 % | saturation |
 | Bot qui déborde | 429 en < 5 ms, sans effet sur les autres (p95 des autres à moins de +10 %) | serveur saturé |
 
+**Au M8**, ces cibles sont mesurées dans un runner GitHub sur PG17 (§9.7), et non depuis dub1. Chiffres, verdicts et limites : `docs/charge.md`, seule source. Ce qui n'y est pas jugé tel quel :
+- mise < 150 ms : le p95 HTTP est publié sans critère, seul le temps en base est jugé ;
+- liste du marché : jugée à < 200 ms avec le détail (critère de S2), pas à < 100 ms ;
+- acceptation d'un échange 100 ↔ 100 : jugée en base seulement (S5), sans latence web ;
+- CPU de la base : publié sans critère, le générateur et l'application partagent ses cœurs ;
+- p95 des autres à moins de +10 % : non prouvé, voir S7 au §9.7 ;
+- délai de règlement (mesuré sur la démo au M3) et suppression d'une étiquette : dans aucun tir.
+
 ### 9.3 Pourquoi ça tient
 1. **Une requête = une RPC courte**, via le pool fixe de PostgREST. Aucune connexion pg depuis Vercel, ce qui écarte la saturation de connexions de l'original.
 2. **Échec rapide** : `lock_timeout` de 2 s et `statement_timeout` de 5 s (C7).
@@ -846,12 +854,12 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 | Mises sur une seule enchère | 589/s, 0 interblocage |
 | Règlement | 5 000 enchères en 97 ms |
 
-**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons ; les paquets sous charge sont dans S1 (§9.7). Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
+**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons. Les tirs du M8, eux aussi en tables journalisées, sur PG17, sont dans `docs/charge.md`. L'écart est net pour les paquets : au premier tir, la base seule n'a pas atteint 1 000 ouvertures/s, loin des 3 200 du tableau (`docs/charge.md`, S1) [TIR FINAL S1]. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
 
 ### 9.7 Plan de test de charge (`load.yml`, k6 dans Actions)
-- **Cible** : un projet Supabase Pro temporaire `wm-load`, passé en compute 4 cœurs le temps des tirs (environ 2 h), puis supprimé.
-- **Jeu de données** (`load/seed.sql`), dimensionné pour **tenir dans 8 Go** (sinon, pré-provisionner le disque avant le seed) : le catalogue complet (réel s'il est chargé, sinon synthétique de 2,61 M), 200 k profils, 6 M `user_cards` dont 10 baleines de 100 k copies, 45 k enchères actives, 300 k mises, 20 k échanges en attente.
-- **Méthode** : k6 vise `next start` sur des runners GitHub, pour ne pas consommer le quota Hobby, et mesure le temps base par `Server-Timing` et `pg_stat_statements`. Une passe de fumée de 10 min sur la vraie preview Vercel (environ 100 à 200 req/s) mesure la latence de bout en bout depuis dub1 (**non faite au M8** : 60 000 à 120 000 requêtes, avec écritures, sur l'offre gratuite de la démo).
+- **Cible** : un projet Supabase Pro temporaire `wm-load`, passé en compute 4 cœurs le temps des tirs (environ 2 h), puis supprimé. **Non fait au M8** (R1, aucune dépense) : c'est le repli décrit sous le tableau qui a servi.
+- **Jeu de données** (`load/seed.sql`), prévu pour **tenir dans 8 Go** (sinon, pré-provisionner le disque avant le seed ; mesuré au M8 : 8,4 Gio, donc à pré-provisionner sur un projet Pro) : le catalogue complet (réel s'il est chargé, sinon synthétique de 2,61 M), 200 k profils, 6 M `user_cards` dont 10 baleines de 100 k copies, 45 k enchères actives, 300 k mises, 20 k échanges en attente.
+- **Méthode** : k6 vise `next start` sur des runners GitHub, pour ne pas consommer le quota Hobby, et mesure le temps base par le journal de PostgreSQL (durée d'une instruction sur 5, une sur 50 pour S6) et `pg_stat_statements`. `Server-Timing`, prévu d'abord, est écarté : il sous-estime la base d'un facteur 20 (banc du M8). Une passe de fumée de 10 min sur la vraie preview Vercel (environ 100 à 200 req/s) mesure la latence de bout en bout depuis dub1 (**non faite au M8** : 60 000 à 120 000 requêtes, avec écritures, sur l'offre gratuite de la démo).
 
 | # | Scénario | Critère de réussite |
 |---|---|---|
@@ -865,7 +873,14 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 
 **Sans projet Pro temporaire** (question 1 du §15) : les tirs visent un Postgres 17 et PostgREST lancés dans un runner GitHub, et les chiffres sont présentés comme indicatifs, jamais comme une mesure sur l'infrastructure réelle.
 
-Après chaque tir, on archive en artefacts `select wm.check_invariants()` et le top 20 de `pg_stat_statements`.
+**C'est ce que fait le M8.** Un job par scénario (`load.yml`), chacun sur un runner de 4 cœurs que se partagent k6, `next start`, PostgREST et la base. Les critères jugés sont dans la table `SCENARIOS` de `load/run.ts`, écrits avant le premier tir (`57a0003`) ; les résultats sont dans `docs/charge.md`. Écarts avec le tableau ci-dessus :
+- **Charges réduites** : S1 à 150/s par HTTP et 300/s base seule (1 000/s : débit obtenu publié, sans critère) ; S2 à 100 puis 300 req/s ; S6 à 250 req/s, soit environ 2 000 joueurs et non 25 000 ; S7 à 40 robots. Les débits d'origine restent **non prouvés**.
+- **S3** : le p95 HTTP de la guerre est publié sans critère (500 joueurs en boucle fermée mesurent leur propre file) ; un second palier à 150 mises/s juge le temps en base, sous 20 ms.
+- **S6** : le CPU de la base est publié sans critère.
+- **S7** : le tableau demande le p95 des autres à moins de +10 %. Le critère codé demande la **médiane** à moins de +10 % et le **p95 au plus doublé**, sur la médiane de trois alternances calme et charge. Raison : sans robot, le p95 varie déjà de plus de 10 % d'un relevé à l'autre du même tir. La cible d'origine n'est donc pas prouvée, et les mesures faites jusqu'ici en sont loin. Relevés : `docs/charge.md`, parties 2 à 4 [TIR FINAL S7].
+- **Rejouer sur un projet payant** demande d'adapter `load/run.ts` : il refuse toute base qui n'est pas locale, et `load/seed.sql` toute base autre que `wm_test`.
+
+Après chaque tir, on archive en artefacts `select wm.check_invariants()` et le top 20 de `pg_stat_statements` (sauf S5, qui n'archive que le résumé de `load/bench/run.sh`, invariants compris).
 
 ### 9.8 Recommandation de capacité pour la production (pour Naïm)
 Supabase Pro en compute XL (4 cœurs dédiés), passé en 2XL les soirs d'événement : la montée prend moins de 2 min d'interruption et se fait **avant** l'événement. Vercel Pro (usage commercial) en `dub1`. Le grand livre passe en partitions au-delà de 20 M de lignes (C5).
@@ -920,10 +935,10 @@ Chaque job reste sous la limite de 6 h. Première construction : environ 5 à 8 
 | Variante | Cartes | Taille estimée (tas, index, pool, licences) | Plan |
 |---|---|---|---|
 | Complet | 2 611 594 (décembre 2026) | ≈ 3,4 à 3,5 Go au premier chargement, ≈ 4,4 à 4,6 Go en régime mensuel (le gonflement n'arrive qu'une fois), pic ≈ 6,6 Go pendant un passage | **Pro** (8 Go inclus) |
-| Échantillon proportionnel 9 % | ≈ 250 k | ≈ 0,25 Go | Free (500 Mo, il reste ≈ 0,2 Go pour l'auth, les joueurs de démo et les copies) |
+| Échantillon proportionnel (9 % prévu, C9 ; 4,5 % retenu au M2, pour que le pic d'un passage mensuel tienne) | 117 112 au premier chargement, octobre 2026 (≈ 250 k prévues à 9 %) | 185,5 Mo pour toute la base ce jour-là (≈ 0,25 Go prévus à 9 %) | Free (500 Mo) |
 | Dev et CI | 2 000 (seed) | négligeable | — |
 
-Mesuré au M8 : 2,34 Go sur un runner avec les vraies pages, sans description ni image (run 52206701153) ; 3,42 Go au banc avec des descriptions et des images de synthèse. Les 2 773 461 cartes du site d'origine ne sont pas un objectif : ce nombre dépend du mois des dumps.
+Mesuré au M8 : 2,34 Go sur un runner avec les vraies pages, sans description ni image (run 52206701153 : chargé en 13 min 22 s, puis relu à l'identique en 3 min 26 s ; temps de lecture dans `docs/charge.md`) ; 3,42 Go au banc avec des descriptions et des images de synthèse. Les 8 Go inclus dans l'offre Pro sont vite pris : le jeu de charge du §9.7, avec 200 000 joueurs et 6 M de copies, fait 8,4 Gio, catalogue compris. Les 2 773 461 cartes du site d'origine ne sont pas un objectif : ce nombre dépend du mois des dumps.
 
 L'en-tête de « Collection Globale » affiche toujours les **vrais totaux chargés** : on n'affiche jamais 2 773 461 si ces cartes ne sont pas toutes là.
 
