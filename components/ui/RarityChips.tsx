@@ -7,7 +7,8 @@ type Props = { value: RarityCode[]; onChange: (value: RarityCode[]) => void }
 // Pastille ronde de M (.pill), sans le nombre par rareté (aucune lecture ne le donne). Un filtre posé : les autres à 80 %, et non l'opacity-50 d'origine (le rose SR tomberait à 2,5:1 ; lib/contrast.test.ts).
 export function RarityChips({ value, onChange }: Props) {
   return (
-    <div role="group" aria-label="Filtrer par rareté" className="flex flex-wrap gap-2">
+    // Entrée tenue : une seule bascule ; répétée par le navigateur, chacune relirait la liste (lib/read-limit.ts).
+    <div role="group" aria-label="Filtrer par rareté" onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }} className="flex flex-wrap gap-2">
       {RARITY.map((r) => {
         const on = value.includes(r.code)
         return (
