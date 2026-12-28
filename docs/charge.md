@@ -71,7 +71,7 @@ gh api -X POST repos/{owner}/{repo}/actions/workflows/load.yml/dispatches -f ref
 
 Sur sa machine : `node load/run.ts s6`. Il faut Node 24, PostgreSQL 16, k6, puis `bash scripts/get-tools.sh` et `npm run build:test`. L'option `--court` sert à essayer le script ; ses chiffres ne valent rien.
 
-**Lire le résultat.** Le tableau du tir est dans le résumé du run. Le détail est dans l'artefact `charge-s1` à `charge-s7`, gardé 30 jours : critères, temps par fonction, 20 requêtes les plus coûteuses, état de la base avant et après.
+**Lire le résultat.** Le tableau du tir est dans le résumé du run. Le détail est dans l'artefact `charge-s1` à `charge-s7`, gardé 30 jours : critères, temps par fonction, 20 requêtes les plus coûteuses, état de la base avant et après. Pour S5, il n'y a que le résumé du banc.
 
 ## 3. Les tirs passés
 
