@@ -1,11 +1,13 @@
--- ADDITIVE : liste du marché stable sous les mises (M8, Task 15 ; D§9.2) — sans filtre, le total de wm.market_list vient du séquestre au lieu
--- d'un décompte des enchères actives. Mêmes réponses. Effet sur les règles du jeu : aucun. Idempotente.
+-- ADDITIVE : lectures sous la charge (M8, Task 15 ; tir S6, D§9.7) — sans filtre, le total de wm.market_list vient du séquestre au lieu d'un
+-- décompte des enchères actives, que chaque mise ralentissait ; wm.battles_list lit chaque bataille close une fois au lieu de onze. Mêmes
+-- réponses. Effet sur les règles du jeu : aucun. Idempotente.
 -- Compatible pg-safeupdate (préchargé par le PostgREST hébergé, même dans les fonctions) : aucun DELETE/UPDATE ici.
 
 -- Le total compte le séquestre par sa clé, sans relire la table sur les pages que le dernier vacuum a marquées. Chaque règlement démarque la
 -- sienne : à 45 000 ventes en cours, le seuil par défaut (20 %) laisserait passer 9 000 règlements et presque toutes les pages, 1 % en laisse 500.
 alter table wm.auction_escrow set (autovacuum_vacuum_scale_factor = 0.01);
 
+-- Redéfinie de 1640 : même signature, même réponse.
 -- Partagée, sans joueur : enchères active seulement, pages de 1 à 50 lignes à partir de 1 (P17, P24). Clause en littéraux comme
 -- wm.cards_list (1520) : le plan ne garde que les filtres posés. stable : un seul instantané pour les ids, le total et les objets, sinon une
 -- enchère réglée entre deux instructions sortirait avec son nouveau statut.
@@ -54,6 +56,27 @@ begin
       from unnest(v_ids) with ordinality p (id, o) join public.auctions a on a.id = p.id),
     'hasMore', v_page::bigint * v_limit < v_n, 'total', v_n);
 end $$;
+
+-- Redéfinie de 2430 : même signature, même réponse.
+create or replace function wm.battles_list(p_uid uuid, p_tz text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'battles', (select coalesce(jsonb_agg(x.j order by x.created_at desc, x.id desc), '[]') from (
+        select b.created_at, b.id, wm.battle_json(b, p_uid) j from public.battles b
+        where p_uid in (b.challenger_id, b.opponent_id) and b.status in ('pending', 'deck_selection', 'generating_quizzes', 'active')
+        union all
+        select (k.b).created_at, (k.b).id, (j.v - 'game_state') || jsonb_build_object('summary', case when g.p ? p_uid::text then jsonb_build_object(
+            'my_hp', g.p #> array[p_uid::text, 'currentHp'], 'my_max', g.p #> array[p_uid::text, 'maxHp'],
+            'their_hp', g.p #> array[g.o, 'currentHp'], 'their_max', g.p #> array[g.o, 'maxHp']) end)
+        from (select b from public.battles b where p_uid in (b.challenger_id, b.opponent_id) and b.status in ('completed', 'cancelled')
+          order by b.created_at desc, b.id desc limit (select (value ->> 'battles_closed')::int from wm.config where key = 'list_caps')) k,
+          -- offset 0 est une barrière : sans elle, le plan recopie l'appel à chaque usage de j.v, onze par bataille.
+          lateral (select wm.battle_json(k.b, p_uid) v offset 0) j,
+          lateral (select case when jsonb_typeof(j.v #> '{game_state,players}') = 'object' then j.v #> '{game_state,players}' end p,
+            (case when (k.b).challenger_id = p_uid then (k.b).opponent_id else (k.b).challenger_id end)::text o) g) x),
+    'challenge_quota', wm.battle_quota(p_uid, p_tz),
+    'rules', (select value from wm.config where key = 'battle'))
+$$;
 
 revoke all on schema wm from public, anon, authenticated;
 grant usage on schema wm to service_role;

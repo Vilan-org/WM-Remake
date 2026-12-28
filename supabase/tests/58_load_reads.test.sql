@@ -1,5 +1,6 @@
--- Total de la liste du marché (2570_wm_market_total.sql) : égal au nombre d'enchères actives à chaque étape de leur vie, avec et sans filtre ;
--- sans filtre, une page ne lit que ses enchères. Une seule transaction pour tout le fichier (now() figé), sur une base sans enchère.
+-- Lectures sous la charge (2570_wm_load_reads.sql) : total de la liste du marché égal au nombre d'enchères actives à chaque étape de leur vie,
+-- avec et sans filtre ; sans filtre, une page ne lit que ses enchères ; liste des batailles qui lit chaque bataille une fois. Une seule
+-- transaction pour tout le fichier (now() figé), sur une base sans enchère.
 
 -- Joueur vérifié, rafale de mises en vente à zéro.
 create function pg_temp.player(p_name text, p_balance int default 0) returns uuid language plpgsql as $$
@@ -77,4 +78,17 @@ end $$;
 -- Le vacuum du séquestre suit les règlements : sans lui, son décompte ralentirait comme celui des enchères.
 do $$ begin
   assert (select reloptions from pg_class where oid = 'wm.auction_escrow'::regclass) = '{autovacuum_vacuum_scale_factor=0.01}', 'réglage du vacuum';
+end $$;
+
+-- Chaque bataille close passe une fois par battle_json, et non une fois par usage de son résultat.
+set local track_functions = 'all';
+do $$ declare a uuid := tests.make_user('Bataille1'); b uuid := tests.make_user('Bataille2'); f constant oid := 'wm.battle_json'::regproc; n0 bigint; d jsonb; begin
+  insert into public.battles (challenger_id, opponent_id, winner_id, status, game_state) select a, b, a, 'completed',
+    jsonb_build_object('players', jsonb_build_object(a::text, '{"currentHp": 5, "maxHp": 10}'::jsonb, b::text, '{"currentHp": 0, "maxHp": 10}'::jsonb))
+    from generate_series(1, 4);
+  n0 := coalesce(pg_stat_get_xact_function_calls(f), 0);
+  d := wm.battles_list(a, null);
+  assert pg_stat_get_xact_function_calls(f) - n0 = 4, format('%s appels de battle_json pour 4 batailles', pg_stat_get_xact_function_calls(f) - n0);
+  assert (select count(*) = 4 and bool_and(x -> 'summary' = '{"my_hp": 5, "my_max": 10, "their_hp": 0, "their_max": 10}')
+    from jsonb_array_elements(d -> 'battles') x), d::text;
 end $$;
