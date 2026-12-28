@@ -104,7 +104,7 @@ Format : ce qui a été tranché — coût si c'est faux.
 
 - M2-1 — Échantillon par quota exact par rareté : pages classées par FNV-1a 32 bits du `page_id`, on garde les `round(rate × n_r)` premières (au moins 1) : l'écart de part est ≤ 1 / n_r par construction, là où un seuil de hachage ferait varier les L d'environ 7,6 % relatif.
 - M2-2 — `pct()` sur le catalogue complet, avant l'échantillonnage : ATK, DEF et Q-Score d'une carte ne dépendent pas du mode, un passage `full` ultérieur donne les mêmes valeurs.
-- M2-3 — Taux d'échantillon mesuré sur le banc, pas supposé : base de démo ≤ 350 Mo, `load` refuse au-delà de 450 Mo hors cible `pro` ; le design visait ≈ 9 %, l'estimation dépassait les 500 Mo du plan Free (lecture seule, 25006).
+- M2-3 — Taux d'échantillon mesuré sur le banc, pas supposé : base de démo ≤ 350 Mo, `load` refuse au-delà de 450 Mo hors cible `pro` ; le design visait ≈ 9 %, l'estimation dépassait les 500 Mo du plan Free. Corrigé au M8 : ces 500 Mo sont un quota (moyenne quotidienne, restriction 402) ; la lecture seule (25006) vient à 95 % du disque de 2 Go, WAL compris. La garde reste.
 - M2-4 — Badge AdQ/BA lu dans `page_props` (`wikibase-badge-Q17437796` → 1, `…798` → 0,6) : pas de parseur de modèles ; Cirrus ne sert qu'à `text_bytes`, `incoming_links` et `opening_text`.
 - M2-5 — Cirrus lu en entier pour les nombres (21 parts en matrice), filtré pour le texte : `pct()` a besoin de toutes les pages, le texte seulement des pages retenues ; repli TextExtracts si le format change.
 - M2-6 — Wikidata et Commons seulement pour les pages retenues, 3 requêtes en vol et 200 démarrages par minute au plus, `maxlag=5`, reprise par `actions/cache` : l'étiquette Wikimedia est tenue et le mode `full` se découpe en runs reprenables.
@@ -1381,6 +1381,24 @@ Plan : `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`. Procédure : 
 - **Gabarit « mot de passe oublié »** à recoller après le déploiement (étape humaine 24 de `HANDOFF.md`) — pourquoi : l'app en ligne ne connaît pas encore `token_hash` — coût si faux : des liens morts entre les deux.
 - **Invitations de guilde** : délai d'une heure par inviteur et par joueur — pourquoi : c'est la règle demandée — coût si faux : une condition à changer.
 - **Clés JSON ajoutées par le M6c** déclarées dans `parity/allowed-diffs.ts` — pourquoi : chaque écart observable doit y être (D:696) — coût si faux : des entrées à retirer.
+
+## Décisions du M8
+
+### M8 — charge et démo (2026-12-27 au 2026-12-28)
+
+Plan : `docs/superpowers/plans/2026-12-27-m8-charge-demo.md`. Mesures : `docs/verifications.md`, « M8 — charge et démo ». Restes : `docs/suivi.md`, « M8 — Charge et démo ».
+
+- **R1. Aucune dépense** (décision de l'utilisateur) : tirs et catalogue complet dans un runner GitHub (PostgreSQL 17, PostgREST, `next start`), repli de D §9.7 — pourquoi : pas de projet Pro — coût si faux : refaire les tirs sur un projet payant, avec les mêmes scripts ; d'ici là, les chiffres sont indicatifs.
+- **R3. Limite des lectures** aux valeurs de D §9.2 (marché 120 par minute, reste 600), par joueur et par instance, et non 120 partout — pourquoi : un joueur qui feuillette vite ne doit pas être freiné — coût si faux : des robots hors marché freinés plus tard.
+- **R4. Pas de bouton « Réinitialiser la démo »** : `wm_demo.seed()`, appelée par une tâche toutes les 10 min, le remplace — pourquoi : le bouton demanderait une route d'écriture et un geste destructeur en ligne pour refaire ce que la tâche fait — coût si faux : une route et un bouton à ajouter.
+- **R5. Pages `/admin` hors du parcours en ligne** : prouvées au banc — pourquoi : elles ne sont pas dans R §2 — coût si faux : un compte du staff à donner au parcours.
+- **R7. Seau à jetons** pour cette limite : marché 60 d'avance puis 2 par seconde, reste 150 puis 10 — pourquoi : une page qui s'ouvre lit plusieurs routes d'un coup — coût si faux : deux nombres dans `lib/read-limit.ts`.
+- **R8. `wm.leaderboard_me` intacte, `wm.leaderboard_value` neuve** — pourquoi : l'application en ligne appelle la première jusqu'à la fusion, et `profile_get` aussi — coût si faux : une fonction de trop.
+- **R9. Le retrait du jeu de démo passe par la suppression de compte du jeu** — pourquoi : rien n'est perdu chez les joueurs qui ont traité avec ces comptes — coût si faux : 12 « Joueur supprimé » par retrait.
+- **R10. Le jeu de démo valide action par action** (procédure, un `commit` chacune) — pourquoi : aucun verrou long face aux joueurs, et un passage coupé reprend — coût si faux : un passage visible à moitié fait.
+- **R11. Export d'un gros compte laissé** (44 Mo à 100 000 copies, réponse refusée au-delà d'environ 4 Mo) — pourquoi : aucun joueur n'en approche — coût si faux : un export par section (`shortcut:` de `2260`).
+- **R12. Classement collection admis au-dessus de 250 ms** (1,1 s la semaine, 0,6 s toujours, à 6 M de copies) — pourquoi : réponse partagée par tous, en cache 60 s — coût si faux : une table de totaux.
+- **R13. Recherche sans trigramme (« c++ ») lente sur le catalogue complet** — pourquoi : sans effet à 117 000 cartes — coût si faux : aucun avant la mise en ligne du catalogue complet, où elle est à traiter d'abord.
 
 ## Résultats des vérifications du M0
 
