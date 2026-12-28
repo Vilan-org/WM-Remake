@@ -654,3 +654,4 @@ Mesures au banc : PG16 local, 4 cœurs partagés, `fsync` activé sauf mention ;
 | Déploiement | fusion 7963f0c dans `develop`, arbre identique à la branche ; statut Vercel lu sur GitHub | Réussi, 1 min 15 s après le push | 2026-12-28 |
 | Démo, app après déploiement | requêtes sans compte, une à la fois, puis `health.yml` (run 52394369849) | `/api/health` 200, règlement en retard de 2 s ; pages renvoyées vers la porte, `noindex` partout ; `/api/leaderboard`, `/api/auctions` et `/api/admin/health` : 401 de la porte. Santé verte | 2026-12-28 |
 | Non vérifié en ligne | la session n'a pas le mot de passe de la porte | Les pages et routes derrière la porte, dont `/admin/health` et le classement : `demo.yml` les parcourra | 2026-12-28 |
+| CI sur `develop`, version en ligne | `ci.yml` au push de 7963f0c (run 52394143069) | Vert. `checks` 2 min 9 s, 1 412 tests ; `migration` 4 min 5 s ; `integration` 28 min 34 s : 523 cas de contrat, 913 E2E en 18,6 min | 2026-12-28 |
