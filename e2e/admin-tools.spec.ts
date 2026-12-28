@@ -636,9 +636,11 @@ test('360 px : aucun défilement horizontal (nom de guilde de 40 caractères san
 })
 
 // --- M8, Task 4 : santé.
-test('santé : atteinte par la navigation, réponse du banc ; puis chaque état d\'une tâche et les écarts, dits par le texte', async ({ page }) => {
+test('santé : atteinte par la navigation, sans tâche ni écart ; puis chaque état d\'une tâche et les écarts, dits par le texte', async ({ page }) => {
   const staff = await asStaff(page, 'moderator')
   try {
+    // Contrôle de toute la base, partagée avec des tests qui y laissent des écarts (succès réclamés sans leur ligne au grand livre).
+    await rewriteJson<object>(page, '**/api/admin/health', (h) => Object.assign(h, { invariants: [] }))
     await page.goto('/admin')
     await staffReady(page)
     await page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Santé', exact: true }).click()
@@ -658,7 +660,7 @@ test('santé : atteinte par la navigation, réponse du banc ; puis chaque état 
     await expect(measure('Taille de la base')).toHaveText(/^\d+\sMo$/)
     const jobs = page.getByRole('table', { name: 'Tâches planifiées' }).getByRole('row')
     await expect(jobs).toHaveText(['TâcheDernier passageÉtat', 'wm-battle-expireil y a 7 minEn échec', 'wm-purgeil y a 2 hInactive', 'wm-push-wakeà l\'instantEn cours',
-      'wm-settleil y a 5 minRéussi', 'wm-wishlist-alertsaucun depuis 24 hSans passage'])
+      'wm-settleil y a 5 minRéussi', 'wm-trade-expireheure inconnueEn échec', 'wm-wishlist-alertsaucun depuis 24 hSans passage'])
     const gaps = page.getByRole('region', { name: 'Argent et cartes' })
     await expect(gaps.getByText('2 écarts', { exact: true })).toBeVisible()
     await expect(gaps.getByRole('listitem')).toHaveText(['ledger_balanceuser_id : 3f2b8c1e-5d47-4a90-9c36-0b1e7a2d4f58 · balance : 4 · ledger_sum : 5 · discard_wb : 0',

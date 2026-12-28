@@ -11,8 +11,8 @@ export type Health = {
   quiz: { queued: number | null; oldest_s: number | null } | null
 }
 
-// wm.staff_health (2560). jobs nul : pg_cron illisible ; last_at et last_status nuls : aucun passage gardé (24 h d'historique) ; invariants nul :
-// calcul coupé par le délai de la base.
+// wm.staff_health (2560). jobs nul : pg_cron illisible ; last_at et last_status nuls : aucun passage gardé (24 h d'historique) ; last_at seul nul :
+// passage sans heure, sa connexion n'a pas abouti ; invariants nul : calcul coupé par le délai de la base.
 export type CronJob = { name: string; active: boolean; last_at: string | null; last_status: string | null }
 export type StaffHealth = Health & {
   jobs: CronJob[] | null

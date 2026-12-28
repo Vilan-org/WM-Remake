@@ -85,7 +85,8 @@ export function HealthClient() {
                 rowKey={(j) => j.name}
                 columns={[
                   { key: 'name', header: 'Tâche', cellClassName: 'wrap-anywhere', cell: (j) => j.name },
-                  { key: 'last', header: 'Dernier passage', cellClassName: 'tabular-nums', cell: (j) => (j.last_at ? formatAgo(j.last_at) : 'aucun depuis 24\u00a0h') },
+                  { key: 'last', header: 'Dernier passage', cellClassName: 'tabular-nums',
+                    cell: (j) => (j.last_at ? formatAgo(j.last_at) : j.last_status ? 'heure inconnue' : 'aucun depuis 24\u00a0h') },
                   { key: 'state', header: 'État', cell: (j) => { const [text, tone] = stateOf(j); return <Badge tone={tone}>{text}</Badge> } },
                 ]}
               />
