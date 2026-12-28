@@ -23,7 +23,7 @@ on:
         options: [free, pro, runner]
         default: free
       sample_rate:
-        description: Taux d'échantillon forcé (vide = valeur de wm.config)
+        description: Taux d'échantillon forcé (vide = valeur de wm.config ; obligatoire en sample avec la cible runner, qui ne lit pas la base)
         type: string
         default: ''
       text_source:
@@ -248,13 +248,13 @@ jobs:
         env:
           MODE: ${{ inputs.mode || 'sample' }}
           RATE: ${{ inputs.sample_rate }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_URL: ${{ inputs.target != 'runner' && secrets.SUPABASE_DB_URL || '' }}
         run: |
           # Taux forcé par l'entrée, sinon wm.config (P2) ; le mode full l'ignore (taux 1).
           if [ "$MODE" = full ]; then
             RATE=1
           elif [ -z "$RATE" ]; then
-            [ -n "$SUPABASE_DB_URL" ] || { echo "::error::sample_rate vide et secret SUPABASE_DB_URL absent"; exit 1; }
+            [ -n "$SUPABASE_DB_URL" ] || { echo "::error::sample_rate vide, et secret SUPABASE_DB_URL absent (ou non donné : cible runner)"; exit 1; }
             # Même garde que le job load (les masques ne valent que pour un job) : mot de passe jusqu'au dernier @ masqué,
             # refusé non encodé, sinon libpq citerait un morceau du mot de passe comme nom d'hôte.
             pw=${SUPABASE_DB_URL#*://*:}
@@ -483,7 +483,7 @@ jobs:
   # la garde de taille. Rien n'en sort que des chiffres et des plans : le dépôt est public, les résumés sont sous CC BY-SA.
   runner:
     needs: [dumps, select, text]
-    if: ${{ !cancelled() && inputs.target == 'runner' && needs.text.result == 'success' }}
+    if: ${{ !cancelled() && inputs.target == 'runner' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -507,6 +507,9 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
       DB: postgres://postgres:postgres@localhost:5432/wm_test
     steps:
+      # Ici et non dans la condition du job : sauté, il laisserait un run vert qui n'a rien prouvé.
+      - if: ${{ needs.text.result != 'success' }}
+        run: echo "::error::La cible runner veut le texte Cirrus de ce run (mode sample ou full, text_source cirrus, sans artifacts_run_id)"; exit 1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
