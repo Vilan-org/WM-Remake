@@ -270,6 +270,8 @@ class Tir {
     const exceptions = journal.split('\n').filter((l) => l.includes(' level=error '))
     if (exceptions.length) dire(`k6, ${exceptions.length} exceptions, dont : ${exceptions[0].slice(0, 500)}`)
     for (const a of actions) this.compte(a, k6[`checks{action:${a}}`]?.values.passes ?? 0)
+    // shortcut: k6 coupe une itération encore en cours 30 s après la fin du palier et ne la met dans aucune mesure ;
+    // la lire dans sa sortie (« interrupted iterations », sans --quiet) si un maximum approche 30 s.
     this.paliers[palier] = {
       duree_s: duree, k6, perdues: exceptions.length + (k6.dropped_iterations?.values.count ?? 0),
       appels: JSON.parse(await this.sql(`select coalesce(json_object_agg(f, n), '{}') from (select substring(query from '"wm"\\."(\\w+)"\\(') f,
@@ -364,7 +366,7 @@ export function melange(duree: number, montee: number) {
     mesure: pour((s) => ({ ...s, env: { DEPART: String(Math.ceil((s.rate * 2 * montee) / parseInt(s.timeUnit))) } })),
   }
 }
-// Mesuré : en 20 s de montée et 20 s de plein débit, le CPU d'une requête rejoint son régime ; en 10 s la chauffe sature elle-même, 30 s n'apportent rien.
+// Mesuré, en peu de tirs (docs/verifications.md) : en 20 s de montée et 20 s de plein débit, le CPU d'une requête rejoint son régime ; en 10 s, seulement à la fin ; 30 s n'ont rien montré de mieux.
 const MONTEE = 20
 const melangeDe = (t: Tir) => melange(t.duree(1_800), t.duree(MONTEE))
 
