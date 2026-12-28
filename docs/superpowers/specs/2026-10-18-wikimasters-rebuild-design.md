@@ -791,6 +791,7 @@ Les messages du domaine social, des guildes et des batailles ne sont pas connus 
 **Au M8**, ces cibles sont mesurées dans un runner GitHub sur PG17 (§9.7), et non depuis dub1. Chiffres, verdicts et limites : `docs/charge.md`, seule source. Ce qui n'y est pas jugé tel quel :
 - mise < 150 ms : le p95 HTTP est publié sans critère, seul le temps en base est jugé ;
 - liste du marché : jugée à < 200 ms avec le détail (critère de S2), pas à < 100 ms ;
+- acceptation d'un échange 100 ↔ 100 : jugée en base seulement (S5), sans latence web ;
 - CPU de la base : publié sans critère, le générateur et l'application partagent ses cœurs ;
 - p95 des autres à moins de +10 % : non prouvé, voir S7 au §9.7 ;
 - délai de règlement (mesuré sur la démo au M3) et suppression d'une étiquette : dans aucun tir.
@@ -853,7 +854,7 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 | Mises sur une seule enchère | 589/s, 0 interblocage |
 | Règlement | 5 000 enchères en 97 ms |
 
-**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons. Les tirs du M8, eux aussi en tables journalisées, sur PG17, sont dans `docs/charge.md`. L'écart est net pour les paquets : au premier tir (52217895733, S1), la base seule a donné 755 ouvertures/s pour 1 000 demandées, sur 4 cœurs, contre les 3 200 du tableau. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
+**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons. Les tirs du M8, eux aussi en tables journalisées, sur PG17, sont dans `docs/charge.md`. L'écart est net pour les paquets : au premier tir, la base seule n'a pas atteint 1 000 ouvertures/s, loin des 3 200 du tableau (`docs/charge.md`, S1) [TIR FINAL S1]. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
 
 ### 9.7 Plan de test de charge (`load.yml`, k6 dans Actions)
 - **Cible** : un projet Supabase Pro temporaire `wm-load`, passé en compute 4 cœurs le temps des tirs (environ 2 h), puis supprimé. **Non fait au M8** (R1, aucune dépense) : c'est le repli décrit sous le tableau qui a servi.
@@ -876,7 +877,7 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 - **Charges réduites** : S1 à 150/s par HTTP et 300/s base seule (1 000/s : débit obtenu publié, sans critère) ; S2 à 100 puis 300 req/s ; S6 à 250 req/s, soit environ 2 000 joueurs et non 25 000 ; S7 à 40 robots. Les débits d'origine restent **non prouvés**.
 - **S3** : le p95 HTTP de la guerre est publié sans critère (500 joueurs en boucle fermée mesurent leur propre file) ; un second palier à 150 mises/s juge le temps en base, sous 20 ms.
 - **S6** : le CPU de la base est publié sans critère.
-- **S7** : le tableau demande le p95 des autres à moins de +10 %. Le critère codé demande la **médiane** à moins de +10 % et le **p95 au plus doublé**, sur la médiane de trois alternances calme et charge. Raison : au calme, sans robot, le p95 varie déjà bien plus que de 10 % (17 à 143 ms d'un essai à l'autre au banc ; 15,4, 10,5 et 11,4 ms dans le tir 52217895733). La cible d'origine n'est donc pas prouvée, et les mesures en sont loin : p95 × 4,69 à ce tir ; × 1,86 à × 2,01 au banc après correction.
+- **S7** : le tableau demande le p95 des autres à moins de +10 %. Le critère codé demande la **médiane** à moins de +10 % et le **p95 au plus doublé**, sur la médiane de trois alternances calme et charge. Raison : sans robot, le p95 varie déjà de plus de 10 % d'un relevé à l'autre du même tir. La cible d'origine n'est donc pas prouvée, et les mesures faites jusqu'ici en sont loin. Relevés : `docs/charge.md`, parties 2 à 4 [TIR FINAL S7].
 - **Rejouer sur un projet payant** demande d'adapter `load/run.ts` : il refuse toute base qui n'est pas locale, et `load/seed.sql` toute base autre que `wm_test`.
 
 Après chaque tir, on archive en artefacts `select wm.check_invariants()` et le top 20 de `pg_stat_statements` (sauf S5, qui n'archive que le résumé de `load/bench/run.sh`, invariants compris).
