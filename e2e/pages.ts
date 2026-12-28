@@ -38,9 +38,10 @@ export const READY: Record<string, string> = {
   '/marketplace': 'main [data-ready]',
   // Enchère lue ; ni introuvable, ni en échec.
   '/marketplace/[auctionId]': 'main section[aria-label="Historique des mises"]',
-  // Tableau de bord et journal lus (ou l'échec).
+  // Tableau de bord, journal et santé lus (ou l'échec).
   '/admin': 'main [data-ready]',
   '/admin/audit': 'main [data-ready]',
+  '/admin/health': 'main [data-ready]',
 }
 
 export const PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/rules', '/privacy', '/credits']

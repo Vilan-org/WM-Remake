@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, say, sql, staffReady, test } from './fixtures'
+import { cookieFor, expect, FAILS, makeGuild, makePlayer, makeStaff, MIN_TARGET, noSideScroll, rewriteHealth, rewriteJson, routeOnce, say, sql, staffReady, test } from './fixtures'
 
 // Espace admin (Task 16) : joueurs et sanctions, signalements, images, messages privés. Chaque test crée ses joueurs, son staff, ses cartes
 // et ses lignes, supprimés dans un finally (les sanctions, signalements et signalements d'image suivent les profils en cascade ; l'audit, par son staff).
@@ -632,5 +632,67 @@ test('360 px : aucun défilement horizontal (nom de guilde de 40 caractères san
     dropCard(card)
     sql(`delete from public.guilds where leader_id = :'l'`, { l: lead.uid })
     wipe(staff.uid, lead.uid)
+  }
+})
+
+// --- M8, Task 4 : santé.
+test('santé : atteinte par la navigation, sans tâche ni écart ; puis chaque état d\'une tâche et les écarts, dits par le texte', async ({ page }) => {
+  const staff = await asStaff(page, 'moderator')
+  try {
+    // Contrôle de toute la base, partagée avec des tests qui y laissent des écarts (succès réclamés sans leur ligne au grand livre).
+    await rewriteJson<object>(page, '**/api/admin/health', (h) => Object.assign(h, { invariants: [] }))
+    await page.goto('/admin')
+    await staffReady(page)
+    await page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Santé', exact: true }).click()
+    await expect(page).toHaveURL('/admin/health')
+    await expect(h1(page)).toHaveText('Santé')
+    await expect(page).toHaveTitle(/^Santé — /)
+    await staffReady(page)
+    await expect(page.getByText('Aucune tâche planifiée.')).toBeVisible()
+    await expect(page.getByText('Aucun écart.')).toBeVisible()
+
+    await rewriteHealth(page)
+    await page.reload()
+    await staffReady(page)
+    const measure = (label: string) => page.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).getByRole('definition')
+    await expect(measure('Retard du règlement')).toHaveText('à l\'instant')
+    await expect(measure('Âge du catalogue')).toHaveText('23 jours')
+    await expect(measure('Taille de la base')).toHaveText(/^\d+\sMo$/)
+    const jobs = page.getByRole('table', { name: 'Tâches planifiées' }).getByRole('row')
+    await expect(jobs).toHaveText(['TâcheDernier passageÉtat', 'wm-battle-expireil y a 7 minEn échec', 'wm-purgeil y a 2 hInactive', 'wm-push-wakeà l\'instantEn cours',
+      'wm-settleil y a 5 minRéussi', 'wm-trade-expireheure inconnueEn échec', 'wm-wishlist-alertsaucun depuis 24 hSans passage'])
+    const gaps = page.getByRole('region', { name: 'Argent et cartes' })
+    await expect(gaps.getByText('2 écarts', { exact: true })).toBeVisible()
+    await expect(gaps.getByRole('listitem')).toHaveText(['ledger_balanceuser_id : 3f2b8c1e-5d47-4a90-9c36-0b1e7a2d4f58 · balance : 4 · ledger_sum : 5 · discard_wb : 0',
+      'reservationauction_id : 9d0c6a72-18e4-4b5f-8a3d-6c2f1e0b7a94 · current_bid : 120 · unrefunded : [120,90]'])
+  } finally {
+    wipe(staff.uid)
+  }
+})
+
+test('santé : contrôle coupé par le délai et tâches illisibles → « non mesuré », le reste lu ; 51 écarts → 50 listés ; 500 et 200 illisible → « Réessayer »', async ({ page }) => {
+  const staff = await asStaff(page)
+  try {
+    await rewriteJson<object>(page, '**/api/admin/health', (h) => Object.assign(h, { jobs: null, invariants: null }))
+    await page.goto('/admin/health')
+    await staffReady(page)
+    await expect(page.getByText('Non mesuré : le calcul a dépassé le délai de la base.')).toBeVisible()
+    await expect(page.getByText('Non mesuré : les tâches n\'ont pas pu être lues.')).toBeVisible()
+    await expect(page.getByText(/^\d+\sMo$/)).toBeVisible()
+    await rewriteJson<object>(page, '**/api/admin/health', (h) => Object.assign(h, { invariants: Array(51).fill({ check: 'escrow' }) }))
+    await page.goto('/admin/health')
+    await staffReady(page)
+    await expect(page.getByText('51 écarts, dont 50 listés', { exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Argent et cartes' }).getByRole('listitem')).toHaveCount(50)
+    for (const [label, reply] of FAILS) {
+      await routeOnce(page, '**/api/admin/health', (r) => r.fulfill(reply))
+      await page.goto('/admin/health')
+      await expect(page.getByText('La santé n\'a pas pu être chargée.'), label).toBeVisible()
+      await page.getByRole('button', { name: 'Réessayer' }).click()
+      await expect(h1(page), label).toBeFocused()
+      await expect(page.getByRole('heading', { name: 'Mesures' }), label).toBeVisible()
+    }
+  } finally {
+    wipe(staff.uid)
   }
 })

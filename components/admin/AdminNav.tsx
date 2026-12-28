@@ -6,7 +6,7 @@ import type { StaffRole } from './types'
 
 const ITEMS = [
   ['/admin', 'Tableau de bord'], ['/admin/reports', 'Signalements'], ['/admin/users', 'Joueurs'], ['/admin/cards', 'Cartes'],
-  ['/admin/guilds', 'Guildes'], ['/admin/audit', 'Journal'],
+  ['/admin/guilds', 'Guildes'], ['/admin/audit', 'Journal'], ['/admin/health', 'Santé'],
 ] as const
 
 // Sous-menu de l'espace staff : un nav sans la classe `hidden`, donc hors du compte des 13 entrées de `nav.hidden a`.

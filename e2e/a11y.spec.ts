@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { latestOtp } from '../contract/mail.ts'
 import {
   balance, befriend, confirmedAs, cookieFor, cutPassword, enterCode, expect, giveCopies, imageCopy, longUsername, makeGuild, makePlayer,
-  makePrivate, makeStaff, noSideScroll, say, searchAuctions, signUp, sql, test,
+  makePrivate, makeStaff, noSideScroll, rewriteHealth, say, searchAuctions, signUp, sql, test,
 } from './fixtures'
 import { openPage, PUBLIC, READY } from './pages'
 import { stubPush } from './push-stub'
@@ -99,6 +99,23 @@ for (const path of ['/admin', '/admin/audit']) {
     }
   })
 }
+
+test('axe /admin/health (staff) : tâches dans chaque état et écarts, à 1280 puis 360 px, sans défilement horizontal', async ({ page, context, baseURL }) => {
+  const u = makeStaff()
+  try {
+    await context.addCookies([{ ...cookieFor(u), url: baseURL! }])
+    await rewriteHealth(page)
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 740 })
+      await openPage(page, '/admin/health')
+      await expect(page.getByRole('table', { name: 'Tâches planifiées' })).toBeVisible()
+      await expectNoSeriousViolations(page)
+      await noSideScroll(page)
+    }
+  } finally {
+    sql(`delete from auth.users where id = :'uid'`, { uid: u.uid })
+  }
+})
 
 // Espace admin (Task 16) : fiche ouverte avec la modale de sanction, puis les deux files de signalements avec la lecture d'une paire de joueurs.
 test('axe /admin/users (staff) : fiche ouverte, puis SanctionModal ouverte', async ({ page, context, baseURL }) => {

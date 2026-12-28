@@ -46,7 +46,7 @@ test('un admin : h1, lien au pied, AdminNav avec « Tableau de bord » courant ;
     await expect(h1(page)).toHaveText('Administration')
     await expect(page).toHaveTitle(/^Administration — /)
     const nav = page.getByRole('navigation', { name: 'Administration' })
-    await expect(nav.getByRole('link')).toHaveText(['Tableau de bord', 'Signalements', 'Joueurs', 'Cartes', 'Guildes', 'Journal'])
+    await expect(nav.getByRole('link')).toHaveText(['Tableau de bord', 'Signalements', 'Joueurs', 'Cartes', 'Guildes', 'Journal', 'Santé'])
     await expect(nav.getByRole('link', { name: 'Tableau de bord' })).toHaveAttribute('aria-current', 'page')
     await expect(page.getByText('Rôle : administrateur', { exact: true })).toBeVisible()
     await expect(page.locator('footer').getByRole('link', { name: 'Administration', exact: true })).toBeVisible()
@@ -279,7 +279,7 @@ test('360 px : aucun défilement horizontal, liens et champs de 44 px', async ({
 test('pages de l’admin : aucun « unstable value » au journal du serveur', async ({ page }) => {
   const u = await asStaff(page)
   try {
-    for (const path of ['/admin', '/admin/reports', '/admin/users', '/admin/cards', '/admin/guilds', '/admin/audit']) {
+    for (const path of ['/admin', '/admin/reports', '/admin/users', '/admin/cards', '/admin/guilds', '/admin/audit', '/admin/health']) {
       await page.goto(path)
       await staffReady(page)
     }
