@@ -5,6 +5,7 @@
 // DATABASE_URL : un serveur avec pg_stat_statements préchargé, au lieu du cluster du banc ; PG_LOGS : la commande qui rend son journal.
 // K6 : le binaire de k6. Prend les ports du banc (54321 à 54329, 3100 à 3103) : jamais pendant un test:contract ou un test:e2e.
 import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { createInterface } from 'node:readline'
@@ -144,19 +145,21 @@ export const percentile = (valeurs: number[], p: number): number =>
 const mediane = (v: number[]) => percentile(v, 50)
 
 // Journal de PostgreSQL : palier → RPC (ou COMMIT) → durées en ms. PostgREST passe par le protocole étendu : execute porte tout le travail ; une
-// requête refusée n'a pas de durée. Server-Timing, lui, sous-estime la base d'un facteur 20.
-export async function dureesParPalier(lignes: Iterable<string> | AsyncIterable<string>): Promise<Map<string, Map<string, number[]>>> {
+// requête refusée n'a pas de durée. Server-Timing, lui, sous-estime la base d'un facteur 20. `fin` : dernière marque écrite ; sans elle, le
+// journal est coupé, et un p95 pris sur ce qui en reste passerait pour bon.
+export async function dureesParPalier(lignes: Iterable<string> | AsyncIterable<string>, fin: string): Promise<Map<string, Map<string, number[]>>> {
   const paliers = new Map<string, Map<string, number[]>>()
-  let palier: Map<string, number[]> | undefined
+  let palier: Map<string, number[]> | undefined, marque: string | undefined
   for await (const ligne of lignes) {
     const debut = / LOG: {2}charge:palier (.+)$/.exec(ligne)
-    if (debut) paliers.set(debut[1], (palier = new Map()))
+    if (debut) paliers.set((marque = debut[1]), (palier = new Map()))
     const d = palier && / LOG: {2}duration: ([\d.]+) ms {2}execute [^:]*: (?:(COMMIT)$|.*?"wm"\."(\w+)"\()/.exec(ligne)
     if (!d) continue
     const nom = d[2] ?? d[3], durees = palier!.get(nom)
     if (durees) durees.push(Number(d[1]))
     else palier!.set(nom, [Number(d[1])])
   }
+  if (marque !== fin) throw new Error(`journal de PostgreSQL coupé : dernière marque « ${marque} », « ${fin} » attendue`)
   return paliers
 }
 // pgbench -l : la 3e colonne (µs) part de l'heure prévue quand -R impose le débit ; la 7e est ce retard.
@@ -275,9 +278,12 @@ class Tir {
     return { debit: faites / duree, latences: latences(journaux.join('')) }
   }
 
-  journal() {
-    const p = spawn('bash', ['-c', process.env.PG_LOGS ?? `cat ${racine}.cache/pg/log`], { stdio: ['ignore', 'pipe', 'inherit'] })
-    return dureesParPalier(createInterface({ input: p.stdout }))
+  async journal() {
+    const p = spawn('bash', ['-c', process.env.PG_LOGS ?? `cat ${racine}.cache/pg/log`], { stdio: ['ignore', 'pipe', 'inherit'] }), fini = once(p, 'close')
+    const durees = await dureesParPalier(createInterface({ input: p.stdout }), `après ${Object.keys(this.paliers).at(-1)}`)
+    const [code] = await fini as [number | null]
+    if (code !== 0) throw new Error(`PG_LOGS : code ${code}, journal de PostgreSQL incomplet`)
+    return durees
   }
 }
 

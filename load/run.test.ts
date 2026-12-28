@@ -42,10 +42,14 @@ describe('lecture des relevés', () => {
     expect(percentile([], 95)).toBeNaN()
   })
   it('journal PostgreSQL : durée de chaque execute par RPC et par palier, sans parse, bind ni refus', async () => {
-    const durees = await dureesParPalier(JOURNAL.split('\n'))
+    const durees = await dureesParPalier(JOURNAL.split('\n'), 'entre deux')
     expect(Object.fromEntries(durees.get('http')!)).toEqual({ market_list: [8.155], COMMIT: [0.044] })
     expect(durees.get('entre deux')!.get('market_list')).toEqual([3])
     expect([...durees.keys()]).toEqual(['http', 'entre deux']) // rien d'avant le premier palier
+  })
+  it('journal PostgreSQL coupé avant sa dernière marque, ou vide : refusé, jamais jugé sur ce qui en reste', async () => {
+    await expect(dureesParPalier(JOURNAL.split('\n').slice(0, -2), 'entre deux')).rejects.toThrow('dernière marque « http », « entre deux » attendue')
+    await expect(dureesParPalier([], 'entre deux')).rejects.toThrow('journal de PostgreSQL coupé')
   })
   it('journal de pgbench : latence sans le retard sur l’heure prévue, en ms', () => {
     // client transaction latence script époque µs retard (pgbench -l -R), puis sans -R.
