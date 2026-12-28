@@ -13,9 +13,10 @@ export const fullAt = new Map<string, number>()
 
 // Null si la lecture passe. Date.now et non performance.now, qui s'arrête quand l'instance est gelée entre deux requêtes.
 export function readLimited(uid: string, pathname: string, now = Date.now()): HttpError | null {
-  // Seaux redevenus pleins, oubliés. Un seau de tête encore entamé retient les suivants 30 s au plus (burst × every).
+  // Oubliés : les seaux redevenus pleins, et ceux d'avant un recul de l'horloge (au-delà de la plus longue réserve, celle du marché).
+  // Un seau de tête encore entamé retient les suivants 30 s au plus (burst × every).
   for (const [k, t] of fullAt) {
-    if (t > now) break
+    if (t > now && t <= now + MARKET.burst * MARKET.every) break
     fullAt.delete(k)
   }
   const market = pathname.startsWith('/api/marketplace')
