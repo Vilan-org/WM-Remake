@@ -309,13 +309,13 @@
 - **Wikimédia en échec** : il n'arrête plus le run ; la carte passe sur son résumé, comptée dans `fallback` ; un résumé trop court la laisse en file, sans `quiz_fail` (M5b-16). Un blocage durable de Wikimédia donne des banques `llm` bâties sur le seul résumé : à surveiller, un `fallback` élevé dans le résumé du run.
 - **Santé** : `wm.health() -> 'quiz'` = `{queued, oldest_s}`, sans assertion dans `health.yml` (M5a-14). `oldest_s` compte aussi les cartes repoussées par `quiz_fail` (`next_try_at` futur) : à lire avant toute alerte sur cette valeur.
 - **Règle de relance des `deploy-*.sql`** : un `deploy-*.sql` relancé est toujours suivi de tous les déploiements plus récents, dans l'ordre, jusqu'à `deploy-m5a.sql`, puis `1960` (le fichier `supabase/migrations/1960_wm_quiz_next_timeout.sql` tel quel), puis `deploy-m5b.sql`, puis `deploy-m6a.sql`, puis `deploy-m6b.sql`, puis `deploy-m6c.sql`, puis `deploy-m7.sql`, puis `deploy-m8.sql`. **Oublier `deploy-m8.sql` met `/api/leaderboard` en 500 pour tout joueur classé** : `deploy-m6c.sql`, par lequel passe toute relance sauf celle du M7, ramène une `leaderboard_top` sans `steps`, que l'application lit (un classement en cache cache la panne une à deux minutes, et un compte sans valeur n'y voit rien) ; les autres lectures redeviennent lentes, sans erreur. Qui ramène quoi, en plus des fonctions de `2550` (tableau « Rejouée seule » de « Exploitation du M6c ») :
-  - `deploy-m6c.sql` : la `wm.market_mine_lists` de `2460` et la `wm.check_invariants` de `2500` ;
+  - `deploy-m6c.sql` : la `wm.market_mine_lists` de `2460`, la `wm.battles_list` de `2430` et la `wm.check_invariants` de `2500` ;
   - `deploy-m6b.sql` : la `wm.shop_state` de `2300` (sans `nav` : plus de compteurs, ni de pseudo au pied de la barre latérale), la `wm.grace_status`, la `wm.stripe_checkout_prepare` et la `wm.stripe_portal_prepare` de `2300` (ces deux-là sans limite de débit), et de `2320` `wm.check_invariants`, `wm.staff_dashboard` et `wm.account_export` (l'export perd les données du M6c) ; les tables et les triggers du M6c survivent ;
   - `deploy-m6a.sql` : les trois fonctions que `2320` redéfinit, dans leur version d'avant le M6b : `wm.check_invariants` de `2250` (sans `stripe_purchase` ni `stripe_pro`), `wm.account_export` de `2260` (sans paiements) et `wm.staff_dashboard` de `2240` (sans les clés Stripe) ; les tables Stripe, le trigger `deleted_accounts_stripe_pending` et `wm.stripe_apply` survivent ;
   - `deploy-m5b.sql` : le `wm.check_invariants` de `2000` (sans `pool_removed` ni `deleted_account`) ;
   - `deploy-m5a.sql` : le `wm.battle_finish` de `1930` et le `wm.check_invariants` de `1900` ;
   - `deploy-start-packs.sql` : le `wm.handle_new_user` de `1870` (sans le report d'un bannissement) ;
-  - `deploy-m3.sql` (produit par `make-deploy-m3.sh`, fichier absent du disque, à régénérer) : le `wm.settle_auction` de `1630`, le `wm.check_invariants` de `1600`, le `wm.health` de `1650` et le `wm.lock_users` de `1600` ;
+  - `deploy-m3.sql` (produit par `make-deploy-m3.sh`, fichier absent du disque, à régénérer) : le `wm.settle_auction` de `1630`, le `wm.check_invariants` de `1600`, le `wm.health` de `1650`, le `wm.lock_users` de `1600` et le `wm.market_list` de `1640` ;
   - `deploy-m4b.sql` : le `wm.health` de `1840` et le `wm.trade_move` de `1800` ;
   - `deploy-m1-reste.sql` (un ancien `check_invariants`) et `deploy-m4a.sql` (celui de `1700`, le `trade_move` de `1730`, et le `friend_request` et le `friend_search` de `1710`) ;
   - une migration rejouée seule ramène aussi sa version (répétition du M6a, `docs/verifications.md`) : `1000_wm_core.sql` (`wm.actor` sans le refus d'un compte supprimé ni `wm.actor_uid`, et un ancien `check_invariants`), `1100_wm_accounts.sql` (`handle_new_user` et `lock_user`), `1600_wm_market_core.sql` (`lock_users`), `1710_wm_friends.sql` (`friend_request`, `friend_search`), `1870_wm_start_packs.sql` (`handle_new_user`), `1300`, `1700`, `1900` et `2000` (`check_invariants`) ; aucun `deploy-*.sql` sur disque ne définit `lock_user` ; depuis le M6b, `2240` (`staff_dashboard`), `2250` (`check_invariants`) et `2260` (`account_export`) rejouées seules ramènent aussi leur version d'avant les clés Stripe, donc toute relance d'une de ces trois est suivie de `deploy-m6c.sql`, puis `deploy-m7.sql`, puis `deploy-m8.sql` ; `2320_wm_stripe_ops.sql` redéfinit les trois aussi, dans leur version du M6b : c'est pourquoi chaque test SQL qui rejoue l'une d'elles est suivi de `\ir ../migrations/2320_wm_stripe_ops.sql`.
@@ -390,7 +390,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 - **`deploy-m6c.sql`** (non versionné, dans `.superpowers/sdd/2026-12-06-m6c-interface-jeu/`) : `begin`, `set local lock_timeout = '5s'`, `2400` à `2520` par pas de 10, puis `2530`, chacune entre `-- ===== nom.sql =====`, une ligne d'historique par migration (`20261206010001` à `20261206010014`, `created_by = 'sql-editor'`, `on conflict (version) do nothing`), `notify pgrst, 'reload schema'`, `commit` ; tout ou rien, relançable tel quel. Une expiration de verrou annule tout : on relance le fichier entier.
 - **`make-deploy-m6c.sh`** le génère : `bash make-deploy-m6c.sh 2520_wm_signup_password 2530_wm_recent_day` (les premières sont dans sa liste). Il refuse un ordre non lexical (règle R-num), une liste différente des migrations que la branche ajoute à `develop`, une migration déjà livrée modifiée, une migration qui diffère de `HEAD`, et toute commande interdite dans une transaction. `rehearse-m6c.sh` le répète sur une base de `develop` : deux passes, historique, les tests SQL de la branche (jusqu'à `53`), empreintes de toutes les fonctions `wm` égales à celles d'une base neuve, invariants vides. **À régénérer et à répéter après toute retouche d'une migration.**
 - **Base d'abord, application juste après.** `lib/access.ts` appelle `wm.access_seen` (`2500`) à chaque lecture connectée, et la coquille lit `nav` : sans la base, l'application neuve répond 500 à tout joueur connecté. Dans l'autre sens, l'ancienne application reste utilisable sur la base neuve (vérifié le 2026-12-23 en la faisant tourner dessus), sauf l'inscription : un compte créé dans l'intervalle doit choisir son mot de passe par « Mot de passe oublié ? ». Seul autre écart, d'affichage : le compte de la vue « Liste de souhaits » de `/global-collection`. L'intervalle doit donc rester de quelques minutes. `2520` ne touche aucun compte déjà confirmé (décidé, étape humaine 22, point 1).
-- **Une migration rejouée seule ramène une ancienne version**, sans erreur visible. Le remède est toujours le même : relancer tout `deploy-m6c.sql`, puis `deploy-m7.sql`, puis `deploy-m8.sql` (pour une migration d'avant le M6c, d'abord celles qui la remplacent, « Règle de relance » plus haut). Ce que chacune ramène, parmi les fonctions redéfinies depuis le M6c seulement, relevé par script sur les migrations le 2026-12-28, `2560` comprise ; pour une migration plus ancienne, comparer les empreintes par `migration/schema-diff.sql` :
+- **Une migration rejouée seule ramène une ancienne version**, sans erreur visible. Le remède est toujours le même : relancer tout `deploy-m6c.sql`, puis `deploy-m7.sql`, puis `deploy-m8.sql` (pour une migration d'avant le M6c, d'abord celles qui la remplacent, « Règle de relance » plus haut). Ce que chacune ramène, parmi les fonctions redéfinies depuis le M6c seulement, relevé par script sur les migrations le 2026-12-28, `2570` comprise ; pour une migration plus ancienne, comparer les empreintes par `migration/schema-diff.sql` :
 
   | Rejouée seule | Ramène l'ancienne version de |
   |---|---|
@@ -398,7 +398,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
   | `2320` | `check_invariants`, `staff_dashboard`, `account_export` |
   | `2400` | `nav_state` (sans `counts.collection`), `shop_state` |
   | `2420` | `draw_cards` (sans objectifs du jour), `shop_state`, `check_invariants`, `account_export` |
-  | `2430` | `battle_finish` (sans objectifs du jour) |
+  | `2430` | `battle_finish` (sans objectifs du jour), `battles_list` (même réponse, plus lente) |
   | `2440` | `check_invariants`, `account_export` |
   | `2460` | `market_mine_lists`, `cards_list` |
   | `2470` | `guild_board_me` |
@@ -408,7 +408,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
   | `1100` | `get_prefs` |
   | `1200`, `1500` | `draw_cards` |
   | `1300` | `my_collection`, `my_collection_stats`, `collection_filter`, `profile_collection` |
-  | `1520`, `1600`, `1640` | `cards_list` ; `auction_json`, `notification_data` ; `market_mine_lists`, `auction_detail`, `card_sales_summary` |
+  | `1520`, `1600`, `1640` | `cards_list` ; `auction_json`, `notification_data` ; `market_mine_lists`, `auction_detail`, `card_sales_summary`, et `market_list` (même réponse, plus lente sous les mises) |
   | `1700`, `1710`, `1740` | `trade_json`, `pending_trade_card_ids`, `my_collection` ; `friendship_json`, `collection_filter` ; `trade_detail`, `notifications_list` |
   | `1810`, `1820` | `profile_json`, `profile_get`, `profile_collection` ; `chat_conversations` |
   | `1950` | `quiz_next` (file sans borne, et sans son délai de 60 s, que `1960` seule remet) |
@@ -417,7 +417,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
   | `2240`, `2260` | `staff_dashboard` ; `account_export` |
   | `1000`, `1300`, `1600`, `1700`, `1900`, `2000`, `2250` | en plus, `check_invariants` |
 
-  `2410`, `2450`, `2510`, `2520`, `2530`, `2540`, `2550` et `2560` ne ramènent rien.
+  `2410`, `2450`, `2510`, `2520`, `2530`, `2540`, `2550`, `2560` et `2570` ne ramènent rien.
 
 ## Exploitation du M7
 
@@ -427,7 +427,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 
 ## Exploitation du M8
 
-- **`deploy-m8.sql`** (non versionné) : `2550` et `2560`, deux lignes d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `bash scripts/make-deploy.sh <AAAAMMJJ de la livraison>` avant la fusion ; après elle, donner la base : `bash scripts/make-deploy.sh <la même date> f783b89`. Répété par `scripts/rehearse-deploy.sh`.
+- **`deploy-m8.sql`** (non versionné) : `2550`, `2560` et `2570`, trois lignes d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `bash scripts/make-deploy.sh <AAAAMMJJ de la livraison>` avant la fusion ; après elle, donner la base : `bash scripts/make-deploy.sh <la même date> f783b89`. Répété par `scripts/rehearse-deploy.sh`.
 - **Base d'abord, application ensuite** : sans la base, l'application du M8 répond 500 sur `/api/leaderboard` et `/api/admin/health`. Dans l'autre sens, l'ancienne application marche sur la base neuve (contrat HTTP rejoué le 2026-12-28 : seules différences, deux clés de plus dans `/api/leaderboard`), donc un retour arrière du déploiement aussi.
 
 ## Étape suivante : essais du M6c et du M7
