@@ -567,6 +567,8 @@ begin
   for r in select p.id, p.username from wm_demo.players d join public.profiles p on p.id = d.user_id
       where not exists (select from wm.deleted_accounts x where x.user_id = p.id) order by d.ord desc loop
     perform wm.account_delete(r.id, r.username);
+    -- Aucune route n'appellera GoTrue pour eux, et le jeu les refuse déjà : sans cela, /admin demanderait 12 resynchronisations à la main.
+    perform wm.account_auth_done(r.id);
     n := n + 1;
   end loop;
   delete from wm_demo.players where true;
