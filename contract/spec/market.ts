@@ -518,6 +518,17 @@ export const marketMine: RouteSpec = {
   cases: [
     noSession('GET', '/api/marketplace/mine'),
     {
+      name: '→ { sellingCount: 1, maxConcurrentAuctions: 5, auctions: [{ id, card_id, user_card_id }] } ; Pro → maxConcurrentAuctions 10',
+      run: async (env) => {
+        const s = seller(env)
+        const id = listed(env, s.uid, s.copies[0])
+        const card_id = sql(env, `select card_id from public.auctions where id = :'id'`, { id })
+        const mine = async (uid: string) => ok(await api(env, '/api/marketplace/mine', { uid }), z.unknown())
+        assert.deepEqual(await mine(s.uid), { sellingCount: 1, maxConcurrentAuctions: 5, auctions: [{ id, card_id, user_card_id: s.copies[0] }] })
+        assert.deepEqual(await mine(makeUser(db(env), { pro: true }).uid), { sellingCount: 0, maxConcurrentAuctions: 10, auctions: [] })
+      },
+    },
+    {
       // En session par cookie, comme la page et les extensions de navigateur (R§3.0).
       name: 'lectures en rafale (M8) : un seau par joueur pour tout /api/marketplace* → 429 sans code, retry_after entier, Retry-After égal ; '
         + 'ses autres lectures et un autre joueur servis ; admis de nouveau une fois ce délai passé',
@@ -536,17 +547,6 @@ export const marketMine: RouteSpec = {
         assert.equal((await api(env, '/api/marketplace/mine', { uid: makeUser(db(env)).uid })).status, 200)
         await sleep(Number(slow[0].headers.get('retry-after')) * 1000)
         assert.equal((await api(env, '/api/marketplace/mine', { uid })).status, 200)
-      },
-    },
-    {
-      name: '→ { sellingCount: 1, maxConcurrentAuctions: 5, auctions: [{ id, card_id, user_card_id }] } ; Pro → maxConcurrentAuctions 10',
-      run: async (env) => {
-        const s = seller(env)
-        const id = listed(env, s.uid, s.copies[0])
-        const card_id = sql(env, `select card_id from public.auctions where id = :'id'`, { id })
-        const mine = async (uid: string) => ok(await api(env, '/api/marketplace/mine', { uid }), z.unknown())
-        assert.deepEqual(await mine(s.uid), { sellingCount: 1, maxConcurrentAuctions: 5, auctions: [{ id, card_id, user_card_id: s.copies[0] }] })
-        assert.deepEqual(await mine(makeUser(db(env), { pro: true }).uid), { sellingCount: 0, maxConcurrentAuctions: 10, auctions: [] })
       },
     },
   ],
