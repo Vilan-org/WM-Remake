@@ -21,7 +21,9 @@ export function readLimited(uid: string, pathname: string, now = Date.now()): Ht
   const market = pathname.startsWith('/api/marketplace')
   const { burst, every } = market ? MARKET : OTHER
   const key = `${uid} ${market}`
-  const next = Math.max(fullAt.get(key) ?? 0, now) + every
+  const full = fullAt.get(key) ?? 0
+  // Plus loin que la réserve entière : l'horloge du serveur a reculé, le seau repart plein au lieu de bloquer le joueur d'autant.
+  const next = Math.max(full > now + burst * every ? 0 : full, now) + every
   const wait = next - now - burst * every
   if (wait > 0) {
     const retryAfter = Math.ceil(wait / 1000)

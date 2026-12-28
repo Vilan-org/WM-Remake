@@ -49,6 +49,18 @@ describe('readLimited', () => {
   it('la réserve se refait entière, jamais au-delà', () => {
     admitted(60, 'a', MARKET, T)
     expect(admitted(90, 'a', MARKET, T + 3_600_000)).toBe(60)
+    // Seau plein depuis longtemps, pas encore oublié : celui de a, entamé, est devant lui.
+    admitted(60, 'a', MARKET, T)
+    admitted(1, 'b', MARKET, T)
+    expect(admitted(90, 'b', MARKET, T + 20_000)).toBe(60)
+  })
+
+  it('horloge du serveur reculée d\'une minute ou d\'une heure : le joueur est servi tout de suite, et la limite tient toujours', () => {
+    for (const back of [60_000, 3_600_000]) {
+      admitted(1, 'a', MARKET, T)
+      expect(admitted(90, 'a', MARKET, T - back)).toBe(60)
+      expect(admitted(2, 'a', MARKET, T - back + 500)).toBe(1)
+    }
   })
 
   it('10 000 joueurs, une heure après : la première lecture rend leur mémoire', () => {
@@ -56,5 +68,15 @@ describe('readLimited', () => {
     expect(fullAt.size).toBeLessThan(10_000)
     readLimited('a', OTHER, T + 3_600_000)
     expect([...fullAt.keys()]).toHaveLength(1)
+  })
+
+  it('un robot sans relâche ne retient pas la mémoire des joueurs de passage', () => {
+    let most = 0
+    for (let i = 0; i < 1_200; i++) { // deux minutes
+      readLimited('robot', MARKET, T + i * 100)
+      readLimited(`u${i}`, OTHER, T + i * 100)
+      most = Math.max(most, fullAt.size)
+    }
+    expect(most).toBeLessThan(20)
   })
 })
