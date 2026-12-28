@@ -409,7 +409,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
   | `1200`, `1500` | `draw_cards` |
   | `1300` | `my_collection`, `my_collection_stats`, `collection_filter`, `profile_collection` |
   | `1520`, `1600`, `1640` | `cards_list` ; `auction_json`, `notification_data` ; `market_mine_lists`, `auction_detail`, `card_sales_summary`, et `market_list` (même réponse, plus lente sous les mises) |
-  | `1700`, `1710`, `1740` | `trade_json`, `pending_trade_card_ids`, `my_collection` ; `friendship_json`, `collection_filter` ; `trade_detail`, `notifications_list` |
+  | `1700`, `1710`, `1740` | `trade_json`, `pending_trade_card_ids`, `my_collection` ; `friendship_json`, `collection_filter`, et `friends_list` (même réponse, plus lente) ; `trade_detail`, `notifications_list` |
   | `1810`, `1820` | `profile_json`, `profile_get`, `profile_collection` ; `chat_conversations` |
   | `1950` | `quiz_next` (file sans borne, et sans son délai de 60 s, que `1960` seule remet) |
   | `1920`, `1930`, `1940`, `2040` | les fonctions de bataille et `battle_finish` |
@@ -427,7 +427,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 
 ## Exploitation du M8
 
-- **`deploy-m8.sql`** (non versionné) : `2550`, `2560` et `2570`, trois lignes d'historique, tout ou rien, relançable. **Toujours le dernier de la chaîne.** Généré par `bash scripts/make-deploy.sh <AAAAMMJJ de la livraison>` avant la fusion ; après elle, donner la base : `bash scripts/make-deploy.sh <la même date> f783b89`. Répété par `scripts/rehearse-deploy.sh`.
+- **`deploy-m8.sql`** (non versionné) : `2550`, `2560` et `2570`, trois lignes d'historique, tout ou rien, relançable. Sur `deadlock detected` (un `vacuum` du séquestre au même instant, fenêtre très courte) ou une expiration de verrou, rien n'est appliqué : relancer le fichier. **Toujours le dernier de la chaîne.** Généré par `bash scripts/make-deploy.sh <AAAAMMJJ de la livraison>` avant la fusion ; après elle, donner la base : `bash scripts/make-deploy.sh <la même date> f783b89`. Répété par `scripts/rehearse-deploy.sh`.
 - **Base d'abord, application ensuite** : sans la base, l'application du M8 répond 500 sur `/api/leaderboard` et `/api/admin/health`. Dans l'autre sens, l'ancienne application marche sur la base neuve (contrat HTTP rejoué le 2026-12-28 : seules différences, deux clés de plus dans `/api/leaderboard`), donc un retour arrière du déploiement aussi.
 
 ## Étape suivante : essais du M6c et du M7
