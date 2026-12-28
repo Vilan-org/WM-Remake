@@ -18,7 +18,7 @@ export async function sharedRpc(fn: string, args: Record<string, unknown>): Prom
 }
 
 // Donnée partagée déjà écrite en JSON, coupée là où va `owned`, seul champ du joueur : une coupure par carte. Relire, puis réécrire à chaque
-// requête les 80 ko d'une page coûtait un quart de sa lecture. La marque est un caractère nul : PostgreSQL n'en admet aucun dans un texte.
+// requête les 80 ko d'une page coûtait un cinquième de sa lecture. La marque est un caractère nul : PostgreSQL n'en admet aucun dans un texte.
 type Shared = { cards: string[]; parts: string[] }
 const marked = (a: Auction) => ({ ...a, owned: '\0' })
 const cut = (auctions: Auction[], data: unknown): RpcResult =>
