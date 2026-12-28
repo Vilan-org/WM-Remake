@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { RouteSpec } from '../../lib/contract.ts'
 import { PUBLISHABLE_KEY } from '../harness.ts'
+import { cookieOf } from '../jwt.ts'
 import { latestLink, latestMail, latestOtp } from '../mail.ts'
 import { api, authCookie, failed, gotrue, login, makeUser, ok, psql } from '../users.ts'
 
@@ -143,6 +144,26 @@ export const auth: RouteSpec = {
         const res = await gotrue(backend.supabaseUrl, '/user', undefined, { token: access_token })
         assert.equal(res.status, 200, await res.clone().text())
         assert.equal(((await res.json()) as { id: string }).id, uid)
+      },
+    },
+    {
+      // lib/supabase/session.ts garde les sessions vérifiées : jamais celle d'un cookie que proxy.ts vient de renouveler.
+      name: 'session à 60 s de l\'échéance, même cookie envoyé deux fois → 200 et le cookie renouvelé à chaque réponse ; le cookie renouvelé → aucun Set-Cookie',
+      run: async (env) => {
+        const { supabaseUrl } = env.backend
+        const { email, password, accessToken } = await signUp(supabaseUrl)
+        await setPassword(supabaseUrl, accessToken, password)
+        const session = (await (await login(supabaseUrl, email, password)).json()) as object
+        const { name, value } = cookieOf(supabaseUrl, { ...session, expires_at: Math.floor(Date.now() / 1000) + 60 })
+        // Le cookie que garderait le navigateur : tous les morceaux posés (.0, .1), sans les noms effacés ; '' si la réponse n'en pose aucun.
+        const setCookie = async (cookie: string) => {
+          const res = await api(env, '/api/my-collection', { headers: { cookie } })
+          assert.equal(res.status, 200, await res.text())
+          return res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('=')).join('; ')
+        }
+        const renewed = [await setCookie(`${name}=${value}`), await setCookie(`${name}=${value}`)]
+        assert.deepEqual(renewed.map((c) => c.includes('=base64-')), [true, true])
+        assert.equal(await setCookie(renewed[1]), '')
       },
     },
   ],

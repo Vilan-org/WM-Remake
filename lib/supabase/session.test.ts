@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createClient } from './server'
 import { sessionUid, verified } from './session'
 
+const getAll = vi.fn()
+vi.mock('next/headers', () => ({ cookies: async () => ({ getAll, set: vi.fn() }) }))
 const getClaims = vi.fn()
 // Client du joueur ; `rafraichi` : getClaims() a renouvelé la session, donc réécrit le cookie.
 const client = (rafraichi = false) => (changed: () => void) => ({ auth: { getClaims: async () => { if (rafraichi) changed(); return getClaims() } } })
@@ -8,7 +11,7 @@ const T0 = Date.parse('2026-12-28T12:00:00Z')
 const jeton = (sub: string, reste_s = 3600) => getClaims.mockResolvedValue({ data: { claims: { sub, exp: Date.now() / 1000 + reste_s } }, error: null })
 
 beforeEach(() => { vi.useFakeTimers({ now: T0 }); getClaims.mockReset(); verified.clear() })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 it('le même en-tête Cookie n’est vérifié qu’une fois par minute', async () => {
   jeton('a')
@@ -52,6 +55,20 @@ it('session renouvelée pendant la vérification : l’ancien cookie n’est pas
   jeton('a')
   expect([await sessionUid('s=vieux', client(true)), await sessionUid('s=vieux', client(true))]).toEqual(['a', 'a'])
   expect(getClaims).toHaveBeenCalledTimes(2)
+})
+
+// proxy.ts, l'autre client : contract/spec/auth.ts, sur une vraie session.
+it('le client des routes appelle `changed` quand il renouvelle la session', async () => {
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://s.test')
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'cle')
+  const session = { access_token: 'vieux', refresh_token: 'r1', token_type: 'bearer', expires_in: 3600, user: { id: 'a' } }
+  getAll.mockReturnValue([{ name: 'sb-s-auth-token', value: JSON.stringify({ ...session, expires_at: T0 / 1000 + 60 }) }])
+  const fetch = vi.fn(async () => Response.json({ ...session, access_token: 'neuf', refresh_token: 'r2' }))
+  vi.stubGlobal('fetch', fetch)
+  const changed = vi.fn()
+  const { data } = await (await createClient(changed)).auth.getSession()
+  expect(data.session?.access_token).toBe('neuf')
+  expect(changed).toHaveBeenCalledTimes(1)
 })
 
 it('mémoire bornée, sans aucun cookie en clair', async () => {
