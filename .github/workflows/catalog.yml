@@ -4,6 +4,7 @@ name: Catalogue
 # Mode `fixtures` : tranches réelles d'environ 300 pages pour les tests (M2-7), en artefact `fixtures-raw`.
 # Modes `sample` et `full` : dumps → vues → échantillon → texte Cirrus (une part par job), Wikidata et Commons
 # (reprenables par le cache) → compute, en artefact `catalog-out` (cards.csv, media.csv, counts.json).
+# Cible `runner` (M8) : dumps seuls, chargés deux fois dans un PostgreSQL jetable, puis mesurés ; ni API, ni secret, ni démo (job runner).
 # Mensuel (P12) depuis le premier chargement réussi (run 39615766155) : échantillon Free, taux lu dans wm.config.
 # Un passage mensuel qui n'aboutit pas ouvre une issue (job alert).
 on:
@@ -17,9 +18,9 @@ on:
         options: [sample, full, fixtures]
         default: sample
       target:
-        description: Plan de la base (free = garde de taille)
+        description: Plan de la base (free = garde de taille), ou runner = base jetable du runner (avec cirrus, sans artifacts_run_id)
         type: choice
-        options: [free, pro]
+        options: [free, pro, runner]
         default: free
       sample_rate:
         description: Taux d'échantillon forcé (vide = valeur de wm.config)
@@ -326,7 +327,7 @@ jobs:
   # run du même mois reprend depuis le cache.
   wikidata:
     needs: [dumps, select]
-    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.artifacts_run_id == '' && needs.select.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.target != 'runner' && inputs.artifacts_run_id == '' && needs.select.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     outputs:
@@ -376,7 +377,7 @@ jobs:
 
   commons:
     needs: [dumps, select]
-    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.artifacts_run_id == '' && needs.select.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.target != 'runner' && inputs.artifacts_run_id == '' && needs.select.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     outputs:
@@ -427,7 +428,7 @@ jobs:
 
   compute:
     needs: [dumps, select, text, wikidata, commons]
-    # text est sauté en repli extracts ; wikidata et commons doivent avoir fini (pas de code 3).
+    # text est sauté en repli extracts ; wikidata et commons doivent avoir fini (pas de code 3), donc rien pour la cible runner.
     if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.artifacts_run_id == '' && needs.select.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.wikidata.outputs.finished == 'true' && needs.commons.outputs.finished == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120 # ≈ 3 200 appels TextExtracts à l'échantillon 0,045 : ≈ 55 min mesurées (≈ 58/min)
@@ -449,7 +450,8 @@ jobs:
           merge-multiple: true
           path: work
 
-      - name: Cartes
+      - &cartes
+        name: Cartes
         env:
           MODE: ${{ inputs.mode || 'sample' }}
           MONTH: ${{ needs.dumps.outputs.month }}
@@ -465,7 +467,8 @@ jobs:
           overwrite: true
 
       # Ménage seulement (les intermédiaires expirent en 1 jour) : un échec ne rend pas le run rouge après catalog-out.
-      - name: Suppression des artefacts intermédiaires
+      - &menage
+        name: Suppression des artefacts intermédiaires
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -476,12 +479,88 @@ jobs:
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             done
 
+  # Catalogue complet dans le PostgreSQL du runner (M8, Task 9) : la base est celle du job, son URL est écrite en dur et `--target pro` y lève
+  # la garde de taille. Rien n'en sort que des chiffres et des plans : le dépôt est public, les résumés sont sous CC BY-SA.
+  runner:
+    needs: [dumps, select, text]
+    if: ${{ !cancelled() && inputs.target == 'runner' && needs.text.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: write # suppression des artefacts intermédiaires
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        command: -c shared_buffers=2GB -c max_wal_size=4GB
+        options: >-
+          --shm-size=1g
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      DB: postgres://postgres:postgres@localhost:5432/wm_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: '{select,text-*}'
+          merge-multiple: true
+          path: work
+
+      # compute demande à l'API les résumés des pages absentes d'extracts.tsv : une ligne sans résumé par page l'en dispense, Cirrus seul en
+      # donne. Fichiers vides : cartes sans description ni image.
+      - name: Ni extraits, ni descriptions, ni images
+        run: |
+          awk -F'\t' '{print $1 "\t\\N"}' work/catalog.tsv > work/extracts.tsv
+          : > work/desc.tsv
+          : > work/media.tsv
+      - *cartes
+      # Dès maintenant, pas à la fin : résumés et titres ne servent plus, et un artefact de dépôt public se télécharge.
+      - *menage
+
+      - run: bash scripts/get-tools.sh
+      - name: Base wm_test
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: |
+          rm -r work
+          bash scripts/db-test.sh --setup-only
+          df -h /
+
+      # Une page donne une carte, sauf titre déjà pris (conflit) ; rechargées, les mêmes pages ne changent rien.
+      - name: Deux chargements
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          load() { time node catalog/src/cli.ts load --dir out --mode "$MODE" --target pro --db "$DB" | tee -a "$GITHUB_STEP_SUMMARY" /dev/stderr; }
+          load | jq -e --slurpfile c out/counts.json '.inserted + .conflicts == $c[0].cards'
+          load | jq -e '.unchanged + .conflicts == .staged'
+          df -h /
+
+      - name: Mesures
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          psql "$DB" -X -f load/catalog.sql 2>&1 | sed -E 's/\{[0-9a-f,-]{99,}\}/{…}/g' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
   # Chargement (M2-9, M2-17) puis revalidation du cache du catalogue (M2-15). Jamais deux chargements à la fois : le groupe
   # `catalog` du workflow fait attendre tout autre run (un run en attente remplacé par un plus récent est annulé, pas lancé).
   # shortcut: `full` n'est jamais chargé (3,4 Go pour le disque de 2 Go de la démo), à lever quand la cible aura la place.
   load:
     needs: compute
-    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.mode != 'full' && (inputs.load || github.event_name == 'schedule') && (needs.compute.result == 'success' || inputs.artifacts_run_id != '') }}
+    if: ${{ !cancelled() && (inputs.mode || 'sample') != 'fixtures' && inputs.mode != 'full' && inputs.target != 'runner' && (inputs.load || github.event_name == 'schedule') && (needs.compute.result == 'success' || inputs.artifacts_run_id != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
