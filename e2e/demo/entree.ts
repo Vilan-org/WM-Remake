@@ -6,6 +6,7 @@ import { idem, request } from '../../contract/users.ts'
 import { GATE_COOKIE } from '../../lib/gate.ts'
 import { connecte } from '../../migration/smoke.ts'
 import { env } from '../../playwright.demo.config.ts'
+import { land } from '../pages'
 
 // Comptes de demo/jeu.sql (wm_demo.names), sauf Demo_Phare, le compte présenté : rien ici ne le fait agir ni ne marque ses messages lus.
 export const COMPTES = ['Demo_Brume', 'Demo_Cobalt', 'Demo_Dune', 'Demo_Ecume', 'Demo_Fougere', 'Demo_Granit', 'Demo_Houle', 'Demo_Iris',
@@ -77,7 +78,7 @@ export const test = base.extend<object, Entree & { publiable: string }>({
     await poseCookies(context, porte, await joueur(COMPTES[0]))
     const page = await context.newPage()
     const [req] = await sansDefi(page, () => Promise.all(
-      [page.waitForRequest((r) => r.url().startsWith(`${env.supabase}/rest/v1/`)), page.goto(`${env.site}/pulls`)]))
+      [page.waitForRequest((r) => r.url().startsWith(`${env.supabase}/rest/v1/`)), land(page, `${env.site}/pulls`)]))
     const cle = await req.headerValue('apikey')
     await context.close()
     await use(cle!)
