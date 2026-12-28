@@ -474,7 +474,7 @@ Chaque ligne est **faite**, avec son commit ou sa migration, ou **laissée**, av
 
 ### À faire à la livraison
 
-- **La base d'abord, l'application ensuite** : `deploy-m8.sql` (`2550`, `2560`, `2570`), voir « Exploitation du M8 » de `docs/superpowers/HANDOFF.md`. Règle R-num : `2550` porte la dernière définition de `cards_list`, `collection_filter`, `pending_trade_card_ids`, `my_collection`, `my_collection_stats`, `profile_collection`, `quiz_next`, `leaderboard_values` et `leaderboard_top` ; `2570`, celle de `market_list`, `battles_list` et `friends_list`.
+- **La base d'abord, l'application ensuite** (fait le 2026-12-28, 7963f0c) : `deploy-m8.sql` (`2550`, `2560`, `2570`), voir « Exploitation du M8 » de `docs/superpowers/HANDOFF.md`. Règle R-num : `2550` porte la dernière définition de `cards_list`, `collection_filter`, `pending_trade_card_ids`, `my_collection`, `my_collection_stats`, `profile_collection`, `quiz_next`, `leaderboard_values` et `leaderboard_top` ; `2570`, celle de `market_list`, `battles_list` et `friends_list`.
 - **Poser le jeu de démo** (code fait : 5b31e45, c8acde9, 85a6d7e, 9e37e3c), par l'utilisateur, après le passage du 3 janvier :
   1. Coller `demo/jeu.sql` dans le SQL Editor. Deux avertissements sont attendus (opérations destructrices, tables sans RLS) : choisir « Run without RLS ». « Run and enable RLS » ajouterait ses `alter table` après le `select` qui rend la ligne de mot de passe.
   2. Attendre dix minutes, puis lire `select * from wm_demo.runs order by id desc limit 5;`. Il faut une ligne avec `ended_at` et `errors = []`. Aucune ligne : la tâche dort, la réveiller par `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'wm-demo';`.
