@@ -5,9 +5,11 @@
 // DATABASE_URL : un serveur avec pg_stat_statements préchargé, au lieu du cluster du banc ; PG_LOGS : la commande qui rend son journal.
 // K6 : le binaire de k6. Prend les ports du banc (54321 à 54329, 3100 à 3103) : jamais pendant un test:contract ou un test:e2e.
 import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { createInterface } from 'node:readline'
+import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { assertFree, startBackend, startNext } from '../contract/harness.ts'
@@ -50,7 +52,7 @@ export const SCENARIOS: Record<string, { titre: string; criteres: Critere[]; neP
       { mesure: 'échecs', vaut: 0 },
       { mesure: '100 req/s : p95', sous: 200, unite: 'ms' },
       // Par processus, trois enchères relues chaque seconde et deux pages toutes les 2 s : 12/s à trois, quel que soit le nombre de lecteurs
-      // (D §9.7 : moins de 100/s).
+      // (D §9.7 : moins de 100/s). De 12 à 15, la première lecture de chaque clé : 1,5/s de plus sur les 10 s de --court, 0,1 sur les 120 s du tir.
       { mesure: '300 req/s : lectures du marché en base', sous: 15, unite: '/s' },
       { mesure: 'lectures en base, palier de 300 sur palier de 100', sous: 1.2 },
       ...HTTP,
@@ -66,6 +68,7 @@ export const SCENARIOS: Record<string, { titre: string; criteres: Critere[]; neP
       { mesure: 'guerre : mises après la fin', vaut: 0 },
       { mesure: 'guerre : dernière mise à moins de 10 s de la fin', vaut: 0 },
       { mesure: '150 mises/s : mises acceptées', min: 148, unite: '/s' },
+      { mesure: '150 mises/s : pannes', vaut: 0 },
       { mesure: '150 mises/s : p95 en base de place_bid', sous: 20, unite: 'ms' },
       ...HTTP,
     ],
@@ -143,19 +146,21 @@ export const percentile = (valeurs: number[], p: number): number =>
 const mediane = (v: number[]) => percentile(v, 50)
 
 // Journal de PostgreSQL : palier → RPC (ou COMMIT) → durées en ms. PostgREST passe par le protocole étendu : execute porte tout le travail ; une
-// requête refusée n'a pas de durée. Server-Timing, lui, sous-estime la base d'un facteur 20.
-export async function dureesParPalier(lignes: Iterable<string> | AsyncIterable<string>): Promise<Map<string, Map<string, number[]>>> {
+// requête refusée n'a pas de durée. Server-Timing, lui, sous-estime la base d'un facteur 20. `fin` : dernière marque écrite ; sans elle, le
+// journal est coupé, et un p95 pris sur ce qui en reste passerait pour bon.
+export async function dureesParPalier(lignes: Iterable<string> | AsyncIterable<string>, fin: string): Promise<Map<string, Map<string, number[]>>> {
   const paliers = new Map<string, Map<string, number[]>>()
-  let palier: Map<string, number[]> | undefined
+  let palier: Map<string, number[]> | undefined, marque: string | undefined
   for await (const ligne of lignes) {
     const debut = / LOG: {2}charge:palier (.+)$/.exec(ligne)
-    if (debut) paliers.set(debut[1], (palier = new Map()))
+    if (debut) paliers.set((marque = debut[1]), (palier = new Map()))
     const d = palier && / LOG: {2}duration: ([\d.]+) ms {2}execute [^:]*: (?:(COMMIT)$|.*?"wm"\."(\w+)"\()/.exec(ligne)
     if (!d) continue
     const nom = d[2] ?? d[3], durees = palier!.get(nom)
     if (durees) durees.push(Number(d[1]))
     else palier!.set(nom, [Number(d[1])])
   }
+  if (marque !== fin) throw new Error(`journal de PostgreSQL coupé : dernière marque « ${marque} », « ${fin} » attendue`)
   return paliers
 }
 // pgbench -l : la 3e colonne (µs) part de l'heure prévue quand -R impose le débit ; la 7e est ce retard.
@@ -182,9 +187,11 @@ const ADMIN_POSTGREST = '54326'
 const JOUEURS = 30_000
 const LOCAL = /@(127\.0\.0\.1|localhost)[:/]/
 const dire = (texte: string) => console.error(`${new Date().toISOString().slice(11, 19)} ${texte}`)
+// SIGINT ou SIGTERM, autant de fois qu'il vient : la commande en cours est arrêtée, la suivante échoue, et le tir finit par son ménage (finally).
+const coupure = new AbortController()
 // Toujours asynchrone : la passerelle du banc tourne dans ce processus, un appel bloquant l'arrêterait en plein tir.
 const lance = (commande: string, args: string[], env: Record<string, string> = {}) =>
-  promisify(execFile)(commande, args, { cwd: racine, maxBuffer: 2 ** 28, env: { ...process.env, ...env } }).then((r) => r.stdout.trim())
+  promisify(execFile)(commande, args, { cwd: racine, maxBuffer: 2 ** 28, env: { ...process.env, ...env }, signal: coupure.signal }).then((r) => r.stdout.trim())
 
 type Resume = Record<string, { values: Record<string, number> }>
 type Palier = { duree_s: number; k6: Resume; perdues: number; appels: Record<string, number>; pool: { releves: number; file: number; delais: number }; coeurs: Mesures; top20: unknown }
@@ -274,9 +281,12 @@ class Tir {
     return { debit: faites / duree, latences: latences(journaux.join('')) }
   }
 
-  journal() {
-    const p = spawn('bash', ['-c', process.env.PG_LOGS ?? `cat ${racine}.cache/pg/log`], { stdio: ['ignore', 'pipe', 'inherit'] })
-    return dureesParPalier(createInterface({ input: p.stdout }))
+  async journal() {
+    const p = spawn('bash', ['-c', process.env.PG_LOGS ?? `cat ${racine}.cache/pg/log`], { stdio: ['ignore', 'pipe', 'inherit'] }), fini = once(p, 'close')
+    const durees = await dureesParPalier(createInterface({ input: p.stdout }), `après ${Object.keys(this.paliers).at(-1)}`)
+    const [code] = await fini as [number | null]
+    if (code !== 0) throw new Error(`PG_LOGS : code ${code}, journal de PostgreSQL incomplet`)
+    return durees
   }
 }
 
@@ -352,7 +362,7 @@ const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
     return {
       'guerre : mises acceptées': g('checks{action:mises}').passes / d, 'guerre : pannes': g('http_req_failed').passes, 'guerre : enchères prolongées sur 5': prolongees,
       'guerre : mises après la fin': apres, 'guerre : dernière mise à moins de 10 s de la fin': tard,
-      '150 mises/s : mises acceptées': h('checks').passes / s, '150 mises/s : p95 en base de place_bid': percentile((await t.journal()).get('150 mises/s')?.get('place_bid') ?? [], 95),
+      '150 mises/s : mises acceptées': h('checks').passes / s, '150 mises/s : pannes': h('http_req_failed').passes, '150 mises/s : p95 en base de place_bid': percentile((await t.journal()).get('150 mises/s')?.get('place_bid') ?? [], 95),
       'guerre : p95 HTTP (ms)': g('http_req_duration')['p(95)'], '150 mises/s : p95 HTTP (ms)': h('http_req_duration')['p(95)'],
     }
   },
@@ -376,8 +386,8 @@ const TIRS: Record<string, (t: Tir) => Promise<Mesures>> = {
     }
   },
   async s7(t) {
-    // À 400 lectures par minute, un robot met 13 s à épuiser ses 60 d'avance : la mesure sous charge vient après, même en --court.
-    const calme = t.duree(30), avance = t.court ? 20 : 90, rapports: { med: number; p95: number }[] = [], m = { echecs: 0, servies: 0, pannes: 0 }
+    // Un robot met 13 s à épuiser ses 60 d'avance, et la file née pendant ce temps doit se vider : la mesure vient après, même en --court.
+    const calme = t.duree(30), avance = t.court ? 40 : 90, rapports: { med: number; p95: number }[] = [], m = { echecs: 0, servies: 0, pannes: 0 }
     for (const i of [1, 2, 3]) {
       const h = await t.k6(`alternance ${i}`, 2 * calme + avance, {
         calme: debit('temoin', 40, calme),
@@ -412,7 +422,6 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
   mkdirSync(dossier, { recursive: true })
   const arrets: (() => Promise<void>)[] = []
   const arreter = async () => { for (const stop of arrets.splice(0).reverse()) await stop().catch((e: unknown) => console.error(e)) }
-  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => void arreter().then(() => process.exit(1)))
   try {
     await assertFree(Number(ADMIN_POSTGREST)) // les autres ports du banc le sont par startBackend
     const backend = await startBackend()
@@ -427,6 +436,7 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
     for (const r of ['log_min_duration_sample = 0', `log_statement_sample_rate = ${court ? 1 : nom === 's6' ? 0.02 : 0.2}`, 'log_parameter_max_length = 0']) await t.sql(`alter system set ${r}`)
     await t.sql('select pg_reload_conf()')
     for (const port of nom === 's7' ? [undefined] : [undefined, 3102, 3103]) {
+      coupure.signal.throwIfAborted()
       const next = await startNext('plain', backend, port)
       arrets.push(next.stop)
       serveurs.push(next.baseUrl)
@@ -474,9 +484,17 @@ async function main(nom: string, options: string[]): Promise<number> {
     console.error(`usage : node load/run.ts <${Object.keys(SCENARIOS).join('|')}> [--court]`)
     return 2
   }
-  // S5 est le banc des échanges, qui monte sa base ; il s'arrête et sort en erreur sur sa première faute, dite sur stderr.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+    dire(`${signal} : arrêt`)
+    coupure.abort()
+  })
+  // S5 est le banc des échanges, qui monte sa base ; il s'arrête et sort en erreur sur sa première faute, dite sur stderr. Dans son groupe à lui :
+  // un arrêt atteint aussi ses psql et pgbench, et son trap arrête PostgreSQL.
   const s5 = async () => {
-    const resume = (await lance('bash', ['load/bench/run.sh'])).split('== Résumé').at(-1)!
+    const p = spawn('bash', ['load/bench/run.sh'], { cwd: racine, detached: true, stdio: ['ignore', 'pipe', 'inherit'] }), fini = once(p, 'close')
+    coupure.signal.addEventListener('abort', () => p.exitCode ?? process.kill(-p.pid!, 'SIGTERM'))
+    const resume = (await text(p.stdout)).trim().split('== Résumé').at(-1)!, [code] = await fini as [number | null]
+    if (code !== 0) throw new Error(`load/bench/run.sh : code ${code}`)
     return { mesures: banc(resume), detail: { resume } }
   }
   const { mesures, detail } = nom === 's5' ? await s5() : await charge(nom, court)

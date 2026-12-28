@@ -225,9 +225,10 @@ export async function startBackend(): Promise<Backend> {
   try {
     await Promise.all([54321, POSTGREST_PORT, GOTRUE_PORT, 54324, MAILPIT_SMTP_PORT].map(assertFree))
     // Cluster jetable .cache/pg, ou base wm_test recréée sur le serveur de $DATABASE_URL (CI).
+    // Son arrêt, rangé avant lui et hors du groupe du terminal : un second Ctrl-C le tuerait, et PostgreSQL garderait son port.
+    stops.push(async () => void await once(spawn('bash', [`${root}scripts/db-test.sh`, '--stop'], { detached: true, stdio: 'inherit' }), 'exit'))
     const out = execFileSync('bash', [`${root}scripts/db-test.sh`, '--setup-only'], { encoding: 'utf8' })
     const databaseUrl = out.trim().replace(/^DATABASE_URL=/, '')
-    stops.push(async () => void execFileSync('bash', [`${root}scripts/db-test.sh`, '--stop']))
 
     const { privateJwk, publicJwk } = generateKeys()
     const dbUri = new URL(databaseUrl)

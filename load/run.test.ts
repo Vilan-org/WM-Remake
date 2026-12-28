@@ -42,10 +42,14 @@ describe('lecture des relevés', () => {
     expect(percentile([], 95)).toBeNaN()
   })
   it('journal PostgreSQL : durée de chaque execute par RPC et par palier, sans parse, bind ni refus', async () => {
-    const durees = await dureesParPalier(JOURNAL.split('\n'))
+    const durees = await dureesParPalier(JOURNAL.split('\n'), 'entre deux')
     expect(Object.fromEntries(durees.get('http')!)).toEqual({ market_list: [8.155], COMMIT: [0.044] })
     expect(durees.get('entre deux')!.get('market_list')).toEqual([3])
     expect([...durees.keys()]).toEqual(['http', 'entre deux']) // rien d'avant le premier palier
+  })
+  it('journal PostgreSQL coupé avant sa dernière marque, ou vide : refusé, jamais jugé sur ce qui en reste', async () => {
+    await expect(dureesParPalier(JOURNAL.split('\n').slice(0, -2), 'entre deux')).rejects.toThrow('dernière marque « http », « entre deux » attendue')
+    await expect(dureesParPalier([], 'entre deux')).rejects.toThrow('journal de PostgreSQL coupé')
   })
   it('journal de pgbench : latence sans le retard sur l’heure prévue, en ms', () => {
     // client transaction latence script époque µs retard (pgbench -l -R), puis sans -R.
@@ -96,10 +100,14 @@ describe('verdict', () => {
     expect(texte).toContain('cœurs postgres : 0,62')
     expect(texte).toContain(SCENARIOS.s1.neProuvePas)
   })
-  it('chaque scénario dit ce qu’il ne prouve pas et juge invariants et interblocages', () => {
-    for (const s of Object.values(SCENARIOS)) {
+  it('chaque scénario dit ce qu’il ne prouve pas et juge invariants et interblocages ; par HTTP, aussi la masse, les abandons et les écritures', () => {
+    const http = ['masse monétaire, écart', 'itérations de k6 abandonnées ou interrompues', 'succès de k6 sans écriture en base, ou l’inverse']
+    for (const [nom, s] of Object.entries(SCENARIOS)) {
       expect(s.neProuvePas.length).toBeGreaterThan(20)
-      expect(s.criteres.map((c) => c.mesure)).toEqual(expect.arrayContaining(['invariants', 'interblocages']))
+      expect(s.criteres.map((c) => c.mesure)).toEqual(expect.arrayContaining(['invariants', 'interblocages', ...(nom === 's5' ? [] : http)]))
     }
+  })
+  it('S3 juge les pannes de ses deux paliers', () => {
+    expect(SCENARIOS.s3.criteres).toEqual(expect.arrayContaining([{ mesure: 'guerre : pannes', vaut: 0 }, { mesure: '150 mises/s : pannes', vaut: 0 }]))
   })
 })
