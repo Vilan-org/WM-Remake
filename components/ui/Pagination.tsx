@@ -1,3 +1,4 @@
+import { useRef, type KeyboardEvent } from 'react'
 import { formatInt } from '@/lib/format'
 import { ghost } from './button'
 
@@ -22,9 +23,17 @@ export function PageOf({ page, total }: { page: number; total: number }) {
 export function Pagination({ page, totalPages, more, onPage, label = 'Pagination' }: Props) {
   const first = page <= 0
   const last = totalPages === null ? !more : page >= totalPages - 1
+  // Entrée tenue : le navigateur répète le clic une trentaine de fois par seconde ; dix au plus, ce que rend la limite des lectures
+  // (lib/read-limit.ts). Un appui neuf n'est jamais retenu.
+  const repeated = useRef(0)
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || !e.repeat) return
+    if (e.timeStamp - repeated.current < 100) e.preventDefault()
+    else repeated.current = e.timeStamp
+  }
   if (first && last) return null
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center justify-center gap-3">
+    <nav aria-label={label} onKeyDown={onKeyDown} className="flex flex-wrap items-center justify-center gap-3">
       <button type="button" tabIndex={0} aria-disabled={first} onClick={() => { if (!first) onPage(page - 1) }} className={button}>
         <span aria-hidden="true">←</span> Précédent
       </button>

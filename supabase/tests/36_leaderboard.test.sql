@@ -127,9 +127,9 @@ do $$ declare ws timestamptz := wm.week_start(now()); a uuid := pg_temp.player('
     from jsonb_array_elements(wm.leaderboard_top('legendary', 'all') -> 'entries') x) = array['LbC:1:2', 'LbB:2:1'], 'legendary all';
   assert (select array_agg(x ->> 'username' || ':' || (x ->> 'rank') || ':' || (x ->> 'value'))
     from jsonb_array_elements(wm.leaderboard_top('legendary', 'week') -> 'entries') x) = array['LbB:1:1'], 'legendary week';
-  -- Clés, week_start, avatar_url.
+  -- Clés (steps et week_end depuis 2550, retirées de la réponse publique par lib/leaderboard-cache.ts), week_start, avatar_url.
   r := wm.leaderboard_top('battles', 'week');
-  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['board', 'entries', 'period', 'week_start']
+  assert (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['board', 'entries', 'period', 'steps', 'week_end', 'week_start']
     and r ->> 'board' = 'battles' and r ->> 'period' = 'week' and (r ->> 'week_start')::timestamptz = ws, r::text;
   -- pro et guild (2480, O9) : profils publics seulement (LbC est privé, G17).
   assert (select array_agg(k order by k) from jsonb_object_keys(r -> 'entries' -> 0) k)

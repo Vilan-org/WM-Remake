@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ActionModal } from '@/components/admin/ActionModal'
+import { HealthSection } from '@/components/admin/HealthSection'
 import type { ContactMessage, Dashboard, StaffRole } from '@/components/admin/types'
 import { CONTACT_SUBJECTS } from '@/components/settings/Contact'
 import { PageHeader } from '@/components/shell/PageHeader'
@@ -23,8 +24,6 @@ const readable = (d: Dashboard | null): Dashboard | null => (
 )
 // Identifiant de session Checkout raccourci (assez pour le retrouver dans Stripe).
 const shortId = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}…${s.slice(-8)}` : s)
-const unmeasured = 'non mesuré'
-const secs = (n: number | null | undefined) => (typeof n === 'number' ? `${formatInt(n)} s` : unmeasured)
 
 // /admin : compteurs à traiter et santé du système (wm.health). Une lecture à l'affichage, aucun poll.
 export function DashboardClient({ role }: { role: StaffRole }) {
@@ -59,7 +58,6 @@ export function DashboardClient({ role }: { role: StaffRole }) {
     ...(data.purchases_on_deleted > 0 ? [['Achats sur comptes supprimés', data.purchases_on_deleted, '#admin-deleted-purchases', false] as [string, number, string, boolean]] : []),
     ...(data.contact_open > 0 ? [['Messages de contact', data.contact_open, '#admin-contact', false] as [string, number, string, boolean]] : []),
   ] : []
-  const h = data?.health
 
   return (
     <div data-ready={data || failed ? '' : undefined} className="space-y-6">
@@ -165,20 +163,7 @@ export function DashboardClient({ role }: { role: StaffRole }) {
               </ul>
             </section>
           )}
-          <section aria-labelledby="admin-health" className="card-frame space-y-3 p-4">
-            <h2 id="admin-health" className="text-lg font-bold">Santé</h2>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div><dt className="text-[var(--color-foreground)]/70">Retard du règlement</dt><dd className="tabular-nums">{secs(h?.settle_lag_s)}</dd></div>
-              <div><dt className="text-[var(--color-foreground)]/70">Ventes en retard</dt><dd className="tabular-nums">{secs(h?.overdue_s)}</dd></div>
-              <div><dt className="text-[var(--color-foreground)]/70">Retard des notifications</dt><dd className="tabular-nums">{secs(h?.push_lag_s)}</dd></div>
-              <div>
-                <dt className="text-[var(--color-foreground)]/70">File de quiz</dt>
-                <dd className="tabular-nums">
-                  {typeof h?.quiz?.queued === 'number' ? `${formatInt(h.quiz.queued)} en attente, la plus ancienne\u00a0: ${secs(h.quiz.oldest_s)}` : unmeasured}
-                </dd>
-              </div>
-            </dl>
-          </section>
+          <HealthSection title="Santé" health={data.health} />
         </>
       )}
       {answered && (

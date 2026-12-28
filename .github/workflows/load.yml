@@ -1,0 +1,87 @@
+name: Charge
+
+# Tirs S1 à S7 (load/run.ts, D §9.7), à la demande : un job par scénario, chacun avec sa base, son application et son générateur. Aucun secret,
+# aucune requête hors du runner après l'installation. Un critère manqué rend le job rouge : le tableau du résumé dit lequel.
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Scénarios, en JSON
+        type: string
+        default: '["s1","s2","s3","s4","s5","s6","s7"]'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # -eo pipefail : le code de sortie du tir passe à travers tee
+
+jobs:
+  tir:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(inputs.scenarios) }}
+    name: ${{ matrix.scenario }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # S6 : environ 15 min de préparation, puis 30 min de tir
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        command: -c shared_preload_libraries=pg_stat_statements -c shared_buffers=2GB -c max_wal_size=4GB
+        options: >-
+          --shm-size=1g
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      # La base chargée prend 11 Go, plus jusqu'à 4 Go de WAL ; le runner en promet 14 : les kits Android et .NET s'en vont.
+      - run: |
+          lscpu
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          df -h /
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .cache/postgrest
+            .cache/gotrue
+            .cache/mailpit
+          key: bench-tools-${{ hashFiles('scripts/get-tools.sh') }}
+      - run: bash scripts/get-tools.sh
+      - name: k6
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/k6.deb" https://dl.k6.io/deb/dists/stable/main/binary-amd64/k6-v2.4.0-amd64.deb
+          echo "25f2817218a45f3d9182e3302b09fb0fc1c138811b1314b36549121f1c79b84f  $RUNNER_TEMP/k6.deb" | sha256sum -c
+          sudo dpkg -i "$RUNNER_TEMP/k6.deb"
+      # Ports du banc (54321-54329) hors de la plage éphémère, comme dans ci.yml.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54321-54329
+      - run: npm run build:test
+      - name: Tir
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          PG_LOGS: docker logs ${{ job.services.postgres.id }} 2>&1
+        run: node load/run.ts "$SCENARIO" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: df -h /
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: charge-${{ matrix.scenario }}
+          path: load/resultats/
+          retention-days: 30

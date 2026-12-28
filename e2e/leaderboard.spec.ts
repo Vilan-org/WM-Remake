@@ -3,7 +3,7 @@ import type { Page, Request, Route } from '@playwright/test'
 import { befriend, expect, FAILS, giveCopies, makePlayer, MIN_TARGET, noSideScroll, routeOnce, settle, sql, test } from './fixtures'
 
 // Les corps de la lecture des joueurs sont posés (fulfill) là où le classement réel est partagé en cache entre les tests et les workers ;
-// seul `me` (par requête, exact) se lit en vrai (cas « Lecture réelle »). Les comptes créés sont supprimés dans un finally.
+// seul `me` (par requête, valeur exacte) se lit en vrai (cas « Lecture réelle »). Les comptes créés sont supprimés dans un finally.
 const h1 = (page: Page) => page.locator('main h1').filter({ visible: true })
 const board = (me: unknown, names: string[] = ['Alice', 'Bob', 'Cyrille'], value = 5) => ({
   board: 'battles', period: 'week', week_start: '2026-10-26T00:00:00.000Z',
@@ -112,7 +112,7 @@ test('« Depuis toujours » : une requête period=all, bouton pressé et focus g
   expect(urls).toEqual(['?board=battles&period=all', '?board=legendary&period=all'])
 })
 
-test('lecture réelle : deux victoires et une défaite cette semaine → « Ton rang : n (2) » et « 1 défaite » (me est par requête, exact)', async ({ page, login }) => {
+test('lecture réelle : deux victoires et une défaite cette semaine → « Ton rang : n (2) » et « 1 défaite » (la valeur de me est exacte)', async ({ page, login }) => {
   const me = await login()
   const loser = makePlayer()
   const other = makePlayer()

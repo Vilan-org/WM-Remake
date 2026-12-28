@@ -3,6 +3,7 @@ import { defineConfig } from '@playwright/test'
 // Banc de contrat (contract/serve.ts) : 3100 sans porte, 3101 avec porte. Exige un `npm run build:test` préalable.
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: 'demo/**', // le site en ligne : playwright.demo.config.ts
   forbidOnly: !!process.env.CI,
   // CI : rapport HTML dans playwright-report/, téléversé en artefact si le job échoue (avec test-results/ et .cache/logs/).
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

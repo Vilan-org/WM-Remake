@@ -405,8 +405,13 @@ function AuctionList({ load, empty, mark, rows, extra }: {
   // la suite » retirés par une relecture) : son rang dans le DOM, ou son id (première de la page ajoutée) ; jamais le focus sur body.
   const refocus = useRef<number | string | null>(null)
 
+  // Relecture automatique (affichage, retour sur l'onglet, polling) : après n pages relues ensemble, plus rien pendant n − 1 s. Une page par
+  // seconde en moyenne, la moitié de la limite du marché (lib/read-limit.ts) : ouvrir des enchères une à une d'une longue liste ne l'épuise pas.
+  // shortcut: au-delà de 60 pages (3 000 enchères chargées), la relecture dépasse la réserve et la liste ne bouge plus ; relire alors par lots.
+  const quietUntil = useRef(0)
   const reread = () => {
     const n = data?.pages ?? 1
+    quietUntil.current = performance.now() + (n - 1) * 1_000
     return Promise.all(Array.from({ length: n }, (_, i) => load(i + 1))).then(
       (all) => {
         // Une enchère réglée ou retirée sort de la liste, « Charger la suite » aussi s'il n'y a plus de page : leur rang (celui du bouton
@@ -422,9 +427,10 @@ function AuctionList({ load, empty, mark, rows, extra }: {
       (e) => setFailed(userMessage(e, 'Les enchères n\'ont pas pu être chargées.')),
     )
   }
-  const onShow = useEffectEvent(reread)
+  const rereadDue = () => (performance.now() < quietUntil.current ? undefined : reread())
+  const onShow = useEffectEvent(rereadDue)
   useEffect(() => void onShow(), [])
-  usePoll(reread, POLL_MS)
+  usePoll(rereadDue, POLL_MS)
 
   async function more() {
     if (!data || busy) return

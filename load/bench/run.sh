@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Benchs du marché en tables journalisées (M3-4, P14), sur le banc local seulement, jamais sur la démo : mises sur une enchère disputée,
+# Benchs du marché en tables journalisées (M3-4, P14), sur le cluster local, ou sur le serveur jetable de $DATABASE_URL (load.yml), où
+# db-test.sh refait la base wm_test ; jamais sur la démo : mises sur une enchère disputée,
 # mises réparties sur 50 enchères, puis règlement de 5 000 enchères sous des lectures de la liste (P9), puis acceptations d'échange
 # 100 ↔ 100 et 10 ↔ 10 sur 5 000 échanges en attente, vitrine pleine et abonnements push des deux côtés (M4b-26), et leur expiration
 # (M4-6), puis overlay des amis d'un joueur à 1 000 amis (B14). Chiffres indicatifs (A5), le M8 mesure sur Pro.
@@ -9,12 +10,12 @@ export LC_ALL=C  # « Time: » de psql et sorties de pgbench non traduits : sino
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 here="$root/load/bench"
 pgbench="${PGBIN:-/usr/lib/postgresql/16/bin}/pgbench"
-unset DATABASE_URL  # seule source ensuite : la ligne de --setup-only, donc le cluster local
-# En deux temps : un eval de chaîne vide réussirait, alors qu'une affectation en échec arrête le script (set -e).
-out="$(env -u DATABASE_URL PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
-eval "$out"
+[[ -z "${DATABASE_URL:-}" || $DATABASE_URL =~ @(127\.0\.0\.1|localhost)[:/] ]] || { echo "bench : DATABASE_URL, serveur local seulement" >&2; exit 1; }
 tmp="$(mktemp -d)"
-trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT
+trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT  # avant le montage : arrêté en plein milieu, il laisserait son cluster
+# En deux temps : un eval de chaîne vide réussirait, alors qu'une affectation en échec arrête le script (set -e).
+out="$(PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
+eval "$out"
 q() { psql "$DATABASE_URL" -qXAt -v ON_ERROR_STOP=1 "$@"; }
 fail() { echo "bench : $*" >&2; exit 1; }
 
@@ -98,8 +99,8 @@ xms="$(sed -n 's/^Time: \([0-9.]*\) ms.*/\1/p' "$tmp/expire")"
 # friendOwners), puis 200 appels d'un client ; échec si le p95 atteint 50 ms. Page qu'aucun ami ne possède : p95 imprimé seulement.
 # Nœuds du plan seuls : le Query Text recopie le corps de la fonction, commentaires compris.
 q -f "$here/overlay.sql" 2>&1 >/dev/null | tee "$tmp/overlay_plan"
-ix="$(grep -Ec 'Scan (using|on) user_cards_card_user_idx' "$tmp/overlay_plan" || true)"
-((ix >= 2)) || fail "overlay : user_cards_card_user_idx $ix fois dans le plan (2 au moins exigées)"
+ix="$(grep -Ec 'Scan (using|on) user_cards_(card_user|user_card)_idx' "$tmp/overlay_plan" || true)"
+((ix >= 2)) || fail "overlay : index (carte, joueur) de user_cards $ix fois dans le plan (2 au moins exigées)"
 if grep -q 'Seq Scan on user_cards' "$tmp/overlay_plan"; then fail "overlay : Seq Scan on user_cards dans le plan"; fi
 overlay=()
 for page in ids ids_none; do
@@ -111,7 +112,7 @@ for page in ids ids_none; do
   overlay+=("p50 $p50 ms, p95 $p95ms ms, max $max ms")
   if [[ $page == ids ]] && ((us >= 50000)); then fail "overlay : p95 de $us µs (moins de 50 000 exigés)"; fi
 done
-overlay=("overlay des amis (1 000 amis, 50 cartes possédées) : ${overlay[0]} ; user_cards_card_user_idx $ix fois, aucun Seq Scan on user_cards"
+overlay=("overlay des amis (1 000 amis, 50 cartes possédées) : ${overlay[0]} ; index (carte, joueur) $ix fois, aucun Seq Scan on user_cards"
   "overlay, page qu'aucun ami ne possède (indicatif) : ${overlay[1]}")
 
 [[ "$(deadlocks)" == "$dl0" ]] || fail "interblocages : $dl0 avant, $(deadlocks) après"

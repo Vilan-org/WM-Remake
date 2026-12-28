@@ -9,10 +9,12 @@ export function keyIndex(key: string, i: number, n: number, [prev, next]: readon
 }
 
 // Clavier d'une liste d'onglets (celui de CardModal.tsx) : flèches (en boucle), Début et Fin ; l'onglet suit le focus. Ids : `${id}-tab-${t}`.
+// Touche tenue : un seul onglet ; répétée par le navigateur, elle relirait chaque onglet trente fois par seconde (lib/read-limit.ts).
 export function tabKey<T extends string>(e: KeyboardEvent, tabs: readonly T[], tab: T, id: string, set: (t: T) => void) {
   const j = keyIndex(e.key, tabs.indexOf(tab), tabs.length)
   if (j === undefined) return
   e.preventDefault()
+  if (e.repeat) return
   const next = tabs[j]
   set(next)
   document.getElementById(`${id}-tab-${next}`)?.focus()

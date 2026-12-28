@@ -48,9 +48,10 @@ export type ProfileStats = Record<(typeof STAT_KEYS)[number], number>
 export const profileStatsOf = (s: unknown): ProfileStats | null =>
   s && typeof s === 'object' && STAT_KEYS.every((k) => typeof (s as Record<string, unknown>)[k] === 'number') ? s as ProfileStats : null
 
-// Classement des joueurs (critère × période) : `me` exact, les entrées peuvent venir du cache. /leaderboard, et le rang du héros de /profile.
+// Classement des joueurs (critère × période) : la valeur de `me` est exacte, son rang et les entrées peuvent venir du cache. /leaderboard,
+// et le rang du héros de /profile.
 export type BoardRow = { rank: number; user_id: string; username: string; avatar_url: string | null; value: number } & PlayerTags
-// me.losses : au classement des victoires seulement, les défaites de la même période (wm.leaderboard_me, 2470).
+// me.losses : au classement des victoires seulement, les défaites de la même période (wm.leaderboard_value, 2550).
 export type PlayerBoard = { entries: BoardRow[]; me: { rank: number; value: number; losses?: number } | null }
 export const readBoard = (board: string, period: string): Promise<PlayerBoard | null> =>
   api<PlayerBoard | null>(`/api/leaderboard?board=${board}&period=${period}`)

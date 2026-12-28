@@ -41,6 +41,14 @@ const Dashboard = z.strictObject({
     email: z.string().nullable(),
   })),
 })
+// wm.staff_health (2560) : la santé publique (wm.health), plus les tâches planifiées, le dernier passage du catalogue, la taille de la base et
+// les écarts des invariants.
+const StaffHealth = z.strictObject({
+  ok: z.literal(true), db: z.literal('ok'), now: Iso, settle_lag_s: z.int().nullable(), overdue_s: z.int().nullable(), push_lag_s: z.int().nullable(),
+  quiz: z.strictObject({ queued: count.nullable(), oldest_s: z.int().nullable() }),
+  jobs: z.array(z.strictObject({ name: z.string(), active: z.boolean(), last_at: Iso.nullable(), last_status: z.string().nullable() })).nullable(),
+  catalog_at: Iso.nullable(), db_bytes: z.int().positive(), invariants: z.array(z.object({ check: z.string() }).loose()).nullable(),
+})
 const AuditRow = z.strictObject({
   id: z.int().positive(), staff_id: z.uuid().nullable(), staff_username: z.string().nullable(), action: z.string(), target_type: z.string(),
   target_id: z.string(), reason: z.string(), payload: z.record(z.string(), z.unknown()), created_at: Iso,
@@ -180,6 +188,15 @@ export const admin: RouteSpec[] = [
         await blocked(await get(env, '/dashboard', boss.uid))
         await blocked(await sanction(env, boss.uid, player(env).uid, { kind: 'warning' }))
         assert.equal(sql(env, `select count(*) from wm.staff_actions where staff_id = :'s'`, { s: boss.uid }), '0')
+      },
+    },
+  ]),
+  spec('GET', '/health', [
+    {
+      name: 'modérateur → StaffHealth strict : sans pg_cron aucune tâche, aucun écart',
+      run: async (env) => {
+        const h = await ok(await get(env, '/health', staffOf(env, 'moderator').uid), StaffHealth)
+        assert.deepEqual([h.jobs, h.invariants], [[], []])
       },
     },
   ]),

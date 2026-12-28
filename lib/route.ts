@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { after, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { accessDenied } from '@/lib/access'
+import { readLimited } from '@/lib/read-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { sessionUid } from '@/lib/supabase/session'
 import { resolveTz } from '@/lib/tz'
 
 z.config(z.locales.fr())
@@ -14,7 +16,8 @@ export const INTERNAL = 'Erreur interne, réessaie dans un instant.'
 
 export type RouteCtx = { uid: string | null; tz: string; idem: string | null; params: Record<string, string> }
 export type HttpError = { status: number; body: Record<string, unknown>; retryAfter?: number }
-export type RpcResult = { data: unknown; error: { code?: string; message?: string; details?: string | null } | null }
+// `json` : corps d'un succès déjà écrit (lib/market-cache.ts), rendu tel quel au lieu de `data`.
+export type RpcResult = { data: unknown; json?: string; error: { code?: string; message?: string; details?: string | null } | null }
 
 // Corps D§8.2 ; aussi pour les hooks `pre`.
 export const fail = (status: number, message: string, code?: string): HttpError =>
@@ -80,7 +83,7 @@ export function maskPath(pathname: string, params: Record<string, string>): stri
   return found.size === names.size ? path : null
 }
 
-type Outcome = { status: number; body: unknown; retryAfter?: number; pgCode?: string }
+type Outcome = { status: number; body: unknown; json?: string; retryAfter?: number; pgCode?: string }
 
 export function route<I = undefined, P = Record<string, string>>(opts: {
   fn: string
@@ -104,12 +107,12 @@ export function route<I = undefined, P = Record<string, string>>(opts: {
 
   async function run(req: NextRequest, ctx: RouteCtx): Promise<Outcome> {
     if (auth) {
-      const { data } = await (await createClient()).auth.getClaims()
-      ctx.uid = data?.claims.sub ?? null
+      ctx.uid = await sessionUid(req.headers.get('cookie'), createClient)
       if (!ctx.uid) return fail(401, UNAUTHORIZED, 'unauthorized')
       // Lectures seulement : les écritures passent par wm.actor (G4).
       if (req.method === 'GET' || req.method === 'HEAD') {
-        const denied = await accessDenied(ctx.uid)
+        // La limite d'abord : une lecture refusée ne coûte aucun appel à la base.
+        const denied = readLimited(ctx.uid, req.nextUrl.pathname) ?? await accessDenied(ctx.uid)
         if (denied) return denied
       }
     }
@@ -142,9 +145,9 @@ export function route<I = undefined, P = Record<string, string>>(opts: {
       ...(opts.idem && { p_idem: ctx.idem }),
       ...(auth && { p_uid: ctx.uid }),
     }
-    const { data, error } = opts.call ? await opts.call(args) : await createAdminClient().schema('wm').rpc(opts.fn, args)
+    const { data, json, error }: RpcResult = opts.call ? await opts.call(args) : await createAdminClient().schema('wm').rpc(opts.fn, args)
     if (error) return { ...toHttpError(error), pgCode: error.code }
-    return { status: ok, body: data ?? null }
+    return { status: ok, body: data ?? null, json }
   }
 
   return async (req, { params }) => {
@@ -183,6 +186,7 @@ export function route<I = undefined, P = Record<string, string>>(opts: {
     // 429/503 sans échéance connue (un `pre` compris) : Retry-After: 1 quand même, les clients l'attendent.
     const retryAfter = out.retryAfter || (out.status === 429 || out.status === 503 ? 1 : undefined)
     const headers = retryAfter ? { 'Retry-After': String(retryAfter) } : out.status === ok ? opts.headers : undefined
-    return Response.json(out.body, { status: out.status, headers })
+    return out.json === undefined ? Response.json(out.body, { status: out.status, headers })
+      : new Response(out.json, { status: out.status, headers: { ...headers, 'Content-Type': 'application/json' } })
   }
 }

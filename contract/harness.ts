@@ -125,9 +125,19 @@ async function stopAll(stops: Stop[]): Promise<void> {
 const OPEN_AUTH = /^\/auth\/v1\/(verify|\.well-known\/jwks\.json)(\?|$)/
 const UPSTREAMS = [['/rest/v1', POSTGREST_PORT], ['/auth/v1', GOTRUE_PORT]] as const
 
-function gateway(privateJwk: JsonWebKey): Server {
+export function gateway(privateJwk: JsonWebKey, upstreams: readonly (readonly [prefix: string, port: number])[] = UPSTREAMS): Server {
   const deliveries = new Map<string, { headers: unknown; body_b64: string }[]>()
   const stripeLog: StripeRequest[] = []
+  // Jeton gardé par rôle, refait à moins de 5 min de son échéance : PostgREST met 16 ms à en vérifier un neuf, rien pour un jeton en cache.
+  const roleTokens = new Map<string, { token: string; exp: number }>()
+  const roleToken = (role: string): string => {
+    const now = Math.floor(Date.now() / 1000)
+    const kept = roleTokens.get(role)
+    if (kept && kept.exp - now >= 300) return kept.token
+    const fresh = { token: signJwt(privateJwk, { iss: 'supabase', role, iat: now, exp: now + 3600 }), exp: now + 3600 }
+    roleTokens.set(role, fresh)
+    return fresh.token
+  }
   return createServer((req, res) => {
     const json = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     const url = req.url ?? '/'
@@ -190,7 +200,7 @@ function gateway(privateJwk: JsonWebKey): Server {
         'access-control-max-age': '3600',
       }).end()
     }
-    const upstream = UPSTREAMS.find(([prefix]) => url.startsWith(`${prefix}/`))
+    const upstream = upstreams.find(([prefix]) => url.startsWith(`${prefix}/`))
     if (!upstream) return json(404, { message: 'no Route matched with those values' })
     const [prefix, port] = upstream
     const apikey = String(req.headers.apikey)
@@ -199,8 +209,7 @@ function gateway(privateJwk: JsonWebKey): Server {
       // Clé en Bearer, ou pas d'Authorization : JWT du rôle de la clé ; tout autre bearer (JWT utilisateur) passe tel quel.
       const bearer = req.headers.authorization?.replace(/^Bearer /i, '') || apikey
       const role = KEY_ROLES.get(bearer)
-      const now = Math.floor(Date.now() / 1000)
-      headers.authorization = `Bearer ${role ? signJwt(privateJwk, { iss: 'supabase', role, iat: now, exp: now + 3600 }) : bearer}`
+      headers.authorization = `Bearer ${role ? roleToken(role) : bearer}`
     } else if (!(req.method === 'GET' && OPEN_AUTH.test(url))) return json(401, { message: 'Invalid API key' })
     const proxied = request({ host: '127.0.0.1', port, method: req.method, path: url.slice(prefix.length), headers }, (up) => {
       res.writeHead(up.statusCode ?? 502, up.headers)
@@ -216,15 +225,17 @@ export async function startBackend(): Promise<Backend> {
   try {
     await Promise.all([54321, POSTGREST_PORT, GOTRUE_PORT, 54324, MAILPIT_SMTP_PORT].map(assertFree))
     // Cluster jetable .cache/pg, ou base wm_test recréée sur le serveur de $DATABASE_URL (CI).
+    // Son arrêt, rangé avant lui et hors du groupe du terminal : un second Ctrl-C le tuerait, et PostgreSQL garderait son port.
+    stops.push(async () => void await once(spawn('bash', [`${root}scripts/db-test.sh`, '--stop'], { detached: true, stdio: 'inherit' }), 'exit'))
     const out = execFileSync('bash', [`${root}scripts/db-test.sh`, '--setup-only'], { encoding: 'utf8' })
     const databaseUrl = out.trim().replace(/^DATABASE_URL=/, '')
-    stops.push(async () => void execFileSync('bash', [`${root}scripts/db-test.sh`, '--stop']))
 
     const { privateJwk, publicJwk } = generateKeys()
     const dbUri = new URL(databaseUrl)
     dbUri.username = 'authenticator' // mot de passe de test de bootstrap_local.sql
     dbUri.password = 'authenticator'
     const postgrest = spawnLogged('postgrest', `${cache}/postgrest/postgrest`, [], {
+      PGRST_JWT_CACHE_MAX_LIFETIME: '3600', // jetons déjà vérifiés, 0 par défaut (jamais gardés)
       ...process.env,
       PGRST_DB_URI: dbUri.href,
       PGRST_DB_SCHEMAS: 'public,wm',
@@ -304,11 +315,15 @@ export async function startBackend(): Promise<Backend> {
   }
 }
 
-export async function startNext(name: 'plain' | 'gated', backend: Backend): Promise<{ baseUrl: string; stop(): Promise<void> }> {
-  const port = name === 'plain' ? 3100 : 3101
+// `port` : un processus de plus sur le même build (tirs de charge), avec son propre journal.
+export async function startNext(name: 'plain' | 'gated', backend: Backend, port?: number): Promise<{ baseUrl: string; stop(): Promise<void> }> {
+  const label = port ? `next-${name}-${port}` : `next-${name}`
+  port ??= name === 'plain' ? 3100 : 3101
   await assertFree(port)
   const baseUrl = `http://127.0.0.1:${port}`
-  const child = spawnLogged(`next-${name}`, process.execPath, [`${root}node_modules/next/dist/bin/next`, 'start', '-H', '127.0.0.1', '-p', String(port)], {
+  // Node ferme une connexion inactive après 5 s, parfois à l'instant où le client la réutilise : requête perdue sous charge.
+  const args = ['start', '-H', '127.0.0.1', '-p', String(port), '--keepAliveTimeout', '70000']
+  const child = spawnLogged(label, process.execPath, [`${root}node_modules/next/dist/bin/next`, ...args], {
     ...process.env,
     NODE_ENV: 'production', // vitest exporte NODE_ENV=test
     NEXT_TELEMETRY_DISABLED: '1',
@@ -330,7 +345,7 @@ export async function startNext(name: 'plain' | 'gated', backend: Backend): Prom
   })
   const stop = () => kill(child)
   try {
-    await waitReady(`next-${name}`, child, `${baseUrl}/api/health`)
+    await waitReady(label, child, `${baseUrl}/api/health`)
   } catch (e) {
     await stop()
     throw e

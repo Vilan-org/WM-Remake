@@ -210,7 +210,7 @@ puis `select wm.lock_user('<id>')` pour chacun.
 - **`RESERVE` se prouve.** Lire le corps de sa fonction de mise : elle débite `wikibidous_balance` (`debit`) ou non (`blocage`). Garder ces lignes dans `$OUT`. Un mauvais choix donne `GO`, puis crée ou débite de l'argent à la première surenchère : aucun contrôle ne le voit.
 - **`FORME`** : sa fonction de mise en vente retire la copie de `user_cards` (`supprimee`) ou la marque (`marquee`, avec `MARQUE`). S'il la range dans une table à part, écrire d'abord une troisième forme à côté de `migration/escrow/marquee.sql`, dans les fichiers qui lisent `FORME`, et la répéter.
 - **Ses jobs et ses triggers**, un par un : gardé ou remplacé. `gel` coupe tous ses jobs, et au GO `jobs` ne pose que les nôtres : un job gardé se rallume à la main. Deux régleurs d'enchères ne tournent jamais ensemble.
-- **`wm.apply_regen`** (`supabase/migrations/1100_wm_accounts.sql`), comparée ligne à ligne à sa `sync_profile_packs` : le contrôle n'en lit que la signature, et deux régénérations différentes créent ou perdent des paquets. Un écart se corrige par une migration `2550`.
+- **`wm.apply_regen`** (`supabase/migrations/1100_wm_accounts.sql`), comparée ligne à ligne à sa `sync_profile_packs` : le contrôle n'en lit que la signature, et deux régénérations différentes créent ou perdent des paquets. Un écart se corrige par une migration neuve, au premier numéro libre.
 - **Sanctions, cartes retirées, paquets du jour ou spéciaux déjà réclamés, préférences** : chaque table trouvée a sa ligne dans `migration/backfill.sql`, ou sa perte est écrite ici.
 
 ## Pertes acceptées
