@@ -9,10 +9,6 @@ on:
         description: Scénarios, en JSON
         type: string
         default: '["s1","s2","s3","s4","s5","s6","s7"]'
-  # Provisoire, à retirer avant la fusion : le lancement à la main veut un fichier déjà présent sur la branche par défaut.
-  push:
-    branches: [claude/clever-cannon-59x0dj]
-    paths: [.github/workflows/load.yml]
 
 permissions:
   contents: read
@@ -26,8 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Un push n'a pas d'entrées : tous les scénarios.
-        scenario: ${{ fromJSON(inputs.scenarios || '["s1","s2","s3","s4","s5","s6","s7"]') }}
+        scenario: ${{ fromJSON(inputs.scenarios) }}
     name: ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # S6 : environ 15 min de préparation, puis 30 min de tir

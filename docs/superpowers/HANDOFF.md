@@ -2,7 +2,22 @@
 
 > À lire en premier par toute nouvelle session Claude sur ce dépôt.
 
-## Où on en est (2026-12-24)
+## Où on en est (2026-12-28)
+
+- **M8, charge et démo : prêt, pas encore en ligne** (2026-12-28). Une première partie est publiée depuis le 2026-12-27 (fusion f783b89 dans `develop`, sans migration) : passage mensuel du catalogue plus robuste, `health.yml` qui contrôle chaque jour la porte et les invariants. Le reste attend sur `claude/clever-cannon-59x0dj` la base (étape humaine 26), puis l'ordre de fusion. Plan `docs/superpowers/plans/2026-12-27-m8-charge-demo.md`, chaque tâche relue, revue finale de la branche faite.
+  - Livré :
+    - trois migrations sans tâche cron neuve : `2550` (lectures à grande échelle), `2560` (`/admin/health`), `2570` (listes du marché, des batailles et des amis sous la charge) ;
+    - côté app : une limite de lectures par joueur sur la liste, le détail et la collection, la page Santé du staff, une lecture moins chère pour le serveur (session vérifiée une fois par minute) ;
+    - les tirs de charge (`load/`, `load.yml`) et leur rapport, `docs/charge.md` ;
+    - le jeu de démo (`demo/jeu.sql`, `demo/retrait.sql`, hors migrations) et le parcours du site en ligne (`demo.yml`).
+  - Critères du M8 (D §13) :
+
+    | Critère | État |
+    |---|---|
+    | S1 à S7 en tables journalisées | [TIR FINAL] ; chiffres et limites dans `docs/charge.md` |
+    | Porte et `noindex` vérifiés de l'extérieur | tenu : `health.yml`, chaque jour |
+    | Chaque page de R§2 et chaque route de R§3 sur la démo | **ouvert** : tenu au banc ; `demo.yml` attend la mise en ligne, le jeu de démo et le secret `DEMO_GATE_PASSWORD` |
+    | `health.yml` vert 7 jours de suite | **en cours** : vert chaque jour du 2026-12-24 au 2026-12-27 ; tenu si les passages des 28, 29 et 30 le sont |
 
 - **Correctifs Safari et mot-marque, publiés sur la démo** (2026-12-24) : fusion 4114834 dans `develop`, sans migration ; passe WebKit de tous les écrans dans `docs/verifications.md` (« M7 — livraison »), deux points à décider dans `docs/suivi.md` (session après 7 jours, notifications sur iPhone). Reste le coup d'œil de l'utilisateur sur un vrai Safari (Mac et iPhone) : listes, remplissage automatique, retournement d'une carte, halo du paquet, zoom des champs.
 - **M7, kit de migration et parité, publié sur la démo** (2026-12-24) : `deploy-m7.sql` lancé par l'utilisateur, fusion 5b13720 dans `develop`, contrôles dans `docs/verifications.md` (« M7 — livraison »). Plan `docs/superpowers/plans/2026-12-23-m7-migration-parite.md`, Tasks 1 à 14 relues une à une, revue finale et sa vague de correction. Les neuf décisions du plan sont prises avec leurs défauts. Restent les étapes humaines 24 (gabarit `recovery.html`) et 25 (fumée).
@@ -265,6 +280,11 @@
 23. **À décider, sans bloquer la livraison** : les raretés au téléphone (trois par rangée aujourd'hui, une rangée qui défile dans la maquette) ; le fuseau et la réserve pleine des objectifs du jour (Q8) ; les écarts visuels restants (`docs/suivi.md`, « Écarts visuels restants du M6c ») ; une carte reçue par échange ou par l'Entraide n'entre ni dans le compteur Collection ni dans « Nouvelles » (`docs/suivi.md`, « Cartes reçues dans le compteur Collection »).
 24. **Gabarit collé et lien essayé le 2026-12-24** (Safari de bureau, connexion faite) ; sujets des trois courriels passés en français le même jour, dit par l'utilisateur ; **reste** l'essai du lien au téléphone. Rappel (tableau de bord Supabase de la démo) : recoller `supabase/templates/recovery.html` dans « Reset password » (Authentication → Emails → Templates). Le lien porte désormais `token_hash` et s'ouvre sur tout appareil ; l'app en ligne avant le M7 ne le connaît pas et répondrait « Lien invalide ou expiré ». Tant que le gabarit n'est pas recollé, l'ancien lien marche encore, dans le navigateur qui l'a demandé seulement. Le nouveau lien part de la « Site URL » du projet (étape 4, point 1). Puis essayer : demander le lien au bureau, l'ouvrir au téléphone.
 25. **Après la livraison du M7, une fois** (poste de l'utilisateur, copie à jour de `develop`, `npm ci`, Node 22.22 ou plus) : `node --env-file=<fichier> migration/smoke.ts`, seule preuve du lien d'administration sur un GoTrue hébergé avant une vraie bascule. Le fichier, hors du dépôt et effacé ensuite, porte `APP_URL` (la démo), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SMOKE_A` et `SMOKE_B` (les adresses de deux comptes d'essai), et **aucune variable de la porte** : `GATE_COOKIE_SECRET` ne se relit pas dans Vercel. Attendu : « ok santé », « ok connexion de A », « ok connexion de B » (la preuve cherchée), puis « ÉCHEC ouverture : 401 », la porte ; rien n'est écrit au marché. Le tour complet demanderait une valeur neuve de `GATE_COOKIE_SECRET`, donc à chacun de redonner le mot de passe de la porte, et deux comptes amis : A ni Pro ni VIP avec un paquet, B avec un wikibidou.
+26. **Livraison du M8** (dans cet ordre ; seuls des « fait » reviennent dans la conversation) :
+    1. lancer `deploy-m8.sql` (hors du dépôt, remis par la session) dans le SQL Editor de la démo, sans sélection. Aucun avertissement n'est attendu : le fichier ne supprime rien et ne crée aucune table. En cas d'erreur rien n'est appliqué : relancer le fichier ;
+    2. donner l'ordre de fusion dans `develop` : Vercel publie, la session contrôle ;
+    3. ajouter le secret GitHub `DEMO_GATE_PASSWORD` (Settings → Secrets and variables → Actions), le mot de passe de la porte ;
+    4. **après le passage du catalogue du 3 janvier** : poser le jeu de démo (`docs/suivi.md`, « À faire à la livraison »), puis laisser la session lancer `demo.yml`.
 
 ## Exploitation du marché
 
