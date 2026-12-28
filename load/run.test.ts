@@ -1,6 +1,6 @@
 // Partie pure du tir de charge : ce qui se lit (journal de PostgreSQL, pgbench, /metrics, résumé de run.sh) et ce qui se juge.
 import { describe, expect, it, vi } from 'vitest'
-import { banc, dureesParPalier, latences, LIMITE, machine, melange, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+import { banc, disque, dureesParPalier, latences, LIMITE, machine, melange, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
 
 vi.mock('server-only', () => ({})) // lib/route.ts charge le client admin
 const { readLimited } = await import('@/lib/read-limit')
@@ -66,6 +66,14 @@ describe('lecture des relevés', () => {
     // user nice system idle iowait irq softirq steal guest guest_nice, en centièmes ; guest est déjà dans user.
     expect(machine('cpu  1000 20 300 9000 150 4 26 75 500 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n'))
       .toEqual({ 'la machine, occupés': 13.5, 'la machine, en attente du disque': 1.5, 'la machine, volés': 0.75 })
+  })
+  it('/proc/diskstats : les disques entiers, ni leurs partitions ni les boucles', () => {
+    expect(disque(`   7       0 loop0 9 0 9 9 9 0 9 9 0 9 9
+   8       0 sda 100 5 800 40 300 60 9000 260 0 200 300 0 0 0 0 7 3
+   8       1 sda1 90 5 700 39 300 60 9000 260 0 200 299 0 0 0 0 0 0
+ 259       0 nvme0n1 10 0 80 1 20 0 160 9 0 5 10
+ 259       1 nvme0n1p1 10 0 80 1 20 0 160 9 0 5 10
+`)).toEqual({ operations: 430, ms: 310 })
   })
   it('résumé de load/bench/run.sh', () => {
     expect(banc(`== Résumé

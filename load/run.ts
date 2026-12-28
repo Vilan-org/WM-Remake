@@ -178,6 +178,9 @@ export const machine = (stat: string): Mesures => {
   const [user, nice, system, , disque, irq, softirq, vole] = stat.split('\n', 1)[0].split(/ +/).slice(1).map(Number)
   return { 'la machine, occupés': (user + nice + system + irq + softirq) / 100, 'la machine, en attente du disque': disque / 100, 'la machine, volés': vole / 100 }
 }
+// /proc/diskstats, disques entiers (sans partitions ni boucles) : lectures et écritures finies, et le temps qu'elles ont attendu, en ms.
+export const disque = (diskstats: string) => diskstats.split('\n').map((l) => l.trim().split(/ +/)).filter(([, , nom]) => /^([sv]d[a-z]+|nvme\d+n\d+)$/.test(nom ?? ''))
+  .reduce((t, c) => ({ operations: t.operations + Number(c[3]) + Number(c[7]), ms: t.ms + Number(c[6]) + Number(c[10]) }), { operations: 0, ms: 0 })
 // Résumé de load/bench/run.sh, qui s'arrête lui-même sur un interblocage ou un invariant violé, sans l'imprimer : ligne absente, NaN.
 export const banc = (sortie: string): Mesures => ({
   'échange 100 ↔ 100 p95': lu(/^acceptation 100 ↔ 100 : .*p95 ([\d.]+) ms/m, sortie),
@@ -202,7 +205,8 @@ const lance = (commande: string, args: string[], env: Record<string, string> = {
 type Resume = Record<string, { values: Record<string, number> }>
 type Palier = {
   duree_s: number; k6: Resume; perdues: number; appels: Record<string, number>; pool: { releves: number; file: number; delais: number }; coeurs: Mesures; top20: unknown
-  parSeconde: { file: number[]; occupes: number[] } // file au pool et cœurs occupés de la machine
+  // file au pool, cœurs occupés de la machine, lectures et écritures du disque, et ce que chacune a attendu en moyenne (ms)
+  parSeconde: { file: number[]; occupes: number[]; operations: number[]; attente: number[] }
 }
 const nul = { values: { passes: 0, fails: 0, count: 0, med: NaN, 'p(95)': NaN } }
 
@@ -239,16 +243,19 @@ class Tir {
     ])
     writeFileSync(plan, JSON.stringify({ scenarios, thresholds, summaryTrendStats: ['med', 'p(95)', 'max'] }))
 
-    const releves: ReturnType<typeof pool>[] = [], occupes: number[] = []
+    const releves: ReturnType<typeof pool>[] = [], occupes: number[] = [], operations: number[] = [], attente: number[] = []
     let panne: unknown
     const chaque = (ms: number, f: () => Promise<unknown>) => setInterval(() => void f().catch((e: unknown) => (panne ??= e)), ms)
     await this.sql('select bench.pg_stat_statements_reset()')
     await this.marque(palier)
-    let dernier = { t: performance.now(), s: occupees() }
+    const instant = () => ({ t: performance.now(), s: occupees(), ...disque(readFileSync('/proc/diskstats', 'utf8')) })
+    let dernier = instant()
     const minuteries = [
       chaque(1_000, async () => {
-        const ici = { t: performance.now(), s: occupees() }
+        const ici = instant(), faites = ici.operations - dernier.operations
         occupes.push(Math.round((100_000 * (ici.s - dernier.s)) / (ici.t - dernier.t)) / 100)
+        operations.push(faites)
+        attente.push(Math.round((100 * (ici.ms - dernier.ms)) / Math.max(1, faites)) / 100)
         dernier = ici
         releves.push(pool(await (await fetch(`http://127.0.0.1:${ADMIN_POSTGREST}/metrics`)).text()))
       }),
@@ -277,7 +284,7 @@ class Tir {
       appels: JSON.parse(await this.sql(`select coalesce(json_object_agg(f, n), '{}') from (select substring(query from '"wm"\\."(\\w+)"\\(') f,
         round(sum(calls) / ${duree}, 2) n from bench.pg_stat_statements group by 1) x where f is not null`)) as Record<string, number>,
       pool: { releves: releves.length, file: releves.filter((r) => !(r.attente === 0)).length, delais: (releves.at(-1)?.delais ?? NaN) - releves[0]?.delais },
-      parSeconde: { file: releves.map((r) => r.attente), occupes },
+      parSeconde: { file: releves.map((r) => r.attente), occupes, operations, attente },
       coeurs: Object.fromEntries(Object.entries(cpu1).map(([k, v]) => [k, Math.max(0, v - (cpu0[k] ?? 0)) / secondes])),
       top20: JSON.parse(await this.sql(`select json_agg(t) from (select calls, round(total_exec_time::numeric) total_ms, round(mean_exec_time::numeric, 2) moyenne_ms,
         round(max_exec_time::numeric, 1) max_ms, left(query, 400) requete from bench.pg_stat_statements order by total_exec_time desc limit 20) t`)),
