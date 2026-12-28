@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
+import type { Health } from '@/components/admin/types'
 import { cookieFor, expect, FAILS, makePlayer, makeStaff, MIN_TARGET, noSideScroll, routeOnce, sql, staffReady, test, toasts } from './fixtures'
 
 // Espace admin (Task 15) : garde serveur, tableau de bord, journal. Chaque test crée son staff et ses lignes, supprimés dans un finally.
@@ -90,12 +91,13 @@ insert into wm.staff_actions (staff_id, action, target_type, target_id, reason) 
     sql(`insert into wm.card_removals (card_id, reason) select unnest(${ARR}), 'test'`, { x: ids(5, 10) })
     let d: Record<string, number> = {}
     let pending = 0
+    let health: Health = { settle_lag_s: 3, overdue_s: null, push_lag_s: 1200, quiz: { queued: 4, oldest_s: 70 } }
     // Seuls auth_pending et la santé sont posés : le reste est la lecture réelle, gardée pour la comparer (les autres workers sanctionnent
     // et signalent aussi : une lecture à part en compterait d'autres).
     await page.route('**/api/admin/dashboard', async (r) => {
       const real = await (await r.fetch()).json()
       d = real
-      await r.fulfill({ json: { ...real, auth_pending: pending, health: { settle_lag_s: 3, overdue_s: null, push_lag_s: 1200, quiz: { queued: 4, oldest_s: 70 } } } })
+      await r.fulfill({ json: { ...real, auth_pending: pending, health } })
     })
     await page.goto('/admin')
     await staffReady(page)
@@ -106,10 +108,13 @@ insert into wm.staff_actions (staff_id, action, target_type, target_id, reason) 
       await expect(tile(label).locator('p').first(), label).toHaveText(n(d[key]))
     }
     await expect(page.getByRole('link', { name: 'Suppressions GoTrue en attente' })).toHaveCount(0)
-    await expect(page.getByText('non mesuré', { exact: true })).toBeVisible()
-    await expect(page.getByText('4 en attente', { exact: false })).toBeVisible()
+    // Mesures de wm.health : nul veut dire « rien en retard », sauf pour les ventes quand le règlement n'a pas pu être lu (86 400).
+    const measures = page.getByRole('region', { name: 'Santé', exact: true }).locator('dd')
+    await expect(measures).toHaveText(['3 s', 'aucune', '1 200 s', '4 en attente, la plus ancienne : 70 s'])
     pending = 2
+    health = { settle_lag_s: 86400, overdue_s: null, push_lag_s: null, quiz: { queued: 0, oldest_s: null } }
     await page.reload()
+    await expect(measures).toHaveText(['86 400 s', 'non mesuré', 'aucun', '0 en attente'])
     await expect(tile('Suppressions GoTrue en attente')).toContainText('2')
     await expect(page.getByText('Resynchroniser depuis la fiche du joueur')).toBeVisible()
   } finally {

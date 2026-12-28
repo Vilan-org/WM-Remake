@@ -82,6 +82,15 @@ describe('playerBoardCall', () => {
     expect(await me()).toStrictEqual({ rank, value, losses: 2 })
   })
 
+  it.each([
+    ['baissée depuis le classement gardé (carte défaussée) : il ne se compte pas devant lui-même', 89, 3],
+    ['montée depuis', 121, 1],
+  ])('lecteur du tableau, valeur %s', async (_, value, rank) => {
+    rpc.mockImplementationOnce(async () => ({ data: { ...top(null), entries: [{ user_id: 'u', value: 90 }] }, error: null }))
+    mine = { value }
+    expect(await me()).toStrictEqual({ rank, value })
+  })
+
   it('sans losses hors du classement des victoires', async () => {
     mine = { value: 90 }
     expect(await me()).toStrictEqual({ rank: 3, value: 90 })

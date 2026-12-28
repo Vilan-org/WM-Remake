@@ -244,6 +244,7 @@ before="$(q -c "$kept")"
 is "retrait" "$(q -f "$root/demo/retrait.sql" | tail -1)" '{"deleted": 12, "invariants": []}'
 is "vrais joueurs après le retrait" "$(q -c "$kept")" "$before"
 is "retiré" "$(q -c "select count(*), (select count(*) from wm_demo.players), (select count(*) from cron.job) from public.profiles where username ~ '^Joueur supprimé'")" "12|0|0"
+is "suppressions GoTrue en attente au tableau de bord" "$(q -c "select wm.staff_dashboard((select user_id from wm.staff)) -> 'auth_pending'")" 0
 # Un retrait pendant un passage l'arrête : aucun compte ne revient.
 q -c 'call wm_demo.seed()' & seed=$!
 until [[ "$(q -c 'select count(*) from wm_demo.players')" -ge 3 ]]; do kill -0 "$seed" || fail "passage fini avant le retrait"; done

@@ -81,7 +81,7 @@ S'il n'achète pas, le même dépôt sort sous **notre marque** (une valeur de c
 | Node | 24 en CI et sur Vercel ; le code doit aussi tourner sur 22.22 (bac à sable) |
 
 ### 3.2 Plans et comptes
-> **Décidé avec l'utilisateur (2026-10-19)** : plans **gratuits** (Supabase Free, Vercel Hobby) pendant toute la construction (M0 à M7). **Supabase Pro pendant environ un mois autour du pitch (M8)** pour charger le catalogue complet et faire le vrai test de charge (≈ 25 à 35 $), puis retour au Free. Vercel ne passe en Pro qu'en cas de vente ou de plan B commercial.
+> **Décidé avec l'utilisateur (2026-10-19)** : plans **gratuits** (Supabase Free, Vercel Hobby) pendant toute la construction (M0 à M7). **Supabase Pro pendant environ un mois autour du pitch (M8)** pour charger le catalogue complet et faire le vrai test de charge (≈ 25 à 35 $), puis retour au Free. Vercel ne passe en Pro qu'en cas de vente ou de plan B commercial. **Révisé avec l'utilisateur (2026-12-27, M8, R1)** : aucune dépense. Pas de mois en Pro : tirs et catalogue complet dans un runner GitHub (repli du §9.7), chiffres indicatifs.
 > **Règle Supabase à respecter** : les projets créés après le 30 mai 2026 (le nôtre date du 16 octobre) n'exposent plus les tables à PostgREST par défaut. Chaque migration qui crée une table ou une fonction exposée doit contenir ses `GRANT` explicites (à vérifier au M0).
 - **Supabase** : projet « WMR » `iggurckxmoagsajzrnwd` (organisation « WM Prod » `xyyxepqjbgmhyocqqcbx`, eu-west-1 Irlande, PG 17.11, vide ; exposition automatique des nouvelles tables désactivée, RLS automatique activée). Plan Free supposé : 500 Mo de base, pause après 7 jours sans activité, 2 projets actifs. Le plan Pro coûte 25 $/mois, inclut 8 Go de disque et facture le compute à l'heure. Extensions disponibles : pg_cron 1.6.4, pg_net, pg_trgm, unaccent, pgtap, plpgsql_check, pg_partman 5.3.1. Côté e-mails : l'expéditeur intégré n'envoie que quelques e-mails par heure, et un SMTP personnalisé est limité par défaut à 30 inscriptions par heure (réglable).
 - **Vercel** : équipe IVM `team_nXdYy8ZVSzoNaYlzG7a1whey`, projet `wmr` `prj_bNmEEgvcwM6Mhb8jC8QWNUbLukiz` (Node 24, Vercel Authentication sur tout sauf les domaines personnalisés, démo sur https://wmr-ivm.vercel.app), plan Hobby (usage non commercial, crons au plus quotidiens, quota d'invocations limité). Fonctions en région `dub1` (Dublin, à côté de la base en eu-west-1). La disponibilité de la règle WAF `rate_limit`, de `@vercel/firewall` et du runtime cache sur Hobby est **à vérifier au M0** ; aucune fonction critique n'en dépend (§7.0).
@@ -643,7 +643,7 @@ En complément, si le plan le permet : WAF Vercel par IP (`/api/*` 600 req/min, 
 - **Outils sur les cartes** : basculer `hide_image` et `nsfw_image` ; retirer une carte (`wm.card_removals`, ce qui la sort du pool par *swap-with-last*, et chaque reconstruction du catalogue respecte ce retrait) ; forcer un renommage.
 - **Sanctions** (§7.3 du recap) : avertissement, restriction, suspension, bannissement. Elles se traduisent par `activity_blocked_until` ou `packs_blocked_until`, un bannissement GoTrue, un ajustement de WB (réf. `staff:<action_id>`) ou un retrait d'objets. Toutes sont réversibles et auditées.
 - **Filtre sensible** : `hide_sensitive` vaut vrai par défaut. Les cartes `nsfw_image` affichent alors l'emblème jusqu'à ce que le joueur choisisse de les voir.
-- **`/admin/health`** : statut des crons, enchères en retard, retard du push, file de quiz, âge du catalogue, invariant monétaire. Un bouton « Réinitialiser la démo » remet en état les comptes de démo ; il n'existe que si `DEMO_MODE=true`.
+- **`/admin/health`** : statut des crons, enchères en retard, retard du push, file de quiz, âge du catalogue, invariant monétaire. Pas de bouton « Réinitialiser la démo » (M8, R4) : la tâche posée par `demo/jeu.sql` entretient et remet en état les comptes de démo toutes les 10 min.
 
 ---
 
@@ -846,12 +846,12 @@ Ce sont des chiffres **optimistes** : les tables `profiles`, `user_cards` et le 
 | Mises sur une seule enchère | 589/s, 0 interblocage |
 | Règlement | 5 000 enchères en 97 ms |
 
-**À refaire avec des tables journalisées** (`load/bench/*.sql`, scripts commités) au M3 et au M8. Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
+**Refaites avec des tables journalisées** (`load/bench/*.sql`, `load/`, scripts commités) au M3 et au M4a (marché, échanges) et au M8 (lectures) : `docs/verifications.md`, sections de ces jalons ; les paquets sous charge sont dans S1 (§9.7). Seuls les nouveaux chiffres sont présentés au pitch, avec leur méthode.
 
 ### 9.7 Plan de test de charge (`load.yml`, k6 dans Actions)
 - **Cible** : un projet Supabase Pro temporaire `wm-load`, passé en compute 4 cœurs le temps des tirs (environ 2 h), puis supprimé.
-- **Jeu de données** (`load/seed.sql`), dimensionné pour **tenir dans 8 Go** (sinon, pré-provisionner le disque avant le seed) : le catalogue complet (réel s'il est chargé, sinon synthétique de 2,77 M), 200 k profils, 6 M `user_cards` dont 10 baleines de 100 k copies, 45 k enchères actives, 300 k mises, 20 k échanges en attente.
-- **Méthode** : k6 vise `next start` sur des runners GitHub, pour ne pas consommer le quota Hobby, et mesure le temps base par `Server-Timing` et `pg_stat_statements`. Une passe de fumée de 10 min sur la vraie preview Vercel (environ 100 à 200 req/s) mesure la latence de bout en bout depuis dub1.
+- **Jeu de données** (`load/seed.sql`), dimensionné pour **tenir dans 8 Go** (sinon, pré-provisionner le disque avant le seed) : le catalogue complet (réel s'il est chargé, sinon synthétique de 2,61 M), 200 k profils, 6 M `user_cards` dont 10 baleines de 100 k copies, 45 k enchères actives, 300 k mises, 20 k échanges en attente.
+- **Méthode** : k6 vise `next start` sur des runners GitHub, pour ne pas consommer le quota Hobby, et mesure le temps base par `Server-Timing` et `pg_stat_statements`. Une passe de fumée de 10 min sur la vraie preview Vercel (environ 100 à 200 req/s) mesure la latence de bout en bout depuis dub1 (**non faite au M8** : 60 000 à 120 000 requêtes, avec écritures, sur l'offre gratuite de la démo).
 
 | # | Scénario | Critère de réussite |
 |---|---|---|
@@ -1056,13 +1056,13 @@ Règles : toute fonction `wm.*` est écrite en TDD (Superpowers), et toute fonct
 - **Variables d'environnement** :
   - Supabase : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (service role), `NEXT_PUBLIC_AUTH_COOKIE_NAME` (option B ; le client navigateur le lit aussi) ;
   - services : `NEXT_PUBLIC_TURNSTILE_SITE_KEY` et `TURNSTILE_SECRET_KEY`, `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` (test), `VAPID_PUBLIC` et `VAPID_PRIVATE`, `CRON_SECRET` (aussi dans Supabase Vault) ;
-  - app : `NEXT_PUBLIC_BRAND_NAME`, `DEMO_GATE_PASSWORD`, `GATE_COOKIE_SECRET`, `DEMO_MODE`.
+  - app : `NEXT_PUBLIC_BRAND_NAME`, `DEMO_GATE_PASSWORD`, `GATE_COOKIE_SECRET`.
 - **Secrets GitHub** : jeton d'accès Supabase, URL du pooler en mode session (catalogue), clés des fournisseurs OmniRoute, clés de test Stripe. Pas de comptes de parité (retirés au M7 : aucun workflow ne se connecte à l'original).
 
 ### 12.3 Observabilité
 - Une ligne de log JSON par requête d'API : `{route, status, ms, rpc, pg_code, uid_hash, vercel_id}`.
 - **`/api/health`** : ping de la base, dernier règlement de moins de 30 s (`cron.job_run_details`), retard de l'outbox push, file de quiz, date du catalogue. Avec `?deep=1`, il lance aussi `wm.check_invariants()`. L'écran `/admin/health` affiche les mêmes informations.
-- **`health.yml`** une fois par jour (C25) : vérification profonde, issue GitHub ouverte ou mise à jour en cas d'échec ; une fois par semaine en plus, `supabase inspect db outliers|bloat|index-usage`.
+- **`health.yml`** une fois par jour (C25) : vérification profonde, issue GitHub ouverte ou mise à jour en cas d'échec ; une fois par semaine en plus, `supabase inspect db outliers|bloat|index-usage` (**non fait** : `/admin/health` donne la taille de la base).
 - Advisors Supabase (MCP) à chaque jalon. Logs Vercel, et Speed Insights s'il est disponible sur le plan.
 
 ### 12.4 Graphify et plugins
@@ -1089,7 +1089,7 @@ Après chaque jalon, l'app tourne de bout en bout sur la preview protégée, et 
 | M5 | Batailles, guildes, progression | Machine à états avec les modèles d'abord, puis `quiz-bank.yml` et OmniRoute ; guildes (chat, entraide, karma, scores hebdomadaires, classement) ; succès ; classement des joueurs | Une bataille complète sans aucun LLM (modèles), puis une avec des banques générées par le workflow ; aucune bonne réponse dans une réponse client ; test de la borne hebdomadaire ; réclamation rejouée qui ne crédite qu'une fois ; contrat §3.8 à §3.10 vert. |
 | M6 | Pro, modération, paramètres | Stripe (Checkout, Portal, webhook, test clocks) et avantages Pro ; modale boutique ; espace admin, sanctions, signalements d'image, retrait de cartes ; export et suppression RGPD ; pages légales de notre marque | Avec une carte de test, le compte devient Pro et a tous ses avantages ; webhook rejoué sans effet ; bannissement effectif malgré un JWT valide ; chaque action staff auditée ; export téléchargé ; suppression de compte de bout en bout. |
 | M7 | Kit de migration et parité | Toutes les specs (couverture bloquante à 100 %) ; `selectors.spec.ts` ; comparateur `npm run parity` (diff HAR, REA à la main) ; `allowed-diffs.ts` ; matrice ; `schema-diff`, `reconcile` et diff, répétition sur `synth.sql`, `smoke.ts`, `stripe-backfill.ts`, `rollback-escrow.sql`, `RUNBOOK.md` | Couverture du recap à 100 % ; rapport de parité (pages publiques ancien contre nouveau, suite complète sur la nouvelle app) ; répétitions A et B sur données synthétiques avec rapprochement identique, 0 violation et durée mesurée ; répétition sur DUMP-S dès réception. |
-| M8 | Charge et démo du pitch | Passage de l'organisation Supabase en Pro pour environ un mois (décision du 2026-10-19) ; catalogue complet ; k6 S1 à S7 sur ce projet Pro et corrections ; jeu de démo ; démo privée avec la marque choisie ; script du pitch (rapport de charge, matrice de parité, rapport de répétition, renouvellement Pro en test clock, offre de lancer la suite en direct) | Critères S1 à S7 atteints en tables journalisées ; porte et noindex vérifiés depuis l'extérieur ; clic dans chaque page du §2 et appel de chaque route du §3 sans erreur sur la démo ; `health.yml` vert 7 jours de suite. |
+| M8 | Charge et démo du pitch | Catalogue complet et k6 S1 à S7 dans un runner GitHub, sans dépense (R1, 2026-12-27, au lieu d'un mois en Pro), et corrections ; jeu de démo ; démo privée avec la marque choisie ; script du pitch (rapport de charge, matrice de parité, rapport de répétition, renouvellement Pro en test clock, offre de lancer la suite en direct) | Critères S1 à S7 atteints en tables journalisées ; porte et noindex vérifiés depuis l'extérieur ; clic dans chaque page du §2 et appel de chaque route du §3 sans erreur sur la démo ; `health.yml` vert 7 jours de suite. |
 
 ---
 
@@ -1113,7 +1113,7 @@ Après chaque jalon, l'app tourne de bout en bout sur la preview protégée, et 
 ## 15. Questions ouvertes pour l'utilisateur
 Seules figurent celles qui changent ce qui est construit, ce que ça coûte ou les comptes à utiliser. Sans réponse, le builder applique le défaut indiqué et repose la question au jalon qui en a besoin (Brevo et Turnstile au M1, OmniRoute au M5, Stripe au M6). (Le dépôt est privé, vérifié : voir C31.)
 
-1. ~~Budget mensuel~~ **Répondu (2026-10-19)** : gratuit pendant la construction, Supabase Pro environ un mois autour du pitch (§3.2).
+1. ~~Budget mensuel~~ **Répondu (2026-10-19)** : gratuit pendant la construction, Supabase Pro environ un mois autour du pitch (§3.2). **Révisé (2026-12-27)** : aucune dépense.
 2. **Comptes et clés à fournir.**
    - Stripe : le connecteur donne le compte « XBZ Esport ». Y crée-t-on les produits de test (Pro 9,99 CAD/mois, 2 500 WB à 4,99 CAD), sachant que son nom s'affiche sur le Checkout ? Sinon, un compte dédié.
    - E-mails d'inscription : Brevo en SMTP, avec un domaine d'expédition que vous contrôlez (SPF/DKIM). Sans domaine ni SMTP, Naïm ne pourra pas s'inscrire en direct au pitch.
