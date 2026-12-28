@@ -33,10 +33,10 @@ const PERIODS = [['week', 'Cette semaine'], ['all', 'Depuis toujours']] as const
 type Board = (typeof BOARDS)[number][0]
 type Period = (typeof PERIODS)[number][0]
 
-// /leaderboard : joueurs (critère × période, relus à chaque critère ; `me` est exact, les entrées peuvent être en cache) et guildes.
-// Aucun poll. La réponse d'un critère quitté est jetée (génération). Au dessin de M (classement) : « Ta position », podium, table
-// complète (rangs 1 à 100 : le podium les reprend, la table reste entière) ; « Ta position » d'abord dans le DOM (téléphone), à droite
-// dès 1 180 px.
+// /leaderboard : joueurs (critère × période, relus à chaque critère ; la valeur de `me` est exacte, son rang et les entrées peuvent être en
+// cache) et guildes. Aucun poll. La réponse d'un critère quitté est jetée (génération). Au dessin de M (classement) : « Ta position »,
+// podium, table complète (rangs 1 à 100 : le podium les reprend, la table reste entière) ; « Ta position » d'abord dans le DOM (téléphone),
+// à droite dès 1 180 px.
 export function LeaderboardClient() {
   const id = useId()
   const [tab, setTab] = useState<Tab>('players')
