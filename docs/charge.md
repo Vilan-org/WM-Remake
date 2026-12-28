@@ -43,7 +43,7 @@ Quelques mots utiles :
 
 Les limites du jeu (nombre d'ouvertures, de mises et de ventes) sont levées pour les tirs. Sinon, on mesurerait des refus.
 
-**La chauffe.** Avant la mesure, dix secondes d'ouvertures par un seul client donnent l'« étalon », qui dit la force de la machine prêtée. Puis dix secondes de lectures réveillent l'application. Pour S6, cette chauffe change : [TÂCHE 17].
+**La chauffe.** Avant la mesure, dix secondes d'ouvertures par un seul client donnent l'« étalon », qui dit la force de la machine prêtée. Puis dix secondes de lectures réveillent l'application. Pour S6, le réveil est le mélange lui-même : 20 s de montée, puis 20 s à plein débit. Dans tous les cas, ce qui se passe pendant ce démarrage est publié à part, sans être jugé (partie 6).
 
 **Les critères** sont écrits dans la table `SCENARIOS` de `load/run.ts`, depuis le commit `57a0003`, trois heures avant le premier tir. Aucun seuil n'a bougé depuis. Avant ce tir, une seule valeur a été corrigée : S7 compte 60 lectures d'avance par robot au lieu de 30, la limite réelle de l'application (`dd2f440`). Un seul critère s'est ajouté après ce tir, et il est plus sévère : aucune panne pendant le second palier de S3 (`7500abf`).
 
@@ -109,7 +109,7 @@ Les médianes viennent du journal de PostgreSQL, qui garde une instruction sur 5
 
 **Une lecture coûtait trop cher au serveur de l'application.** Dans S7, les 40 robots, même freinés, et les autres joueurs prenaient environ 0,7 cœur à un processus qui n'en utilise guère plus d'un. Les autres joueurs attendaient. Trois corrections : une session vérifiée une fois par minute au lieu de deux fois par requête, un seul client de base par processus, la liste et le détail du marché gardés déjà mis en forme. Au banc de développement, sur 12 paires avant et après (`docs/verifications.md`, « M8 »), le temps de processeur par requête baisse de 15 % pour la liste du marché, de 22 % pour le détail d'une vente et de 24 % pour un 429 (médianes). La moitié visée n'est pas atteinte : ce qui reste est surtout le travail du cadre Next.js et de Node. Au banc, avec les vraies durées de S7 et un petit jeu, le p95 des autres joueurs passe de × 4,93 à × 9,55 avant, à × 1,86 à × 2,01 après, pour un critère de moins de 2. Trois tirs sur quatre le tiennent : **c'est à la limite, pas acquis**. [TIR FINAL S7]
 
-**La méthode de S6.** Le second tir S6 a manqué un seul critère : 210 actions que k6 n'a pas pu lancer, et 5 batailles arrêtées par une erreur du script de tir, pas du site. Ce qui a changé dans la méthode, sans toucher aux critères : [TÂCHE 17]
+**La méthode de S6.** Le second tir S6 a manqué un seul critère : 210 actions que k6 n'a pas pu lancer, et 5 batailles arrêtées par une erreur du script de tir, pas du site. Trois choses ont changé dans la méthode, aucune dans les critères : la charge monte au lieu d'arriver d'un coup (partie 2) ; les cartes d'une bataille ne sont plus promises à un échange, ce qui causait les 5 erreurs ; un coup refusé compte comme une bataille échouée. Au banc de développement, à vitesse de machine comparable, l'ancienne méthode manque S6 trois fois sur cinq (p95 des lectures de 132 à 386 ms), la nouvelle le tient six fois sur six (42 à 85 ms).
 
 ## 5. Le catalogue complet
 
@@ -129,9 +129,9 @@ Les tirs utilisent des cartes inventées. Un autre run, 52206701153, a chargé l
 
 ## 6. Le démarrage à froid
 
-[TÂCHE 17]
+**D'où vient l'attente.** Au second tir S6, la réponse la plus lente a pris 27 s, au démarrage, alors qu'aucune des 20 requêtes SQL les plus coûteuses n'a dépassé 1,7 s. La même pause a été reproduite au banc de développement, sur une machine réduite à 2 cœurs : 58 s au plus vues par k6, 5,4 s au plus dans l'application, 0,8 s au plus devant la base. L'attente est donc devant l'application : Node accepte les connexions neuves une par une, et le tir en ouvrait des centaines d'un coup sur une machine déjà prise. Sur GitHub, ce mécanisme n'a pas été observé directement ; les signes y étaient les mêmes.
 
-Ce qu'on sait déjà : au second tir S6, la base a reçu moins de travail que d'habitude pendant les 15 premières secondes. La réponse la plus lente du tir a pris 27 s, alors qu'aucune des 20 requêtes SQL les plus coûteuses n'a dépassé 1,7 s. L'attente semble donc hors de la base.
+**Ce qu'il faut en retenir.** Une application qui démarre à froid devant une foule fait attendre les premiers arrivés. Chez l'hébergeur, un proxy reçoit les connexions à sa place ; son démarrage à froid n'a pas été mesuré. Au tir final, avec la montée progressive : [TIR FINAL S6]
 
 ## 7. Ce que ce rapport ne prouve pas
 

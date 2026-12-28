@@ -13,7 +13,8 @@ const SERVEURS = __ENV.SERVEURS.split(','), MEMBRES = Number(__ENV.MEMBRES), PAG
 http.setResponseCallback(http.expectedStatuses(200, 201))
 const MISE = http.expectedStatuses(200, 409), ROBOT = http.expectedStatuses(200, 429)
 
-const tour = () => exec.scenario.iterationInTest
+// DEPART : les cibles que la chauffe de S6 a déjà prises (load/run.ts).
+const tour = () => Number(__ENV.DEPART ?? 0) + exec.scenario.iterationInTest
 const joueur = (i) => 1 + (i % cookies.length)
 let envoi = 0
 
@@ -134,7 +135,8 @@ export function ecrire() {
     : ami(i, ([n, uid]) => appel(n, 'POST', `/api/chat/${uid}`, { corps, nom: '/api/chat/[id]' }))
   succes('messages', r.status === 201)
 }
-// Une bataille entière : défi, acceptation, deux decks, puis jusqu'à six tours ; après chaque coup, l'adversaire relit la partie.
+// Une bataille entière : défi, acceptation, deux decks, puis jusqu'à six tours ; après chaque coup, l'adversaire relit la partie. Un coup refusé ne
+// rend pas de partie : la bataille s'arrête là, et compte comme un échec.
 export function batailler() {
   const [a, uidA, cartesA, b, uidB, cartesB] = batailles[tour()]
   const defi = appel(a, 'POST', '/api/battles', { corps: { opponent_id: uidB } })
@@ -143,19 +145,19 @@ export function batailler() {
   const agir = (n, corps) => {
     const r = appel(n, 'PATCH', chemin, { ...options, corps })
     lit('lectures', n === a ? b : a, chemin, '"battle"', options)
-    return r.json('battle')
+    return r.status === 200 ? r.json('battle') : undefined
   }
   agir(b, { action: 'accept' })
   agir(a, { action: 'submit_deck', card_ids: cartesA })
   let partie = agir(b, { action: 'submit_deck', card_ids: cartesB })
-  for (let i = 0; i < 6 && partie.status === 'active'; i++) {
+  for (let i = 0; i < 6 && partie?.status === 'active'; i++) {
     const deA = partie.game_state.currentTurnUserId === uidA, cartes = deA ? cartesA : cartesB
     partie = agir(deA ? a : b, { action: 'submit_attack', attack_card_id: cartes[Math.floor(i / 2)] })
-    for (const q of partie.game_state.pendingAttack.questions) {
+    for (const q of partie?.game_state.pendingAttack.questions ?? []) {
       partie = agir(deA ? b : a, { action: 'submit_single_answer', questionId: q.id, answerId: q.options[0].id })
     }
   }
-  succes('batailles', partie.status === 'completed')
+  succes('batailles', partie?.status === 'completed')
 }
 
 // S7 : témoins sur la liste du marché ; 40 robots, les derniers joueurs, sur une seule enchère.
