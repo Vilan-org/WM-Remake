@@ -1,7 +1,7 @@
 // Les 90 routes de R§3 sur le site en ligne, une par une, avec leur statut attendu, refus documentés compris. Rien n'est écrit que par des
 // comptes du jeu de démo et entre eux, et presque tout se défait : une étiquette, un souhait, une guilde de passage sont retirés, l'amitié et les
-// deux guildes du jeu remises. Restent un paquet ouvert et défaussé, une vente de dix minutes entre eux, un message, un défi retiré et un
-// signalement (un seul par couple). R§3 ne compte aucune route de paiement : rien n'appelle Stripe.
+// deux guildes du jeu remises. Restent un paquet ouvert et défaussé (et celui des objectifs du jour, gardé, s'il attendait), une vente de dix
+// minutes entre eux, un message, un défi retiré et un signalement (un seul par couple). R§3 ne compte aucune route de paiement : rien n'appelle Stripe.
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect } from '@playwright/test'
@@ -65,7 +65,12 @@ const ROUTES: Record<string, (va: Appel) => Promise<unknown>> = {
   'POST /api/packs/pro-daily': (va) => va(a, 403, refus('Fonction réservée aux membres Pro')),
   'GET /api/packs/special': (va) => va(a, 200, z.object({ packs: z.array(Ligne), available: z.boolean() })),
   'POST /api/packs/special': (va) => va(a, 404, refus('Paquet introuvable'), { corps: { packId: randomUUID() } }),
-  'POST /api/packs/grace': (va) => va(a, 404, z.object({ code: z.literal('no_grace') })),
+  // Les trois objectifs du jour atteints offrent un paquet (wm.quest_bump) : le jeu y mène parfois le compte, et personne ne l'ouvre pour lui.
+  'POST /api/packs/grace': async (va) => {
+    const { available } = await appel('GET /api/packs/grace')(a, 200, z.object({ available: z.int() }))
+    if (available) await va(a, 200, Cards)
+    else await va(a, 404, z.object({ code: z.literal('no_grace') }))
+  },
   'POST rest/v1/rpc/get_my_profile': (va) => va(a, 200, z.tuple([z.looseObject({ id: z.literal(a.uid) })]), { corps: {} }),
   'POST rest/v1/rpc/sync_profile_packs': (va) =>
     va(a, 200, z.tuple([z.looseObject({ username: z.literal(a.nom), packs_remaining: z.int() })]), { corps: { user_id: a.uid } }),
