@@ -28,11 +28,24 @@ describe('marketCall', () => {
       ['market_list', { p_page: 1, p_limit: 50, p_sort: 'recent', p_q: 'élec', p_rarity: ['L', 'UR'], p_card_id: null }],
       ['market_overlay', { p_uid: 'u', p_card_ids: ['a', 'b'] }],
     ])
-    expect(out).toStrictEqual({ data: { ...list, auctions: [
+    expect(out).toStrictEqual({ data: null, error: null, json: JSON.stringify({ ...list, auctions: [
       { id: 'x', card_id: 'a', owned: true }, { id: 'y', card_id: 'b', owned: false }, { id: 'z', card_id: 'a', owned: true },
-    ] }, error: null })
+    ] }) })
     expect(cacheTag.mock.calls).toStrictEqual([['market']])
     expect(cacheLife.mock.calls).toStrictEqual([['market']])
+  })
+
+  it.each([[], ['"\\u0000"', '\\u0000', '"owned":false', 'Œuvre « à » \u2028 \ud83d\ude00\n']])('corps octet pour octet : liste vide, titres qui ressemblent à la coupure (%#)', async (...titres: string[]) => {
+    const auctions = titres.map((title) => ({ card_id: title, card: { title } }))
+    rpc.mockImplementation(async (fn: string) => ({ data: fn === 'market_list' ? { total: 1, auctions, hasMore: true } : { ownedCardIds: titres.slice(1) }, error: null }))
+    const { json } = await marketCall({ p_page: 1, p_uid: 'u' })
+    expect(json).toBe(JSON.stringify({ total: 1, auctions: auctions.map((a, i) => ({ ...a, owned: i > 0 })), hasMore: true }))
+  })
+
+  it('erreur de l’overlay → rendue, sans corps', async () => {
+    rpc.mockImplementation(async (fn: string) => (fn === 'market_list' ? { data: list, error: null } : { data: null, error: pgError('PGRST003') }))
+    const out = await marketCall({ p_page: 1, p_uid: 'u' })
+    expect([out.error?.code, out.json]).toEqual(['PGRST003', undefined])
   })
 
   it('p_mine → market_mine_lists seul, non caché', async () => {
@@ -53,7 +66,7 @@ describe('marketCall', () => {
 
 describe('auctionCall', () => {
   it('détail partagé, puis overlay de sa carte', async () => {
-    expect(await auctionCall({ p_auction_id: 'x', p_uid: 'u' })).toStrictEqual({ data: { ...detail, auction: { id: 'x', card_id: 'a', owned: true } }, error: null })
+    expect(await auctionCall({ p_auction_id: 'x', p_uid: 'u' })).toStrictEqual({ data: null, error: null, json: JSON.stringify({ ...detail, auction: { id: 'x', card_id: 'a', owned: true } }) })
     expect(rpc.mock.calls).toStrictEqual([['auction_detail', { p_auction_id: 'x' }], ['market_overlay', { p_uid: 'u', p_card_ids: ['a'] }]])
     expect(cacheLife.mock.calls).toStrictEqual([['auction']])
   })
