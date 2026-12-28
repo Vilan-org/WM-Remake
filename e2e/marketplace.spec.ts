@@ -177,10 +177,11 @@ test('relecture de « Parcourir » : la tuile focalisée est réglée, puis « C
   await expect(tile(page, ids[0]).locator('a')).toBeFocused()
 })
 
-test('trois pages chargées : relues ensemble au retour sur l\'onglet, puis plus rien pendant 2 s (limite des lectures, M8) ; ensuite la liste se remet à jour', async ({ page, login }) => {
+test('trois pages chargées : relues ensemble, puis plus rien pendant 2 s, retours sur l\'onglet compris (limite des lectures, M8) ; ensuite la liste se remet à jour', async ({ page, login }) => {
   trash.uids.push((await login()).uid)
   const t = title()
   const { ids } = listAuctions(101, t)
+  await page.clock.install()
   await search(page, t)
   await expect(tiles(page)).toHaveCount(50)
   const more = page.getByRole('button', { name: 'Charger la suite' })
@@ -188,17 +189,31 @@ test('trois pages chargées : relues ensemble au retour sur l\'onglet, puis plus
     await more.click()
     await expect(tiles(page)).toHaveCount(n)
   }
+  // Horloge de la page arrêtée : le délai ne dépend pas de la vitesse du banc. Les lectures parties sont comptées, pas seulement les finies.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
+  let asked = 0
   let read = 0
-  page.on('requestfinished', (r) => { if (new URL(r.url()).searchParams.get('q') === t) read++ })
-  await comeBack(page)
+  const mine = (r: Request) => new URL(r.url()).searchParams.get('q') === t
+  page.on('request', (r) => { if (mine(r)) asked++ })
+  page.on('requestfinished', (r) => { if (mine(r)) read++ })
+  await page.clock.runFor(15_000)
   await expect.poll(() => read).toBe(3)
-  for (let i = 0; i < 3; i++) {
-    await rendered(page)
+  const back = async () => {
     await comeBack(page)
+    return read
   }
-  await rendered(page)
-  expect(read).toBe(3)
+  await page.clock.runFor(2_100)
+  await expect.poll(back).toBe(6)
+  for (let i = 0; i < 3; i++) {
+    await page.clock.runFor(600)
+    await comeBack(page)
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  expect(asked).toBe(6)
+  await page.clock.runFor(300)
+  await expect.poll(back).toBe(9)
 
+  await page.clock.resume()
   settle(ids[100])
   await rereadUntil(page, () => tile(page, ids[100]).count(), 0)
   await expect(tiles(page)).toHaveCount(100)
