@@ -341,6 +341,7 @@ const ETAT = `select json_build_object(
   'masse', (select sum(wikibidous_balance) from public.profiles) + (select coalesce(sum(current_bid), 0) from public.auctions where status = 'active')
     - (select sum(discard_wb) from wm.user_stats) - (select coalesce(sum(delta), 0) from wm.wb_ledger where reason not in ('bid', 'refund', 'settle', 'trade')),
   'interblocages', (select deadlocks from pg_stat_database where datname = current_database()),
+  'octets de WAL', (select wal_bytes from pg_stat_wal), 'fsync du WAL', (select wal_sync from pg_stat_wal), 'fsync du WAL, ms', (select wal_sync_time from pg_stat_wal),
   'ouvertures', (select sum(packs_opened) from wm.user_stats), 'défausses', (select sum(discarded) from wm.user_stats),
   'mises', (select count(*) from public.auction_bids), 'ventes', (select count(*) from public.auctions),
   'échanges', (select count(*) from public.trades where status = 'accepted'), 'batailles', (select count(*) from public.battles where status = 'completed'),
@@ -465,6 +466,9 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
     arrets.push(backend.stop)
     const serveurs: string[] = []
     const t = new Tir(backend.databaseUrl, court, serveurs)
+    // Réglages de l'hébergeur (démo, relevés le 2026-12-28) : ceux d'usine ne compressent pas le WAL et choisissent d'autres plans. Le dernier sert à la mesure du disque.
+    for (const r of ['wal_compression = zstd', 'jit = off', 'random_page_cost = 1.1', 'effective_io_concurrency = 200', 'track_wal_io_timing = on']) await t.sql(`alter system set ${r}`)
+    await t.sql('select pg_reload_conf()')
     dire('jeu de charge')
     const petit = ['players=3000', 'copies=150000', 'whale_copies=5000', 'cards=30000', 'active=2000'].flatMap((v) => ['-v', v])
     await t.psql(...(court ? petit : []), '-f', `${racine}load/seed.sql`)
@@ -505,6 +509,9 @@ async function charge(nom: string, court: boolean): Promise<{ mesures: Mesures; 
         'itérations de k6 abandonnées ou interrompues': Object.values(t.paliers).reduce((n, p) => n + p.perdues, 0),
         'succès de k6 sans écriture en base, ou l’inverse': ecarts.reduce((n, [, e]) => n + Math.abs(e), 0),
         ...Object.fromEntries(Object.entries(t.paliers).flatMap(([p, { coeurs }]) => Object.entries(coeurs).map(([role, c]) => [`${p} : cœurs de ${role}`, c]))),
+        // Le disque prêté, par lui-même : une écriture attend au moins un fsync, et une mise attend le COMMIT de la mise d'avant sur la même vente.
+        'disque : fsync du WAL, moyenne (ms)': (apres['fsync du WAL, ms'] - avant['fsync du WAL, ms']) / (apres['fsync du WAL'] - avant['fsync du WAL']),
+        'disque : COMMIT le plus long (ms)': Math.max(...Object.values(rpc).map((m) => m.COMMIT?.max ?? 0)), 'disque : WAL écrit (Mo)': (apres['octets de WAL'] - avant['octets de WAL']) / 1e6,
         'chauffe, serveur parti à froid : p95 (ms)': h('http_req_duration')['p(95)'], 'chauffe, serveur parti à froid : maximum (ms)': h('http_req_duration').max,
         'chauffe, serveur parti à froid : itérations de k6 abandonnées ou interrompues': chauffe.perdues,
         'étalon : ouvertures par seconde, un client': etalon.debit, 'étalon : p95 (ms)': percentile(etalon.latences, 95),
