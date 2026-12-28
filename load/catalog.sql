@@ -92,6 +92,8 @@ set auto_explain.log_min_duration = 1;
 set auto_explain.log_nested_statements = on;
 set auto_explain.log_analyze = on;
 set auto_explain.log_parameter_max_length = 0;
+-- Au client seul : GitHub imprime le journal du serveur en fin de job, sans passer par ce sed.
+set log_min_messages = fatal;
 set client_min_messages = log;
 select format('select pg_temp.ms(%L) as %I', q, cas) from lecture join mesure using (id) group by id, cas, q, passages
 having passages > 1 or max(ms) = (select max(ms) from mesure join lecture using (id) where passages = 1) order by id \gexec
