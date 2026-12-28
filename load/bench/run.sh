@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Benchs du marché en tables journalisées (M3-4, P14), sur le banc local seulement, jamais sur la démo : mises sur une enchère disputée,
+# Benchs du marché en tables journalisées (M3-4, P14), sur le cluster local, ou sur le serveur jetable de $DATABASE_URL (load.yml), où
+# db-test.sh refait la base wm_test ; jamais sur la démo : mises sur une enchère disputée,
 # mises réparties sur 50 enchères, puis règlement de 5 000 enchères sous des lectures de la liste (P9), puis acceptations d'échange
 # 100 ↔ 100 et 10 ↔ 10 sur 5 000 échanges en attente, vitrine pleine et abonnements push des deux côtés (M4b-26), et leur expiration
 # (M4-6), puis overlay des amis d'un joueur à 1 000 amis (B14). Chiffres indicatifs (A5), le M8 mesure sur Pro.
@@ -9,9 +10,9 @@ export LC_ALL=C  # « Time: » de psql et sorties de pgbench non traduits : sino
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 here="$root/load/bench"
 pgbench="${PGBIN:-/usr/lib/postgresql/16/bin}/pgbench"
-unset DATABASE_URL  # seule source ensuite : la ligne de --setup-only, donc le cluster local
+[[ -z "${DATABASE_URL:-}" || $DATABASE_URL =~ @(127\.0\.0\.1|localhost)[:/] ]] || { echo "bench : DATABASE_URL, serveur local seulement" >&2; exit 1; }
 # En deux temps : un eval de chaîne vide réussirait, alors qu'une affectation en échec arrête le script (set -e).
-out="$(env -u DATABASE_URL PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
+out="$(PG_FSYNC=on bash "$root/scripts/db-test.sh" --setup-only)"
 eval "$out"
 tmp="$(mktemp -d)"
 trap 'bash "$root/scripts/db-test.sh" --stop; rm -rf "$tmp"' EXIT

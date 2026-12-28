@@ -1,0 +1,93 @@
+// Partie pure du tir de charge : ce qui se lit (journal de PostgreSQL, pgbench, /metrics, résumé de run.sh) et ce qui se juge.
+import { describe, expect, it } from 'vitest'
+import { banc, dureesParPalier, latences, percentile, pool, SCENARIOS, tableau, verdict } from './run.ts'
+
+// Lignes d'un vrai journal (PostgreSQL 16, PostgREST 12.2.3, log_parameter_max_length = 0), requêtes raccourcies.
+const JOURNAL = `2026-12-27 22:33:20.001 UTC [20600] LOG:  duration: 99.000 ms  execute 9: WITH pgrst_source AS (SELECT "wm"."open_pack"("p_uid" := x))
+2026-12-27 22:33:24.517 UTC [20619] LOG:  charge:palier http
+2026-12-27 22:33:24.517 UTC [20619] CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE
+2026-12-27 22:33:24.517 UTC [20619] STATEMENT:  do $$ begin raise log 'charge:palier http'; end $$
+2026-12-27 22:33:24.517 UTC [20619] LOG:  duration: 0.658 ms  statement: do $$ begin raise log 'charge:palier http'; end $$
+2026-12-27 22:33:24.606 UTC [20608] LOG:  duration: 0.015 ms  execute 0: BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY
+2026-12-27 22:33:24.607 UTC [20608] LOG:  duration: 0.316 ms  parse 14: WITH pgrst_source AS (LATERAL (SELECT "wm"."market_list"("p_page" := pgrst_body."p_page") pgrst_scalar) pgrst_call)
+2026-12-27 22:33:24.607 UTC [20608] LOG:  duration: 0.144 ms  bind 14: WITH pgrst_source AS (LATERAL (SELECT "wm"."market_list"("p_page" := pgrst_body."p_page") pgrst_scalar) pgrst_call)
+2026-12-27 22:33:24.616 UTC [20608] LOG:  duration: 8.155 ms  execute 14: WITH pgrst_source AS (LATERAL (SELECT "wm"."market_list"("p_page" := pgrst_body."p_page") pgrst_scalar) pgrst_call)
+2026-12-27 22:33:24.616 UTC [20608] LOG:  duration: 0.014 ms  bind 2: COMMIT
+2026-12-27 22:33:24.616 UTC [20608] LOG:  duration: 0.044 ms  execute 2: COMMIT
+2026-12-27 22:33:24.631 UTC [20608] ERROR:  Enchère introuvable
+\tPL/pgSQL function wm.place_bid(uuid,uuid,integer,text) line 19 at PERFORM
+2026-12-27 22:33:24.631 UTC [20608] STATEMENT:  WITH pgrst_source AS (SELECT "wm"."place_bid"("p_uid" := pgrst_body."p_uid"))
+2026-12-27 22:33:25.000 UTC [20619] LOG:  charge:palier entre deux
+2026-12-27 22:33:25.616 UTC [20608] LOG:  duration: 3.000 ms  execute 14: WITH pgrst_source AS (LATERAL (SELECT "wm"."market_list"("p_page" := pgrst_body."p_page") pgrst_scalar) pgrst_call)`
+
+// /metrics de PostgREST 12.2.3, commentaires compris.
+const METRICS = `# HELP pgrst_db_pool_max Max pool connections
+# TYPE pgrst_db_pool_max gauge
+pgrst_db_pool_max 10.0
+# TYPE pgrst_db_pool_waiting gauge
+pgrst_db_pool_waiting 3.0
+# TYPE pgrst_db_pool_available gauge
+pgrst_db_pool_available 1.0
+# TYPE pgrst_db_pool_timeouts_total counter
+pgrst_db_pool_timeouts_total 2.0
+`
+
+describe('lecture des relevés', () => {
+  it('percentile au rang le plus proche, NaN sans mesure', () => {
+    const v = Array.from({ length: 100 }, (_, i) => 100 - i)
+    expect([percentile(v, 50), percentile(v, 95), percentile(v, 100), percentile([7], 95)]).toEqual([50, 95, 100, 7])
+    expect(percentile([], 95)).toBeNaN()
+  })
+  it('journal PostgreSQL : durée de chaque execute par RPC et par palier, sans parse, bind ni refus', async () => {
+    const durees = await dureesParPalier(JOURNAL.split('\n'))
+    expect(Object.fromEntries(durees.get('http')!)).toEqual({ market_list: [8.155], COMMIT: [0.044] })
+    expect(durees.get('entre deux')!.get('market_list')).toEqual([3])
+    expect([...durees.keys()]).toEqual(['http', 'entre deux']) // rien d'avant le premier palier
+  })
+  it('journal de pgbench : latence sans le retard sur l’heure prévue, en ms', () => {
+    // client transaction latence script époque µs retard (pgbench -l -R), puis sans -R.
+    expect(latences('0 199 12241 0 1175850568 995598 2241\n1 200 5000 0 1175850568 998079 0\n')).toEqual([10, 5])
+    expect(latences('0 199 2241 0 1175850568 995598\n')).toEqual([2.241])
+  })
+  it('/metrics : file et délais du pool, refus d’une page sans eux', () => {
+    // waiting compte aussi les requêtes servies : 3 en cours pour 10 connexions, personne n'attend.
+    expect(pool(METRICS)).toEqual({ attente: 0, delais: 2 })
+    expect(pool(METRICS.replace('waiting 3.0', 'waiting 15.0')).attente).toBe(5)
+    expect(pool('').attente).toBeNaN()
+  })
+  it('résumé de load/bench/run.sh', () => {
+    expect(banc(`== Résumé
+acceptation 100 ↔ 100 : p50 98.0 ms, p95 118.3 ms, max 140.1 ms ; 100 acceptés, tps = 88.1 ; vitrines vidées, 100 lignes d'outbox
+acceptation 10 ↔ 10 : p50 9.0 ms, p95 12.0 ms, max 14.1 ms ; 100 acceptés, tps = 700.1 ; vitrines vidées, 100 lignes d'outbox
+interblocages : 0 ; invariants : []
+`)).toEqual({ 'échange 100 ↔ 100 p95': 118.3, 'échange 100 ↔ 100 max': 140.1, 'échanges acceptés': 100, interblocages: 0, invariants: 0 })
+    expect(Object.values(banc('bench : transactions en échec'))).toEqual([NaN, NaN, NaN, NaN, NaN])
+  })
+})
+
+describe('verdict', () => {
+  const criteres = [{ mesure: 'p95', sous: 300, unite: 'ms' }, { mesure: 'erreurs', vaut: 0 }, { mesure: 'débit', min: 100 }]
+  it('vert quand tout tient', () => {
+    expect(verdict(criteres, { p95: 299.9, erreurs: 0, 'débit': 100 }).map((l) => l.ok)).toEqual([true, true, true])
+  })
+  it('rouge au seuil manqué, et sur chaque sorte de seuil', () => {
+    expect(verdict(criteres, { p95: 300, erreurs: 1, 'débit': 99 }).map((l) => l.ok)).toEqual([false, false, false])
+    expect(verdict([{ mesure: 'masse', vaut: 0 }], { masse: -1 })[0].ok).toBe(false)
+  })
+  it('une mesure absente ou illisible n’est jamais verte', () => {
+    expect(verdict(criteres, { p95: NaN }).map((l) => l.ok)).toEqual([false, false, false])
+    expect(tableau('s1', verdict(criteres, {}), {})).toContain('| p95 | aucune mesure | < 300 ms | **MANQUÉ** |')
+  })
+  it('le tableau porte le verdict, les mesures publiées et ce que le tir ne prouve pas', () => {
+    const texte = tableau('s1', verdict(criteres, { p95: 12.345, erreurs: 0, 'débit': 150 }), { 'cœurs postgres': 0.62 })
+    expect(texte).toContain('| p95 | 12,35 ms | < 300 ms | tenu |')
+    expect(texte).toContain('cœurs postgres : 0,62')
+    expect(texte).toContain(SCENARIOS.s1.neProuvePas)
+  })
+  it('chaque scénario dit ce qu’il ne prouve pas et juge invariants et interblocages', () => {
+    for (const s of Object.values(SCENARIOS)) {
+      expect(s.neProuvePas.length).toBeGreaterThan(20)
+      expect(s.criteres.map((c) => c.mesure)).toEqual(expect.arrayContaining(['invariants', 'interblocages']))
+    }
+  })
+})

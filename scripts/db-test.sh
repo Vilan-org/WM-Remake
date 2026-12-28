@@ -6,6 +6,7 @@
 # MIRROR_SQL=<fichier> : ce schéma public (pg_dump --schema-only -n public) remplace 0*.sql, dans tous les modes (porte de fidélité, D:252).
 # --stop : arrête et supprime le cluster local laissé par --setup-only ou --mirror-only, même quand $DATABASE_URL est exporté (leur ligne l'est).
 # PG_FSYNC=on : cluster local avec fsync (benchs de load/bench, P14) ; off par défaut. PG_PORT : son port, 54329 par défaut.
+# PG_OPTS : options de plus pour lui (load/run.ts : -c shared_preload_libraries=…).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,7 +36,7 @@ if [[ "${1:-}" == --stop || -z "${DATABASE_URL:-}" ]]; then
   as_pg "$pgbin/initdb" -D "$dir" -U postgres --pwfile="$dir.pw" --auth=scram-sha-256 -E UTF8 --locale=C.UTF-8 -N >/dev/null
   rm "$dir.pw"
   as_pg "$pgbin/pg_ctl" -D "$dir" -l "$dir/log" -w \
-    -o "-p ${PG_PORT:-54329} -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off}" start >/dev/null
+    -o "-p ${PG_PORT:-54329} -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=${PG_FSYNC:-off} ${PG_OPTS:-}" start >/dev/null
   DATABASE_URL=postgres://postgres:postgres@127.0.0.1:${PG_PORT:-54329}/postgres
 fi
 
