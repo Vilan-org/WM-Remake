@@ -100,8 +100,11 @@ for (const [name, screen] of Object.entries(SCREENS)) {
     if (name !== 'le chat de guilde') befriend(me, friend)
     const { path, every, shown, change, after } = screen(page, me, friend, third)
     await page.clock.install()
-    await page.goto(path)
-    await expect(shown).toBeVisible()
+    // Rouvert au besoin : le marché sert une liste gardée 3 s au plus, elle peut dater d'avant l'enchère.
+    await expect(async () => {
+      await page.goto(path)
+      await expect(shown).toBeVisible()
+    }).toPass({ timeout: 20_000 })
     await expect(after).toHaveCount(0)
 
     let refused = 0
@@ -113,10 +116,12 @@ for (const [name, screen] of Object.entries(SCREENS)) {
       return r.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { error: slow, message: slow, retry_after: 1 } })
     })
     change()
-    for (const n of [1, 2]) {
+    // L'horloge avance jusqu'à la relecture : une lecture encore en vol n'a pas armé la suivante (lib/poll.ts).
+    const reread = (seen: () => number | Promise<number>) => expect.poll(async () => {
       await page.clock.runFor(every)
-      await expect.poll(() => refused).toBeGreaterThanOrEqual(n)
-    }
+      return seen()
+    }, { timeout: 10_000 })
+    for (const n of [1, 2]) await reread(() => refused).toBeGreaterThanOrEqual(n)
     await expect(shown).toBeVisible()
     await expect(after).toHaveCount(0)
     await expect(main(page).getByRole('alert')).toHaveCount(0)
@@ -124,9 +129,6 @@ for (const [name, screen] of Object.entries(SCREENS)) {
 
     // La limite passée : le polling seul (aucun retour d'onglet, aucun clic). Répété : le marché sert une liste gardée 3 s au plus.
     await page.unroute(reads)
-    await expect.poll(async () => {
-      await page.clock.runFor(every)
-      return after.count()
-    }, { timeout: 10_000 }).toBeGreaterThan(0)
+    await reread(() => after.count()).toBeGreaterThan(0)
   })
 }
