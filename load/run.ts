@@ -167,6 +167,12 @@ export const pool = (metrics: string) => {
   const jauge = (nom: string) => lu(new RegExp(`^pgrst_db_pool_${nom} ([\\d.e+-]+)$`, 'm'), metrics)
   return { attente: Math.max(0, jauge('waiting') - jauge('max')), delais: jauge('timeouts_total') }
 }
+// Première ligne de /proc/stat, tous cœurs confondus, 100 tics par seconde : ce que prennent aussi le noyau, le disque, docker et l'hyperviseur, que
+// la somme par rôle ne voit pas. Publié sans critère : un tir manqué vient-il du site ou de la machine ?
+export const machine = (stat: string): Mesures => {
+  const [user, nice, system, , disque, irq, softirq, vole] = stat.split('\n', 1)[0].split(/ +/).slice(1).map(Number)
+  return { 'la machine, occupés': (user + nice + system + irq + softirq) / 100, 'la machine, en attente du disque': disque / 100, 'la machine, volés': vole / 100 }
+}
 // Résumé de load/bench/run.sh, qui s'arrête lui-même sur un interblocage ou un invariant violé, sans l'imprimer : ligne absente, NaN.
 export const banc = (sortie: string): Mesures => ({
   'échange 100 ↔ 100 p95': lu(/^acceptation 100 ↔ 100 : .*p95 ([\d.]+) ms/m, sortie),
@@ -281,7 +287,7 @@ class Tir {
 }
 
 // Secondes de CPU depuis le départ, par rôle : descendants de ce processus, et PostgreSQL (cluster du banc, sinon tous ceux de la machine).
-// k6 : les enfants finis de ce processus (lui, et quelques psql).
+// k6 : les enfants finis de ce processus (lui, et quelques psql). Et la machine entière.
 function cpu(): Mesures {
   const ps = readdirSync('/proc').filter((f) => /^\d+$/.test(f)).flatMap((f) => {
     try {
@@ -302,7 +308,7 @@ function cpu(): Mesures {
       : p !== moi && aMoi(p.pid) && (p.nom.startsWith('next-server') ? 'next' : p.nom === 'postgrest' && 'postgrest')
     if (role) total[role] = (total[role] ?? 0) + p.s + p.enfants
   }
-  return total
+  return { ...total, ...machine(readFileSync('/proc/stat', 'utf8')) }
 }
 
 // La masse : soldes et mises en tête, moins l'argent créé avec trace (grand livre hors mises, ventes et échanges ; défausses, comptées à part).
