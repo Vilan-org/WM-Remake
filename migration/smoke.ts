@@ -19,21 +19,25 @@ import { GATE_COOKIE, gateEnv, gateToken } from '../lib/gate.ts'
 
 export type Etape = { nom: string; ok: boolean; detail: string }
 type Joueur = { uid: string; cookie: string }
+type Projet = { supabase: string; secretKey: string; publishableKey: string; cookieName?: string }
 
-export async function smoke(o: {
-  app: string; supabase: string; secretKey: string; publishableKey: string; a: string; b: string; cookieName?: string; gate?: ReturnType<typeof gateEnv>
-}): Promise<Etape[]> {
+// Session d'un compte, sans son mot de passe, humain vérifié : un jeton à usage unique, sans courriel ni captcha (GoTrue v2.197.0). recovery
+// et non magiclink, qui créerait le compte d'une adresse inconnue.
+export async function connecte(o: Projet, email: string) {
+  const { hashed_token } = await ok(await gotrue(o.supabase, '/admin/generate_link', { type: 'recovery', email },
+    { key: o.secretKey, token: o.secretKey }), z.object({ hashed_token: z.string() }))
+  const session = await ok(await gotrue(o.supabase, '/verify', { type: 'recovery', token_hash: hashed_token }, { key: o.publishableKey }),
+    z.looseObject({ access_token: z.string(), user: z.looseObject({ id: z.uuid() }) }))
+  const uid = session.user.id
+  await createClient(o.supabase, o.secretKey).schema('wm').rpc('set_human_verified', { p_uid: uid }).throwOnError()
+  return { uid, jeton: session.access_token, cookie: cookieOf(o.supabase, session, o.cookieName) }
+}
+
+export async function smoke(o: Projet & { app: string; a: string; b: string; gate?: ReturnType<typeof gateEnv> }): Promise<Etape[]> {
   const porte = o.gate ? `${GATE_COOKIE}=${await gateToken(o.gate.secret, o.gate.password)}; ` : ''
-  // Un jeton à usage unique, sans courriel ni captcha (GoTrue v2.197.0). recovery et non magiclink, qui créerait le compte d'une adresse inconnue.
-  const connecte = async (email: string): Promise<Joueur> => {
-    const { hashed_token } = await ok(await gotrue(o.supabase, '/admin/generate_link', { type: 'recovery', email },
-      { key: o.secretKey, token: o.secretKey }), z.object({ hashed_token: z.string() }))
-    const session = await ok(await gotrue(o.supabase, '/verify', { type: 'recovery', token_hash: hashed_token }, { key: o.publishableKey }),
-      z.looseObject({ access_token: z.string(), user: z.looseObject({ id: z.uuid() }) }))
-    const uid = session.user.id
-    await createClient(o.supabase, o.secretKey).schema('wm').rpc('set_human_verified', { p_uid: uid }).throwOnError()
-    const { name, value } = cookieOf(o.supabase, session, o.cookieName)
-    return { uid, cookie: `${porte}${name}=${value}` }
+  const entre = async (email: string): Promise<Joueur> => {
+    const { uid, cookie } = await connecte(o, email)
+    return { uid, cookie: `${porte}${cookie.name}=${cookie.value}` }
   }
   const appelle = (joueur: Joueur, method: string, chemin: string, body?: unknown) =>
     request(o.app, chemin, { method, body, headers: { cookie: joueur.cookie, ...(method !== 'GET' && idem()) } })
@@ -43,8 +47,8 @@ export async function smoke(o: {
   let a: Joueur, b: Joueur, cartes: z.infer<typeof Cards>['cards'], misee: string, retiree: string, echange: string
   const etapes: [nom: string, joue: () => Promise<unknown>][] = [
     ['santé', async () => ok(await request(o.app, '/api/health'), Health)],
-    ['connexion de A', async () => { a = await connecte(o.a) }],
-    ['connexion de B', async () => { b = await connecte(o.b) }],
+    ['connexion de A', async () => { a = await entre(o.a) }],
+    ['connexion de B', async () => { b = await entre(o.b) }],
     ['ouverture', async () => { cartes = (await ok(await appelle(a, 'POST', '/api/packs/open'), Cards)).cards }],
     ['première enchère', async () => { misee = await vend(cartes[0].user_card_id) }],
     ['seconde enchère', async () => { retiree = await vend(cartes[1].user_card_id) }],
