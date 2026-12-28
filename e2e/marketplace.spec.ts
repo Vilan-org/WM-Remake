@@ -264,6 +264,42 @@ select wm.place_bid(:'b', :'a1', 200)`, { b: bidder.uid, a1: ids[1], a2: ids[2] 
   await expect(page.getByText('Aucune enchère ne correspond à ta recherche.', { exact: true })).toHaveCount(0)
 })
 
+test('touche tenue sur une pastille de rareté ou sur les onglets : un seul changement, une seule lecture (limite des lectures, M8) ; un appui neuf agit', async ({ page, login }) => {
+  trash.uids.push((await login()).uid)
+  const t = title()
+  listAuctions(1, t)
+  await search(page, t)
+  await expect(tiles(page)).toHaveCount(1)
+  let asked = 0
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/marketplace') asked++ })
+  // Le navigateur répète une touche tenue une trentaine de fois par seconde.
+  const hold = async (key: string) => {
+    asked = 0
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.down(key)
+      await page.waitForTimeout(33)
+    }
+    await page.keyboard.up(key)
+  }
+  const common = page.getByRole('group', { name: 'Filtrer par rareté' }).getByRole('button', { name: 'C', exact: true })
+  await common.focus()
+  await hold('Enter')
+  await expect(common).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles(page)).toHaveCount(1)
+  expect(asked).toBe(1)
+  await page.keyboard.press('Enter')
+  await expect(common).toHaveAttribute('aria-pressed', 'false')
+
+  const tab = (name: RegExp) => page.getByRole('tab', { name })
+  await tab(/^Parcourir/).focus()
+  await hold('ArrowRight')
+  await expect(tab(/^Mes ventes/)).toBeFocused()
+  await expect(page.getByText('Tu n\'as aucune vente en cours.', { exact: true })).toBeVisible()
+  expect(asked).toBe(1)
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(/^Mes enchères/)).toBeFocused()
+})
+
 test('« Mes ventes 1 / 5 », sa tuile et quatre emplacements libres ; « Mes enchères » : « En tête », « Surenchéri » en alerte, « Ta mise » ; solde réservé ; Parcourir marque mes mises', async ({ page, login }) => {
   const me = await login({ humanVerified: true, balance: 1000 })
   const rival = makePlayer({ balance: 1000, humanVerified: true })
