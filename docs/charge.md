@@ -139,7 +139,7 @@ Ce qu'on sait déjà : au second tir S6, la base a reçu moins de travail que d'
 - **Les inscriptions, les courriels, le paiement et les notifications** envoyées aux téléphones : absents des tirs.
 - **Le grand nombre** : 25 000 joueurs, 3 000 lectures/s, 1 000 ouvertures/s et 200 robots restent des cibles, pas des mesures.
 
-**Avant un soir d'événement** (design, §9.8) :
+**Avant un soir d'événement** (les points 1 et 2 viennent du design, §9.8) :
 1. Passer la base Supabase en Pro, taille XL (4 cœurs réservés), et en 2XL pour la soirée. Le faire avant : le changement coupe le service, moins de 2 min selon le design.
 2. Passer l'hébergement Vercel en Pro, dans la même région que la base (Dublin).
 3. Poser une limite par adresse IP au pare-feu de l'hébergeur : la limite par joueur ne borne pas le nombre de robots.
