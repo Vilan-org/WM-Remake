@@ -13,7 +13,8 @@ import { CARD_CSV_COLUMNS, MEDIA_CSV_COLUMNS } from './emit.ts'
 
 type Target = 'free' | 'pro'
 
-// Supabase passe le plan Free en lecture seule à 500 Mo de cette somme : garde à 450 Mo (M2-3).
+// Quota de l'offre Free : 500 Mo de cette somme, en moyenne quotidienne ; garde à 450 Mo (M2-3). La lecture seule vient du disque (95 % de 2 Go, WAL
+// compris), que cette garde ne mesure pas.
 export const MAX_BYTES = 450e6
 // Mesurés sur le banc (`measure`, Task 13, 2026-10-21 : 2 259 et 737 octets) + 10 % : carte avec tas, index, pool, source, média et
 // gonflement d'une mise à jour mensuelle ; ligne de stage avec son média.
