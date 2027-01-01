@@ -14,7 +14,8 @@ export const env = {
   site: new URL(lue('DEMO_URL')).origin,
   supabase: new URL(lue('SUPABASE_URL')).origin,
   secretKey: lue('SUPABASE_SECRET_KEY'),
-  porte: lue('DEMO_GATE_PASSWORD'),
+  // Une espace collée avec le mot de passe donnerait « incorrect » sans dire pourquoi.
+  porte: lue('DEMO_GATE_PASSWORD').trim(),
 }
 // Refusée par fetch, la clé serait citée en clair dans le rapport : GitHub masque les journaux, pas les artefacts.
 if (!/^[\x21-\x7e]+$/.test(env.secretKey)) throw new Error('SUPABASE_SECRET_KEY contient un blanc ou un caractère non ASCII : la recoller en entier.')
