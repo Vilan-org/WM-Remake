@@ -437,7 +437,7 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
   | `2240`, `2260` | `staff_dashboard` ; `account_export` |
   | `1000`, `1300`, `1600`, `1700`, `1900`, `2000`, `2250` | en plus, `check_invariants` |
 
-  `2410`, `2450`, `2510`, `2520`, `2530`, `2540`, `2550`, `2560` et `2570` ne ramènent rien.
+  `2410`, `2450`, `2510`, `2520`, `2530`, `2540`, `2550`, `2560`, `2570` et `2580` ne ramènent rien.
 
 ## Exploitation du M7
 
@@ -449,6 +449,8 @@ Aucun job pg_cron neuf, aucune variable neuve. Les réglages vivent dans `wm.con
 
 - **`deploy-m8.sql`** (non versionné) : `2550`, `2560` et `2570`, trois lignes d'historique, tout ou rien, relançable. Sur `deadlock detected` (un `vacuum` du séquestre au même instant, fenêtre très courte) ou une expiration de verrou, rien n'est appliqué : relancer le fichier. **Toujours le dernier de la chaîne.** Généré par `bash scripts/make-deploy.sh <AAAAMMJJ de la livraison>` avant la fusion ; après elle, donner la base : `bash scripts/make-deploy.sh <la même date> f783b89`. Répété par `scripts/rehearse-deploy.sh`.
 - **Base d'abord, application ensuite** : sans la base, l'application du M8 répond 500 sur `/api/leaderboard` et `/api/admin/health`. Dans l'autre sens, l'ancienne application marche sur la base neuve (contrat HTTP rejoué le 2026-12-28 : seules différences, deux clés de plus dans `/api/leaderboard`), donc un retour arrière du déploiement aussi.
+
+- **`2580` attend sa livraison** (un index, tableau de bord du staff) : sur la branche de travail, ni dans `develop` ni sur la démo. L'application n'en dépend pas.
 
 ## Étape suivante : essais du M6c et du M7
 

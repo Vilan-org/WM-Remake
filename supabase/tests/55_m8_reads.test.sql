@@ -1,6 +1,6 @@
 -- Lectures à grande échelle (2550_wm_m8_reads.sql) : les définitions d'avant 2550 et celles de 2550 répondent pareil sur le même jeu
 -- (catalogue, collection, profil, classement, file du quiz) ; le rang lu dans steps est celui de leaderboard_me ; index, plan de « sans
--- étiquette » et de la liste de souhaits. Une seule transaction pour tout le fichier (now() figé), sur une base sans joueur ni carte (scripts/db-test.sh).
+-- étiquette » et de la liste de souhaits, et du tableau de bord du staff (2580). Une seule transaction pour tout le fichier (now() figé), sur une base sans joueur ni carte (scripts/db-test.sh).
 
 create function pg_temp.inv(p_label text) returns void language plpgsql as $$ begin
   assert wm.check_invariants() = '[]'::jsonb, p_label || ' : ' || wm.check_invariants()::text;
@@ -190,6 +190,15 @@ do $$ declare u uuid := (select id from public.profiles where username = 'LectVi
   assert jsonb_array_length(wm.cards_page(u, 0, null, null, true, false) -> 'cards') = 50, 'page de souhaits';
   n := pg_stat_get_xact_tuples_returned('wm.draw_pool_order_idx'::regclass) - n;
   assert n = 0, n || ' cartes du pool parcourues pour une page de souhaits';
+end $$;
+
+-- Tableau de bord du staff : compter les images masquées d'office part de l'index des images masquées (2580), sans relire le catalogue.
+do $$ declare u uuid := (select id from public.profiles where username = 'LectTout'); n bigint; begin
+  insert into wm.staff (user_id, role) values (u, 'moderator');
+  n := pg_stat_get_xact_tuples_returned('public.cards'::regclass);
+  perform wm.staff_dashboard(u);
+  n := pg_stat_get_xact_tuples_returned('public.cards'::regclass) - n;
+  assert n = 0, n || ' cartes relues pour compter les images masquées';
 end $$;
 
 select pg_temp.inv('fin de 55');
